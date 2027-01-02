@@ -6,6 +6,7 @@
 #define _GNU_SOURCE
 #endif
 #include "cfm_launch.h"
+#include "cfm_low_probe.h"
 #include "cfm_m68k.h"
 #include "cfm_run.h"
 #include "cfm_host_posix.h"
@@ -20,39 +21,58 @@
 
 #define STACK_SIZE 0x10000u
 #define PIECE 0x10000u  /* the guard and the stub page of cfm_m68k.c */
+#define WIN_SIZE (64ULL * 1024 * 1024)
+#define WIN_HINT 0x00100000u
 static const uintptr_t hints[] = { 0x10000000u, 0x30000000u, 0x50000000u, 0x70000000u };
 
 static struct cfm_posix posix_state;
 static struct cfm_host host;
+static int windowed;
 
 static uint32_t read32(uint32_t guest)
 {
-	const uint8_t *p = (const uint8_t *)(uintptr_t)guest;
+	const uint8_t *p = cfm_posix_guest_to_host(&posix_state, guest);
 
 	return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
 }
 
 static uint32_t read16(uint32_t guest)
 {
-	const uint8_t *p = (const uint8_t *)(uintptr_t)guest;
+	const uint8_t *p = cfm_posix_guest_to_host(&posix_state, guest);
 
 	return (uint32_t)p[0] << 8 | p[1];
 }
 
-/* A PROT_NONE page below 4 GiB preceded by a readable page, so hole is unmapped-equivalent and hole - 4 straddles into it */
+/* A PROT_NONE page preceded by a readable page, so hole is unmapped-equivalent and hole - 4 straddles into it */
 static uint32_t make_hole(void)
 {
-	static const uintptr_t where[] = { 0xA0000000u, 0xB0000000u, 0xC0000000u };
 	size_t pg = (size_t)sysconf(_SC_PAGESIZE);
-	unsigned i;
 
-	for (i = 0; i < sizeof where / sizeof where[0]; i++)
-		if (mmap((void *)(where[i] - pg), 2 * pg, PROT_READ | PROT_WRITE,
-			MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) == (void *)(where[i] - pg)) {
-			if (mprotect((void *)where[i], pg, PROT_NONE) == 0)
-				return (uint32_t)where[i];
-			munmap((void *)(where[i] - pg), 2 * pg);
-		}
+	if (windowed) {
+		uint8_t *base = NULL;
+		uint32_t addr = 0;
+
+		if (!host.map(host.ctx, (uint32_t)(2 * pg), &base, &addr))
+			return 0;
+		if (mprotect(base + pg, pg, PROT_NONE) == 0)
+			return addr + (uint32_t)pg;
+		host.unmap(host.ctx, base, (uint32_t)(2 * pg));
+		return 0;
+	}
+#ifdef MAP_FIXED_NOREPLACE
+	{
+		static const uintptr_t where[] = { 0xA0000000u, 0xB0000000u, 0xC0000000u };
+		unsigned i;
+
+		for (i = 0; i < sizeof where / sizeof where[0]; i++)
+			if (mmap((void *)(where[i] - pg), 2 * pg, PROT_READ | PROT_WRITE,
+				MAP_PRIVATE | MAP_ANON | MAP_FIXED_NOREPLACE, -1, 0) == (void *)(where[i] - pg)) {
+				if (mprotect((void *)where[i], pg, PROT_NONE) == 0)
+					return (uint32_t)where[i];
+				munmap((void *)(where[i] - pg), 2 * pg);
+			}
+	}
+#endif
 	return 0;
 }
 
@@ -283,7 +303,7 @@ static void test_calls(struct cfm_m68k *m, uint32_t hole)
 
 	test_exceptions_and_guards(m, data);
 	if (hole == 0) {
-		printf("SKIP: no unmapped page below 4 GiB for the fault test\n");
+		printf("SKIP: no unmapped page %s for the fault test\n", windowed ? "in guest window" : "below 4 GiB");
 		cfm_fragment_free(&frag);
 		return;
 	}
@@ -299,9 +319,11 @@ static void test_calls(struct cfm_m68k *m, uint32_t hole)
 	CHECK("a fault in the routine is reported", call(m, data + FX68_V(FX68_LOAD), args, 1, &d0, &e)
 		== CFM_M68K_ERR_FAULT && e.status == CFM_M68K_ERR_FAULT && e.address == hole && e.value == 4
 		&& e.pc >= read32(data + FX68_V(FX68_LOAD)) && e.pc < read32(data + FX68_V(FX68_LOAD)) + 12);
+	char want_addr[32];
+	snprintf(want_addr, sizeof want_addr, "0x%08x", hole);
 	cfm_m68k_error_message(&e, msg, sizeof msg);
 	CHECK("the message names the address and the access", strstr(msg, "4-byte read") != NULL
-		&& strstr(msg, "0xa0000000") != NULL);
+		&& strstr(msg, want_addr) != NULL);
 	args[0] = 100; args[1] = 30; args[2] = 2;
 	CHECK("the engine runs after the fault", call(m, data + FX68_V(FX68_SUB3), args, 3, &d0, &e) == CFM_M68K_OK
 		&& d0 == 0x00020046u);
@@ -337,7 +359,7 @@ static void test_host_calls(struct cfm_m68k *m, uint32_t hole)
 	/* cfm_host.call is the call of the host seam: one argument, D0 back */
 	CHECK("cfm_host.m68k_call runs the routine", host.m68k_call(host.m68k_ctx, data + FX68_V(FX68_LOAD), data + FX68_MAGIC_AT) == FX68_MAGIC);
 	if (hole == 0) {
-		printf("SKIP: no unmapped page below 4 GiB for the fault test\n");
+		printf("SKIP: no unmapped page %s for the fault test\n", windowed ? "in guest window" : "below 4 GiB");
 		cfm_fragment_free(&frag);
 		return;
 	}
@@ -390,13 +412,13 @@ static void test_term(struct cfm_m68k *m)
 	CHECK("the application has a term routine", frag.entries.term.present && frag.entries.term.address == data + FX68_V(FX68_TERMINATE));
 	CHECK("cfm_run runs it", cfm_run(&frag, &host, 0x12345678u, &main_result, &err) == CFM_OK
 		&& read32(data + FX68_INIT_STORE_AT) == 0x12345678u);
-	fx68_put32((uint8_t *)(uintptr_t)(data + FX68_SP_AT), 0);  /* main's A7 is there, and it is the same as the term's */
+	fx68_put32(cfm_posix_guest_to_host(&posix_state, data + FX68_SP_AT), 0);  /* main's A7 is there, and it is the same as the term's */
 	cfm_posix_run_term();
 	CHECK("the term routine ran on the engine", read32(data + FX68_INIT_STORE_AT) == FX68_TERM_MARK);
 	/* IM PPCSoftware-63, void (void): its A7 at entry is that of a call with no argument, the top less the return address only */
 	CHECK("with no argument pushed", call(m, data + FX68_V(FX68_GETSP), NULL, 0, &sp, &e) == CFM_M68K_OK
 		&& read32(data + FX68_SP_AT) == sp);
-	fx68_put32((uint8_t *)(uintptr_t)(data + FX68_INIT_STORE_AT), 0x12345678u);
+	fx68_put32(cfm_posix_guest_to_host(&posix_state, data + FX68_INIT_STORE_AT), 0x12345678u);
 	cfm_posix_run_term();
 	CHECK("and only once", read32(data + FX68_INIT_STORE_AT) == 0x12345678u);
 	cfm_fragment_free(&frag);
@@ -420,10 +442,14 @@ static int run_model(uint32_t model, uint32_t hole)
 int main(void)
 {
 	static const uint32_t models[] = { M68K_MODEL_68020, M68K_MODEL_68030, M68K_MODEL_68LC040, M68K_MODEL_68040 };
-	uint32_t hole = make_hole();
+	uint32_t hole = 0;
 	unsigned i, h, ran = 0;
 
 	for (h = 0; h < sizeof hints / sizeof hints[0] && !ran; h++) {
+		if (!cfm_test_probe_low_space(hints[h]))
+			continue;
+		if (hole == 0)
+			hole = make_hole();
 		/* the maps of one host go one after the other from the hint, so every model gets its own */
 		cfm_posix_init(&posix_state, hints[h], NULL, &host);
 		test_open_refusals();
@@ -431,6 +457,25 @@ int main(void)
 		for (i = 0; i < sizeof models / sizeof models[0]; i++)
 			ran += (unsigned)run_model(models[i], hole);
 	}
+	if (!ran) {
+		if (hole != 0) {
+			size_t pg = (size_t)sysconf(_SC_PAGESIZE);
+
+			munmap((void *)(uintptr_t)(hole - pg), 2 * pg);
+			hole = 0;
+		}
+		if (!cfm_posix_init_window(&posix_state, WIN_SIZE, WIN_HINT, NULL, &host)) {
+			printf("SKIP: no low addresses or guest window to map the guest at\n");
+			return 77;
+		}
+		windowed = 1;
+		hole = make_hole();
+		test_open_refusals();
+		test_open_cleanup();
+		for (i = 0; i < sizeof models / sizeof models[0]; i++)
+			ran += (unsigned)run_model(models[i], hole);
+	}
+	cfm_posix_destroy_window(&posix_state);
 	if (!ran) {
 		printf("SKIP: the engine could not be created at any of the addresses tried\n");
 		return 77;

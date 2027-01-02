@@ -8,6 +8,7 @@
 #include "cfm_bridge.h"
 #include "cfm_host_posix.h"
 #include "cfm_launch.h"
+#include "cfm_low_probe.h"
 #include "cfm_m68k.h"
 #include "cfm_qd.h"
 #include "cfm_resolve.h"
@@ -19,21 +20,24 @@
 #include <unistd.h>
 
 #define STACK_SZ 0x10000u
+#define WIN_SIZE (64ULL * 1024 * 1024)
+#define WIN_HINT 0x00100000u
 
 static const uintptr_t hints[] = { 0x10000000u, 0x30000000u, 0x50000000u, 0x70000000u };
 static struct cfm_posix posix_state;
 static struct cfm_host host;
 static struct cfm_m68k eng;
+static int windowed;
 
 static uint32_t read32(uint32_t a)
 {
-	const uint8_t *p = (const uint8_t *)(uintptr_t)a;
+	const uint8_t *p = cfm_posix_guest_to_host(&posix_state, a);
 	return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
 }
 
 static uint16_t read16(uint32_t a)
 {
-	const uint8_t *p = (const uint8_t *)(uintptr_t)a;
+	const uint8_t *p = cfm_posix_guest_to_host(&posix_state, a);
 	return (uint16_t)((uint16_t)p[0] << 8 | p[1]);
 }
 
@@ -66,7 +70,9 @@ static uint8_t *br_guest(void *c, uint32_t addr, uint32_t len)
 	(void)c;
 	if (addr < M68K_LOWMEM_SIZE || (len > 0 && addr > UINT32_MAX - (len - 1u)))
 		return NULL;
-	return (uint8_t *)(uintptr_t)addr;
+	if (windowed && (addr >= posix_state.window_size || len > posix_state.window_size - addr))
+		return NULL;
+	return cfm_posix_guest_to_host(&posix_state, addr);
 }
 static uint32_t br_the_port(void *c) { (void)c; return 0x44332211u; }
 static void br_pattern(void *c, enum cfm_qd_pattern w, uint8_t out[CFM_QD_PATTERN_SIZE])
@@ -274,16 +280,33 @@ static size_t build_pef(uint8_t *b, size_t cap, const char *arch4, const uint16_
 
 static uint32_t make_hole(void)
 {
-	static const uintptr_t where[] = { 0xA0000000u, 0xB0000000u, 0xC0000000u };
 	size_t pg = (size_t)sysconf(_SC_PAGESIZE);
-	unsigned i;
-	for (i = 0; i < sizeof where / sizeof where[0]; i++)
-		if (mmap((void *)(where[i] - pg), 2 * pg, PROT_READ | PROT_WRITE,
-			MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) == (void *)(where[i] - pg)) {
-			if (mprotect((void *)where[i], pg, PROT_NONE) == 0)
-				return (uint32_t)where[i];
-			munmap((void *)(where[i] - pg), 2 * pg);
-		}
+
+	if (windowed) {
+		uint8_t *base = NULL;
+		uint32_t addr = 0;
+
+		if (!host.map(host.ctx, (uint32_t)(2 * pg), &base, &addr))
+			return 0;
+		if (mprotect(base + pg, pg, PROT_NONE) == 0)
+			return addr + (uint32_t)pg;
+		host.unmap(host.ctx, base, (uint32_t)(2 * pg));
+		return 0;
+	}
+#ifdef MAP_FIXED_NOREPLACE
+	{
+		static const uintptr_t where[] = { 0xA0000000u, 0xB0000000u, 0xC0000000u };
+		unsigned i;
+
+		for (i = 0; i < sizeof where / sizeof where[0]; i++)
+			if (mmap((void *)(where[i] - pg), 2 * pg, PROT_READ | PROT_WRITE,
+				MAP_PRIVATE | MAP_ANON | MAP_FIXED_NOREPLACE, -1, 0) == (void *)(where[i] - pg)) {
+				if (mprotect((void *)where[i], pg, PROT_NONE) == 0)
+					return (uint32_t)where[i];
+				munmap((void *)(where[i] - pg), 2 * pg);
+			}
+	}
+#endif
 	return 0;
 }
 
@@ -411,18 +434,30 @@ static uint32_t mock_ppc_call(uint32_t tvect, uint32_t arg)
 	return 0x55551234u;
 }
 
+static uint32_t dual_ppc_host_call(void *ctx, uint32_t tvect, uint32_t arg)
+{
+	(void)ctx;
+	return mock_ppc_call(tvect, arg);
+}
+
 static void test_dual_arch(void)
 {
 	static const uint16_t ret_code[] = { 0x2A51u, 0x702Au, 0x4E75u }; /* D0 = 42; RTS */
 	static const uint16_t mrelocs[] = { 0xA000u, 0x0020u, 0x4600u }; /* RelocSetPos 0x20, RelocTVector8 x 1 */
 	uint32_t off0 = 0, ppc_res = 0, m68k_res = 0;
 	uint8_t ppc_file[2048], m68k_file[2048];
-	struct cfm_posix dpos; struct cfm_host dhost;
+	struct cfm_posix dpos = { 0 }; struct cfm_host dhost;
 	struct cfm_fragment pfrag, mfrag; struct cfm_error err;
 	size_t plen = build_pef(ppc_file, sizeof ppc_file, "pwpc", ret_code, 3, 0x80u, 0x20u, &off0, 1, NULL, 0, NULL, 0, 1);
 	size_t mlen = build_pef(m68k_file, sizeof m68k_file, "m68k", ret_code, 3, 0x80u, 0x20u, &off0, 1, NULL, 0, mrelocs, 3, 1);
 
-	cfm_posix_init(&dpos, hints[1], mock_ppc_call, &dhost);
+	if (windowed) {
+		/* reuse posix_state's window so eng and dhost share one guest address space */
+		dhost = host;
+		dhost.call = dual_ppc_host_call;
+	} else {
+		cfm_posix_init(&dpos, hints[1], mock_ppc_call, &dhost);
+	}
 	cfm_m68k_attach_dual(&dhost, &eng);
 	CHECK("dual-arch attaches with runs_m68k==0", dhost.runs_m68k == 0 && dhost.m68k_ctx == &eng
 		&& dhost.m68k_call != NULL);
@@ -547,7 +582,7 @@ static void test_c_conventions_and_guards(void)
 	unsigned k;
 	for (k = 0; k < 6; k++) {
 		if (k == 5 && bad_ptrs[5] == 0) continue;
-		if (k == 5) w32((uint8_t *)(uintptr_t)bad_ptrs[5], 0x11223344u);
+		if (k == 5) w32(cfm_posix_guest_to_host(&posix_state, bad_ptrs[5]), 0x11223344u);
 		int prev_calls = disp.calls;
 		hs_args[0] = bad_ptrs[k];
 		CHECK("bad hidden_ptr faults before dispatch",
@@ -879,14 +914,30 @@ int main(void)
 	int opened = 0;
 
 	for (h = 0; h < sizeof hints / sizeof hints[0] && !opened; h++) {
+		if (!cfm_test_probe_low_space(hints[h]))
+			continue;
 		cfm_posix_init(&posix_state, hints[h], NULL, &host);
 		host.open_library = fake_open_lib;
 		host.lookup = fake_lookup;
 		if (cfm_m68k_open(&eng, &host, M68K_MODEL_68020, STACK_SZ, &merr) == CFM_M68K_OK)
 			opened = 1;
 	}
-	if (!opened)
+	if (!opened) {
+		if (!cfm_posix_init_window(&posix_state, WIN_SIZE, WIN_HINT, NULL, &host)) {
+			printf("SKIP: no low addresses or guest window to map the guest at\n");
+			return 77;
+		}
+		windowed = 1;
+		host.open_library = fake_open_lib;
+		host.lookup = fake_lookup;
+		if (cfm_m68k_open(&eng, &host, M68K_MODEL_68020, STACK_SZ, &merr) == CFM_M68K_OK)
+			opened = 1;
+	}
+	if (!opened) {
+		cfm_posix_destroy_window(&posix_state);
+		printf("SKIP: the engine could not be created at any of the addresses tried\n");
 		return 77;
+	}
 	cfm_m68k_attach(&eng, &host);
 	cfm_m68k_set_bridge_env(&eng, &br_env);
 	cfm_m68k_set_dispatch(&eng, test_dispatch, NULL);
@@ -900,6 +951,7 @@ int main(void)
 	test_hook_exclusion();
 
 	cfm_m68k_close(&eng);
+	cfm_posix_destroy_window(&posix_state);
 	printf("%d/%d checks passed\n", checks - failures, checks);
 	return failures ? 1 : 0;
 }
