@@ -776,14 +776,32 @@ endfunction()
 # that GCC cannot parse removed (nullability, lightweight generics, __kindof; cmake/ppc/sanitize-objc.py).
 # The sources of such a tree are compiled from the copy, and its headers are found there first. The
 # files that are compiled are named in BYPRODUCTS, so that their compiles wait for the copy.
+#
+# Every copy is an output of the command, and the script rewrites only the ones that change, so that
+# a compile is redone when the copy of its source or of a header it includes changes. The stamp only
+# orders the compiles after the first copy: it is written once, because every compile depends on it.
 function(darling_ppc_mirror target src dst)
 	cmake_parse_arguments(MIRROR "" "" "BYPRODUCTS" ${ARGN})
-	file(GLOB_RECURSE inputs CONFIGURE_DEPENDS "${src}/*.h" "${src}/*.m" "${src}/*.c")
+	# the suffixes that sanitize-objc.py copies (SUFFIXES there)
+	set(patterns "")
+	foreach (suffix IN ITEMS h m mm c S s inc def gperf)
+		list(APPEND patterns "${src}/*.${suffix}")
+	endforeach ()
+	file(GLOB_RECURSE inputs CONFIGURE_DEPENDS ${patterns})
 	list(FILTER inputs EXCLUDE REGEX "/(submodules|Examples|tests?)/")
+	set(copies ${MIRROR_BYPRODUCTS})
+	foreach (input IN LISTS inputs)
+		# a link whose target is absent is not copied
+		if (EXISTS "${input}")
+			file(RELATIVE_PATH relative "${src}" "${input}")
+			list(APPEND copies "${dst}/${relative}")
+		endif ()
+	endforeach ()
+	list(REMOVE_DUPLICATES copies)
 	set(stamp "${dst}.stamp")
-	add_custom_command(OUTPUT "${stamp}" BYPRODUCTS ${MIRROR_BYPRODUCTS}
+	add_custom_command(OUTPUT "${stamp}" BYPRODUCTS ${copies}
 		COMMAND python3 "${CMAKE_SOURCE_DIR}/cmake/ppc/sanitize-objc.py" "${src}" "${dst}"
-		COMMAND "${CMAKE_COMMAND}" -E touch "${stamp}"
+		COMMAND sh -c "test -e \"$0\" || : > \"$0\"" "${stamp}"
 		DEPENDS ${inputs} "${CMAKE_SOURCE_DIR}/cmake/ppc/sanitize-objc.py"
 		COMMENT "Preparing the ppc copy of ${src}"
 		VERBATIM)
