@@ -248,7 +248,7 @@ mutate host_arch_env_ignored util.py 's/^    return os.environ.get("HOST_ARCH") 
 mutate upper_exports_vs_tbd_unchecked fwbuild.py 's/tbd_symbols(u.tbd), nm(u.bin, "-gU")/nm(u.bin, "-gU"), nm(u.bin, "-gU")/' tbd_of
 mutate relink_skips_the_tbd_check fwbuild.py 's/^        check_tbd(u)$/        pass/' relink_of
 mutate same_symbols_always_equal util.py 's/    if set(a) != set(b):/    if False:/' symbols_of
-mutate capture_host_processor_is_the_machine capture.py 's/        "set(CMAKE_HOST_SYSTEM_PROCESSOR aarch64)",/        "",/' adv_of
+mutate capture_host_processor_is_the_machine capture.py 's/        "set(CMAKE_HOST_SYSTEM_PROCESSOR %s)" % GUEST\["processor"\],/        "",/' adv_of
 mutate capture_system_processor_unset capture.py 's/ "-DCMAKE_SYSTEM_PROCESSOR=" + GUEST\["processor"\],//' adv_of
 mutate capture_empty_platform_variables_are_defined capture.cmake 's/if(NOT "${${v}}" STREQUAL "")/if(TRUE)/' adv_of
 mutate capture_module_warning_unpinned module_warnings.txt '/^darling_lib.cmake DARLING_LIB_ARCHS /d' adv_of
