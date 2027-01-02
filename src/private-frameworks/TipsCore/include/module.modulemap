@@ -1,0 +1,4 @@
+module TipsCore {
+	header "TipsCore/TipsCore.h"
+	export *
+}
