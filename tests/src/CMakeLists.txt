@@ -10301,6 +10301,7 @@ darling_listed_test(cocotron_appkit_menu_will_highlight_item src/external/cocotr
 darling_listed_test(cocotron_appkit_modal_key_equivalent src/external/cocotron/tests/appkit-modal-key-equivalent.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit Cocoa CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_nib_application_subclass src/external/cocotron/tests/appkit-nib-application-subclass.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_open_panel_first_responder src/external/cocotron/tests/appkit-open-panel-first-responder.m DISPLAY ARC ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
+darling_listed_test(cocotron_appkit_file_panels_released src/external/cocotron/tests/appkit-file-panels-released.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_pan_gesture_recognizer src/external/cocotron/tests/appkit-pan-gesture-recognizer.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_private_fail_loud_batch3 src/external/cocotron/tests/appkit-private-fail-loud-batch3.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_private_fail_loud_batch4 src/external/cocotron/tests/appkit-private-fail-loud-batch4.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
