@@ -749,6 +749,9 @@ list(APPEND carbon_window_tests carbon_menu_bar_focus)
 # The Close command of the standard application handler
 darling_guest_test(carbon_command_close DISPLAY ARCHS i386 LIBRARIES Carbon)
 list(APPEND carbon_window_tests carbon_command_close)
+# The run loop sources of a program that posts an event on each turn of its event loop
+darling_guest_test(carbon_event_post_run_loop_sources DISPLAY LIBRARIES Carbon)
+list(APPEND carbon_window_tests carbon_event_post_run_loop_sources)
 if (DARLING_PPC AND TARGET Carbon_ppc)
 	foreach (name IN LISTS carbon_window_tests carbon_api_tests)
 		darling_ppc_executable(${name}
