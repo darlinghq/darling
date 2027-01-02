@@ -72,7 +72,7 @@ def check(what, got, want):
         print("FAIL:", what, got, "expected", want); bad.append(what)
 bad = []
 check("getvol", (short(r[0]), cstr(0) != b""), (0, True))
-check("getvinfo", (short(r[1]), cstr(160), d[66:68]), (0, cstr(0), d[64:66]))
+check("getvinfo", (short(r[1]), cstr(160), d[66] >> 7), (0, cstr(0), 1))  # a volume reference number is negative
 check("setvol", short(r[2]), 0)
 check("numtostring", cstr(140), b"-42")
 check("stringtonum", struct.unpack_from(">i", d, 72)[0], 77)

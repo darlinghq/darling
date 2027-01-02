@@ -232,6 +232,10 @@ static const char *system_heap_name(const char *name)
 {
 	static const char *const names[][2] = { { "RecoverHandleSys", "RecoverHandle" }, { "NewPtrSys", "NewPtr" },
 		{ "NewPtrSysClear", "NewPtrClear" }, { "NewHandleSys", "NewHandle" }, { "NewHandleSysClear", "NewHandleClear" },
+		{ "ReallocateHandleSys", "ReallocateHandle" }, { "ReserveMemSys", "ReserveMem" }, { "PurgeSpaceSysTotal", "PurgeSpaceTotal" },
+		{ "PurgeSpaceSysContiguous", "PurgeSpaceContiguous" },
+		/* the trap of GetHandleSize without its glue (MacMemory.h) */
+		{ "InlineGetHandleSize", "GetHandleSize" },
 #include "cfm_pkg1_aliases.inc"
 #include "cfm_pkg2_aliases.inc"
 #include "cfm_pkg3_aliases.inc"
