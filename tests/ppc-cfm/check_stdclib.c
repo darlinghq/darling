@@ -200,6 +200,8 @@ static void test_install(void)
 		&& find_sym(&g, "StdCLib", "_exit_status", PEF_SYMBOL_DATA, 0, &es) == 1
 		&& find_sym(&g, "StdCLib", "__NubAt3", PEF_SYMBOL_DATA, 0, &nb) == 1
 		&& ie >= tg + 3840 && es >= ie + 4 && nb >= es + 4 && nb + 1024 <= g.f.address[1] + g.f.length[1]);
+	CHECK("MacOSErr (class 1) is data between _exit_status and __NubAt3", cfm_stdclib_kind("MacOSErr") == CFM_STDCLIB_DATA
+		&& find_sym(&g, "StdCLib", "MacOSErr", PEF_SYMBOL_DATA, 0, &vec) == 1 && vec >= es + 4 && vec + 2 <= nb);
 	CHECK("a name asked for twice is at the same place", find_sym(&g, "StdCLib", "__C_phase", PEF_SYMBOL_DATA, 0, &vec) == 1 && vec == ph);
 	CHECK("all four were served by one install", g.f.maps == 2 && g.f.protects == 1 && g.r.miss.reason == CFM_MISS_NONE);
 	CHECK("__p_CType (class 1) is data after __NubAt3", cfm_stdclib_kind("__p_CType") == CFM_STDCLIB_DATA

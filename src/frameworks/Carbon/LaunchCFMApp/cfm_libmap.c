@@ -42,9 +42,8 @@
 
 #define GROUP(images) { images, sizeof images / sizeof images[0] }
 
-/* The C library of MPW and CodeWarrior: libSystem. The calls on Pascal strings of PLStringFuncs.h, which are in it too, are in CarbonCore
-   (GUESS L16) */
-static const char *const libc_images[] = { LIBSYSTEM, CARBONCORE };
+/* The C library of MPW and CodeWarrior: libSystem */
+static const char *const libc_images[] = { LIBSYSTEM };
 /* MathLib's fp.h routines (num2dec and the other decimal conversions) are in CarbonCore, the rest is libm in
    libSystem */
 static const char *const math_images[] = { LIBSYSTEM, CARBONCORE };
@@ -252,6 +251,10 @@ const struct cfm_library_group *cfm_symbol_group(const struct cfm_library_group 
 #include "cfm_osa_names.inc"
 	};
 
+	/* The calls on Pascal strings of PLStringFuncs.h, which programs also import from StdCLib (GUESS L16). CarbonCore has them, and a
+	   program that imports none of them does not load it. */
+	if (group == &libc && strcmp(library, "StdCLib") == 0 && strncmp(name, "PL", 2) == 0)
+		return &carboncore;
 	/* CarbonLib also exported OSA. Keep it out of the Toolbox's startup image list. */
 	if (group == &toolbox && (strncmp(name, "OSA", 3) == 0 || strncmp(name, "AS", 2) == 0
 		|| strncmp(name, "InvokeOSA", 9) == 0))

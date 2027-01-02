@@ -27,7 +27,7 @@
 
 #define N(a) (sizeof a / sizeof a[0])
 
-static const char *const libc[] = { LIBSYSTEM, CARBONCORE };
+static const char *const libc[] = { LIBSYSTEM };
 static const char *const math[] = { LIBSYSTEM, CARBONCORE };
 static const char *const toolbox[] = { HITOOLBOX, QD, HISERVICES, CARBONCORE, AE, LAUNCHSERVICES, OSSERVICES,
 	CARBONSOUND, COREFOUNDATION, NAVIGATIONSERVICES, COMMONPANELS, SPEECHSYNTHESIS };
@@ -207,8 +207,19 @@ static void test_exact(void)
 		&& cfm_library_group("") == NULL);
 }
 
+static void test_stdclib_pascal_strings(void)
+{
+	const struct cfm_library_group *c = cfm_library_group("StdCLib"), *math_library = cfm_library_group("MathLib");
+
+	CHECK("PLstrcpy of StdCLib is looked up in CarbonCore only", cfm_symbol_group(c, "StdCLib", "PLstrcpy")->image_count == 1
+		&& strcmp(cfm_symbol_group(c, "StdCLib", "PLstrcpy")->images[0], CARBONCORE) == 0);
+	CHECK("the other names of StdCLib and PLstrcpy of another library are not", cfm_symbol_group(c, "StdCLib", "strcpy") == c
+		&& cfm_symbol_group(math_library, "MathLib", "PLstrcpy") == math_library);
+}
+
 int main(void)
 {
+	test_stdclib_pascal_strings();
 	test_rows();
 	test_shape();
 	test_missing();
