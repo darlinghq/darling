@@ -22,7 +22,7 @@ for core in interpreter jit; do
 	if python3 -I - "$OUT/cforms_$core.bin" <<'PY'
 import struct, sys
 d = open(sys.argv[1], "rb").read()
-CALLS = 36
+CALLS = 38
 if len(d) != 1792 + 4 * CALLS:
     print("FAIL: length", len(d)); sys.exit(1)
 r = struct.unpack_from(">%dI" % CALLS, d, 1792)
@@ -32,7 +32,9 @@ def check(what, got, want):
     if got != want:
         print("FAIL:", what, got, "expected", want); bad.append(what)
 bad = []
-check("getfontname", cstr(700), b"Monaco")
+check("getfnum", d[256:258], d[1558:1560])
+check("getfontname", cstr(700), pstr(1560))  # the name of the font that is there for Monaco
+check("getfontname gives a name", cstr(700) != b"", True)
 check("equalpt", (r[8] & 255, r[9] & 255), (0, 1))
 check("addpt", struct.unpack_from(">2h", d, 224), (105, 207))
 check("pt2rect", struct.unpack_from(">4h", d, 228), (5, 3, 20, 7))

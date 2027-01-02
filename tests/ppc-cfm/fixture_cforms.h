@@ -12,7 +12,8 @@
 enum { CF_THEPORT = 202, CF_RECT = 208, CF_P = 216, CF_Q = 220, CF_SUM = 224, CF_MADE = 228, CF_TYPE = 236, CF_ITEM = 240, CF_BOX = 244,
 	CF_ITEMS = 252, CF_FONT = 256, CF_DITL = 264, CF_LONG = 300, CF_MONACO = 620, CF_ABC = 628, CF_PABC = 632, CF_MENU = 640, CF_TWO_ITEMS = 648,
 	CF_NEW_ITEM = 660, CF_TITLE = 668, CF_TEXT = 680, CF_GOT_FONT = 700, CF_GOT_ITEM = 956, CF_GOT_ITEM1 = 1212, CF_GOT_CONTROL = 1232,
-	CF_GOT_TEXT = 1252, CF_GOT_DIALOG = 1272, CF_GOT_LONG = 1292 };
+	CF_GOT_TEXT = 1252, CF_GOT_DIALOG = 1272, CF_GOT_LONG = 1292, CF_PMONACO = 1550, CF_FONT2 = 1558,
+	CF_GOT_FONT2 = 1560 };
 
 static const struct fs_call fxcf_calls[] = {
 	/* 0 */ { "InitGraf", { PTR(CF_THEPORT) } },
@@ -51,6 +52,8 @@ static const struct fs_call fxcf_calls[] = {
 	/* 33 */ { "GetDrvQHdr", { { 0 } } },
 	/* 34 */ { "LMGetDrvQHdr", { { 0 } } },
 	/* 35 */ { "DisposeDialog", { RES(20) } },
+	/* 36 */ { "GetFNum", { PTR(CF_PMONACO), PTR(CF_FONT2) } },
+	/* 37 */ { "GetFontName", { LD16(CF_FONT2), PTR(CF_GOT_FONT2) } },
 };
 
 static size_t fx_cforms(uint8_t *b, size_t cap)
@@ -71,6 +74,7 @@ static size_t fx_cforms(uint8_t *b, size_t cap)
 	memcpy(user + CF_DITL, items, sizeof items);
 	memset(user + CF_LONG, 'x', 300);
 	memcpy(user + CF_MONACO, "Monaco", 7);
+	memcpy(user + CF_PMONACO, "\6Monaco", 7);
 	memcpy(user + CF_ABC, "abc", 4);
 	memcpy(user + CF_PABC, "\3abc", 4);
 	memcpy(user + CF_MENU, "File", 5);
