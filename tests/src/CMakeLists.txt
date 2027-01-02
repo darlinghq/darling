@@ -1012,7 +1012,7 @@ endforeach()
 
 # installer and pkgutil with packages that the scripts make in the guest
 if (TARGET darling-installer AND TARGET bash)
-	foreach (name IN ITEMS nopayload-package scripted-package pkgutil-verbose)
+	foreach (name IN ITEMS nopayload-package scripted-package pkgutil-expand pkgutil-receipts pkgutil-signature pkgutil-verbose)
 		string(REPLACE "-" "_" target "installer_${name}")
 		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:bash>
 			"/Volumes/SystemRoot${CMAKE_SOURCE_DIR}/src/external/installer/tests/${name}.sh")
