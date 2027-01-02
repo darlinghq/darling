@@ -575,6 +575,11 @@ enum {
     UIFLayoutManagerNonContiguousLayout = 0x80,
 };
 
+// Keys of our own for settings that NSLMFlags does not carry (or whose NSLMFlags bit reflects the archiving system).
+// Written when the value is not the default.
+static NSString *const kDefaultHyphenationKey = @"DarlingUsesDefaultHyphenation";
+static NSString *const kScreenFontsKey = @"DarlingUsesScreenFonts";
+
 - initWithCoder: (NSCoder *) coder {
     if (![coder allowsKeyedCoding]) {
         [self release];
@@ -594,6 +599,9 @@ enum {
     [self setAllowsNonContiguousLayout: (flags & UIFLayoutManagerNonContiguousLayout) != 0];
     if ([coder containsValueForKey: @"NSHyphenationFactor"])
         [self setHyphenationFactor: [coder decodeFloatForKey: @"NSHyphenationFactor"]];
+    _usesDefaultHyphenation = [coder decodeBoolForKey: kDefaultHyphenationKey];
+    if ([coder containsValueForKey: kScreenFontsKey])
+        _doesNotUseScreenFonts = ![coder decodeBoolForKey: kScreenFontsKey];
     _delegate = [coder decodeObjectForKey: @"NSDelegate"];
     for (NSTextContainer *container in [coder decodeObjectForKey: @"NSTextContainers"]) {
         if ([_textContainers indexOfObjectIdenticalTo: container] != NSNotFound)
@@ -627,6 +635,10 @@ enum {
     [coder encodeInt: flags forKey: @"NSLMFlags"];
     if ([self hyphenationFactor] != 0)
         [coder encodeFloat: [self hyphenationFactor] forKey: @"NSHyphenationFactor"];
+    if (_usesDefaultHyphenation)
+        [coder encodeBool: YES forKey: kDefaultHyphenationKey];
+    if ([self usesScreenFonts] != usesScreenFontsByDefault())
+        [coder encodeBool: [self usesScreenFonts] forKey: kScreenFontsKey];
     [coder encodeObject: _textStorage forKey: @"NSTextStorage"];
     [coder encodeConditionalObject: _delegate forKey: @"NSDelegate"];
     [coder encodeObject: _textContainers forKey: @"NSTextContainers"];

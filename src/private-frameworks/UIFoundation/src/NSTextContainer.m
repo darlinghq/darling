@@ -28,6 +28,15 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import "NSTextContainer-Private.h"
 
 static const CGFloat NSTextContainerDefaultLineFragmentPadding = 5.0;
+// The height -initWithCoder: gives a container whose archive has none.
+static const CGFloat NSTextContainerArchivedDefaultHeight = 1e7;
+static const char exclusionPathsKey, lineBreakModeKey;
+
+// Keys of our own for what the keys of -initWithCoder: lack. Written when the value is not the default.
+static NSString *const kMaximumLinesKey = @"DarlingMaximumNumberOfLines";
+static NSString *const kLineBreakModeKey = @"DarlingLineBreakMode";
+// The text of a TextKit 2 container, which has no layout manager to hold it.
+static NSString *const kTextStorageKey = @"DarlingTextStorage";
 
 // AppKit's NSViewFrameDidChangeNotification. UIFoundation does not link
 // against AppKit; notification names are matched by value, so a string with
@@ -47,6 +56,12 @@ static NSString *const _NSTextContainerViewFrameDidChangeNotification =
 - (CGRect) bounds;
 @end
 
+// The content manager of a TextKit 2 stack, and the text of NSTextContentStorage.
+@interface NSObject (UIFTextContainerContentManager)
+- (id) textContentManager;
+- (NSTextStorage *) textStorage;
+@end
+
 @implementation NSTextContainer
 
 - initWithCoder: (NSCoder *) coder {
@@ -54,7 +69,8 @@ static NSString *const _NSTextContainerViewFrameDidChangeNotification =
         NSKeyedUnarchiver *keyed = (NSKeyedUnarchiver *) coder;
 
         _size.width = [keyed decodeDoubleForKey: @"NSWidth"];
-        _size.height = [keyed containsValueForKey: @"NSHeight"] ? [keyed decodeDoubleForKey: @"NSHeight"] : 1e7;
+        _size.height = [keyed containsValueForKey: @"NSHeight"] ? [keyed decodeDoubleForKey: @"NSHeight"]
+                                                               : NSTextContainerArchivedDefaultHeight;
         _textView = [keyed decodeObjectForKey: @"NSTextView"];
         _layoutManager = [keyed decodeObjectForKey: @"NSLayoutManager"];
         _lineFragmentPadding = NSTextContainerDefaultLineFragmentPadding;
@@ -64,6 +80,21 @@ static NSString *const _NSTextContainerViewFrameDidChangeNotification =
         NS_EXTRA(NSTextContainer, self)->_heightTracksTextView = (flags & 2) != 0;
         if ([keyed containsValueForKey: @"NSPadding"])
             _lineFragmentPadding = [keyed decodeDoubleForKey: @"NSPadding"];
+        if ([coder containsValueForKey: kMaximumLinesKey])
+            NS_EXTRA(NSTextContainer, self)->_maximumNumberOfLines = [coder decodeIntegerForKey: kMaximumLinesKey];
+        // Not through the setter: the layout manager can be half decoded.
+        if ([coder containsValueForKey: kLineBreakModeKey])
+            objc_setAssociatedObject(self, &lineBreakModeKey,
+                                     [NSNumber numberWithUnsignedInteger: [coder decodeIntegerForKey: kLineBreakModeKey]],
+                                     OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        // A TextKit 2 stack comes back as a TextKit 1 one over the same text. Last: the layout manager takes this
+        // container, which is complete by now.
+        if (_layoutManager == nil && [coder containsValueForKey: kTextStorageKey]) {
+            NSTextStorage *storage = [coder decodeObjectForKey: kTextStorageKey];
+            NSLayoutManager *manager = [[[NSLayoutManager alloc] init] autorelease];
+            [storage addLayoutManager: manager];
+            [manager addTextContainer: self];
+        }
     } else {
         [NSException raise: NSInvalidArgumentException
                     format: @"-[%@ %s] is not implemented for coder %@",
@@ -72,20 +103,27 @@ static NSString *const _NSTextContainerViewFrameDidChangeNotification =
     return self;
 }
 
+// The keys -initWithCoder: reads. Exclusion paths are not kept.
 - (void) encodeWithCoder: (NSCoder *) coder {
     if (![coder allowsKeyedCoding])
         [NSException raise: NSInvalidArgumentException format: @"NSTextContainer requires keyed coding"];
+
     [coder encodeDouble: _size.width forKey: @"NSWidth"];
-    // No limit when there is none. Like on macOS, the archive leaves the number of lines, the line break mode and the
-    // exclusion paths out.
-    if (_size.height < 1e7)
+    if (_size.height != NSTextContainerArchivedDefaultHeight)
         [coder encodeDouble: _size.height forKey: @"NSHeight"];
-    [coder encodeObject: _textView forKey: @"NSTextView"];
+    [coder encodeConditionalObject: _textView forKey: @"NSTextView"];
     [coder encodeObject: _layoutManager forKey: @"NSLayoutManager"];
+    id contentManager = [(id) [self textLayoutManager] textContentManager];
+    if (_layoutManager == nil && [contentManager respondsToSelector: @selector(textStorage)])
+        [coder encodeObject: [contentManager textStorage] forKey: kTextStorageKey];
     [coder encodeInt: ([self widthTracksTextView] ? 1 : 0) | ([self heightTracksTextView] ? 2 : 0)
                 forKey: @"NSTCFlags"];
     if (_lineFragmentPadding != NSTextContainerDefaultLineFragmentPadding)
         [coder encodeDouble: _lineFragmentPadding forKey: @"NSPadding"];
+    if ([self maximumNumberOfLines] != 0)
+        [coder encodeInteger: [self maximumNumberOfLines] forKey: kMaximumLinesKey];
+    if ([self lineBreakMode] != NSLineBreakByWordWrapping)
+        [coder encodeInteger: [self lineBreakMode] forKey: kLineBreakModeKey];
 }
 
 - (void) _darlingSetLayoutManagerFromArchive: (NSLayoutManager *) manager {
@@ -350,8 +388,6 @@ static const char textLayoutManagerKey;
         [_layoutManager textContainerChangedGeometry: self];
     }
 }
-
-static const char exclusionPathsKey, lineBreakModeKey;
 
 - (NSLineBreakMode) lineBreakMode {
     return (NSLineBreakMode) [objc_getAssociatedObject(self, &lineBreakModeKey) unsignedIntegerValue];

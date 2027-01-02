@@ -119,16 +119,18 @@ NSString *const NSTextStorageDidProcessEditingNotification =
     return self;
 }
 
-// The text and its attributes are archived as those of any attributed string.
+// NSAttributedString's classForCoder names the immutable class, which would lose that this is a text storage.
+- (Class) classForCoder {
+    Class class = [self class];
+    return class == [NSTextStorage_concrete class] ? [NSTextStorage class] : class;
+}
+
+// Foundation writes the string and the attributes, to keyed and to typedstream archives. A keyed one keeps the delegate
+// too, when something else archives it.
 - (void) encodeWithCoder: (NSCoder *) coder {
     [super encodeWithCoder: coder];
     if ([coder allowsKeyedCoding])
         [coder encodeConditionalObject: _delegate forKey: @"NSDelegate"];
-}
-
-- (Class) classForCoder {
-    Class class = [self class];
-    return class == [NSTextStorage_concrete class] ? [NSTextStorage class] : class;
 }
 
 // The initializers a subclass reaches through super. The storage is the subclass's own: these only set up what
