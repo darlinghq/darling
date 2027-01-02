@@ -35,6 +35,7 @@ MUTANTS = [
     ('attribute macros taken for names', 'if before and not ATTRIBUTE.fullmatch(it[1]):', 'if before:', 'test_attribute_macros_and_functions_that_return_function_pointers'),
     ('functions returning function pointers missed', 'if it[2][:1] == ["*"]:  # void', 'if False:  # void', 'test_attribute_macros_and_functions_that_return_function_pointers'),
     ('pointer to pointer to function flagged', 'and p[k + 2:k + 3] != ["*"]', '', 'test_attribute_macros_and_functions_that_return_function_pointers'),
+    ('bounds macro taken for a function pointer', 'and not BOUNDS.fullmatch(p[k - 1])', '', 'test_attribute_macros_and_functions_that_return_function_pointers'),
     ('private protocol headers in the callback table', 'if index.decls[name].owners <= PRIVATE_HEADER_OWNERS:', 'if False:', 'test_private_protocol_headers_are_not_an_import_library'),
     ('indirect marker not checked', 'parts[2] == "(indirect"', 'True', 'test_nm'),
     ('indirect line length not checked', 'len(parts) >= 4 and parts[0] == "I"', 'parts[0] == "I"', 'test_nm'),
