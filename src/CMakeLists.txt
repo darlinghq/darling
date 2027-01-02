@@ -694,6 +694,7 @@ if (COMPONENT_cli)
 	add_subdirectory(diskutil)
 	add_subdirectory(ditto)
 	add_subdirectory(mdfind)
+	add_subdirectory(uuidgen)
 
 	# these aren't used by anything we build (they're just included because they're also present in macOS)
 	# TODO: maybe we should introduce another component (e.g. `lib_stock`) for libraries we don't need but are expected in a stock macOS installation.
