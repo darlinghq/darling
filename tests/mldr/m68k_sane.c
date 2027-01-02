@@ -12,6 +12,7 @@
 #include <unistd.h>
 #include "emu_m68k.h"
 #include "emu_m68k_test.h"
+#include "m68k_test_window.h"
 
 #define GUEST_SIZE 0x200000u
 static const uint32_t bases[] = { 0x00C00000u, 0x00A00000u, 0x00800000u, 0x00D00000u };
@@ -85,7 +86,7 @@ static void check(int ok, const char* what)
 
 static uint16_t rd16(uint32_t a)
 {
-	const uint8_t* p = a < M68K_LOWMEM_SIZE ? (const uint8_t*)(uintptr_t)(LOWMEM + a) : (const uint8_t*)(uintptr_t)a;
+	const uint8_t* p = G(a < M68K_LOWMEM_SIZE ? LOWMEM + a : a);
 	uint16_t v;
 	memcpy(&v, p, 2);
 	return __builtin_bswap16(v);
@@ -93,7 +94,7 @@ static uint16_t rd16(uint32_t a)
 
 static uint32_t rd32(uint32_t a)
 {
-	const uint8_t* p = a < M68K_LOWMEM_SIZE ? (const uint8_t*)(uintptr_t)(LOWMEM + a) : (const uint8_t*)(uintptr_t)a;
+	const uint8_t* p = G(a < M68K_LOWMEM_SIZE ? LOWMEM + a : a);
 	uint32_t v;
 	memcpy(&v, p, 4);
 	return __builtin_bswap32(v);
@@ -103,14 +104,14 @@ static uint64_t rd64(uint32_t a) { return ((uint64_t)rd32(a) << 32) | rd32(a + 4
 
 static void wr16(uint32_t a, uint16_t v)
 {
-	uint8_t* p = a < M68K_LOWMEM_SIZE ? (uint8_t*)(uintptr_t)(LOWMEM + a) : (uint8_t*)(uintptr_t)a;
+	uint8_t* p = G(a < M68K_LOWMEM_SIZE ? LOWMEM + a : a);
 	v = __builtin_bswap16(v);
 	memcpy(p, &v, 2);
 }
 
 static void wr32(uint32_t a, uint32_t v)
 {
-	uint8_t* p = a < M68K_LOWMEM_SIZE ? (uint8_t*)(uintptr_t)(LOWMEM + a) : (uint8_t*)(uintptr_t)a;
+	uint8_t* p = G(a < M68K_LOWMEM_SIZE ? LOWMEM + a : a);
 	v = __builtin_bswap32(v);
 	memcpy(p, &v, 4);
 }
@@ -130,7 +131,7 @@ static void put_words(uint32_t at, const uint16_t* w, size_t n)
 
 static void init_regs(uint32_t sp)
 {
-	memset((void*)(uintptr_t)REGS, 0, sizeof(struct m68k_regs));
+	memset(G(REGS), 0, sizeof(struct m68k_regs));
 	wr32(REGS + 32 + 4 * 7, sp);
 	wr32(REGS + 64, CODE);
 	wr16(REGS + 68, 0x2000);
@@ -464,16 +465,16 @@ static void test_fallbacks_models_and_faults(m68k_ctx* ctx)
 	const uint32_t ro_dst = DATA + 0x20000u;
 	wr_x80(ro_dst, X_ONE);
 	wr_x80(SRC_A, X_THREE);
-	check(mprotect((void*)(uintptr_t)ro_dst, page, PROT_READ) == 0, "protecting dst page read-only");
+	check(mprotect(G(ro_dst), page, PROT_READ) == 0, "protecting dst page read-only");
 	const uint32_t wfev = run_bin(ctx, RND_UP, FX | OP_DIV, ro_dst, SRC_A, NULL, NULL);
 	check(wfev == M68K_EVENT(M68K_EVENT_FAULT, 2 | M68K_FAULT_WRITE) && m68k_fault_address(ctx) == ro_dst
 		&& rd32(REGS + 64) == STUB(SANE_STUB) && rd32(REGS + 32 + 4 * 7) == STACK - 14
 		&& eq_x80(rd_x80(ro_dst), X_ONE) && rd16(SANE_ENV) == RND_UP,
 		"read-only dst write faults cleanly without mutating PC, SP, dst or env flags");
-	check(mprotect((void*)(uintptr_t)ro_dst, page, PROT_READ | PROT_WRITE) == 0, "restoring dst page permissions");
+	check(mprotect(G(ro_dst), page, PROT_READ | PROT_WRITE) == 0, "restoring dst page permissions");
 
 	// Works on 68000 (no hardware FPU)
-	m68k_ctx* m000 = m68k_create(M68K_MODEL_68000, LOWMEM, STUBS, NSTUBS);
+	m68k_ctx* m000 = CREATE(M68K_MODEL_68000, LOWMEM, STUBS, NSTUBS);
 	check(m000 != NULL && m68k_set_stub(m000, SANE_STUB, M68K_STUB_PACK4) == 1, "68000 binds Pack4 stub");
 	if (m000)
 	{
@@ -551,27 +552,13 @@ static void test_checksum(m68k_ctx* ctx)
 
 int main(void)
 {
-	for (size_t i = 0; i < sizeof(bases) / sizeof(bases[0]); i++)
-	{
-		void* p = mmap((void*)(uintptr_t)bases[i], GUEST_SIZE, PROT_READ | PROT_WRITE,
-			MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
-		if (p == (void*)(uintptr_t)bases[i])
-		{
-			base = bases[i];
-			break;
-		}
-		if (p != MAP_FAILED)
-			munmap(p, GUEST_SIZE);
-	}
+	base = map_guest(bases, sizeof(bases) / sizeof(bases[0]), GUEST_SIZE);
 	if (!base)
-	{
-		printf("FAIL: no guest memory\n");
 		return 1;
-	}
 	for (uint32_t i = 0; i < NSTUBS; i++)
 		wr16(STUB(i), 0x4AFC);
 
-	m68k_ctx* ctx = m68k_create(M68K_MODEL_68030, LOWMEM, STUBS, NSTUBS);
+	m68k_ctx* ctx = CREATE(M68K_MODEL_68030, LOWMEM, STUBS, NSTUBS);
 	check(ctx != NULL, "m68k_create(68030)");
 	if (!ctx)
 		return 1;

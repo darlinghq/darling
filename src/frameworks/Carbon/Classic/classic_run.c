@@ -1331,6 +1331,14 @@ static const char *call_powerpc(struct run *r, uint32_t tvect, const struct cfm_
 	return NULL;
 }
 
+/* The register block of a nested run, from the block it starts from: the same registers, without the STOP or the trace exception that a POLL
+   may have left pending there (emu_m68k.h, M68K_PENDING_*). They belong to the run that was polled, whose own block keeps them. */
+static void nested_block(struct m68k_regs *regs, const uint8_t *from)
+{
+	memcpy(regs, from, sizeof *regs);
+	regs->pending = 0;
+}
+
 /* Runs the 68k routine at proc, which the Toolbox called through a procedure pointer the application gave, on the engine again
    (m68k_run takes another register block for a nested run): the registers of the trap that is being served are the starting point, the
    parameters are laid out as the procInfo says (Pascal: result space first, then the parameters left to right; C: right to left as
@@ -1371,7 +1379,7 @@ static const char *call_routine_on(struct run *r, struct tstate *t, uint32_t pro
 		&& !r->host->map(r->host->ctx, REG_BLOCK_BYTES, &t->nest[t->depth].regs, &t->nest[t->depth].regs_at))
 		return "no memory for the engine's registers";
 	regs = (struct m68k_regs *)t->nest[t->depth].regs;
-	memcpy(regs, saved_regs, sizeof *regs);
+	nested_block(regs, saved_regs);
 	if (irq)  /* GUESS C114: an interrupt routine runs with mask 1 in its own block, so that a task that arrives meanwhile waits for it */
 		classic_put16((uint8_t *)&regs->sr, (uint16_t)((classic_get16((const uint8_t *)&regs->sr) & ~SR_MASK_BITS) | SR_MASK_ONE));
 	sp = classic_get32((const uint8_t *)&regs->a[7]);
@@ -1706,7 +1714,7 @@ static uint32_t run_resource_hook(struct run *r, struct tstate *t, uint32_t hook
 		&& !r->host->map(r->host->ctx, REG_BLOCK_BYTES, &t->nest[t->depth].regs, &t->nest[t->depth].regs_at))
 		return handle;
 	regs = (struct m68k_regs *)t->nest[t->depth].regs;
-	memcpy(regs, saved_regs, sizeof *regs);
+	nested_block(regs, saved_regs);
 	ref = master_of(r, r->cl.map_handle) + offset;
 	sp = classic_get32((const uint8_t *)&regs->a[7]);
 	sp = (sp - 4) & ~1u;
@@ -1994,7 +2002,7 @@ static int descriptor_alloc(void *ctx, uint32_t size, uint8_t **host, uint32_t *
 	if (p == NULL)
 		return 0;
 	*host = p;
-	*guest = (uint32_t)(uintptr_t)p;  /* a guest address is a host address */
+	*guest = cg_guest(&r->l->env, p);
 	return 1;
 }
 
@@ -2866,7 +2874,9 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 		fprintf(err, "LaunchCFMApp: %s: %s\n", path, e.message);
 		return CLASSIC_EXIT_FAILURE;
 	}
-	r.ctx = m68k_create(engine_model(l->model), l->img.lowmem.address, l->img.native_base, l->img.nstubs);
+	r.ctx = l->create_engine != NULL
+		? l->create_engine(&l->env, engine_model(l->model), l->img.lowmem.address, l->img.native_base, l->img.nstubs)
+		: m68k_create(engine_model(l->model), l->img.lowmem.address, l->img.native_base, l->img.nstubs);
 	if (r.ctx == NULL) {
 		fprintf(err, "LaunchCFMApp: %s: the 68k engine could not be created\n", path);
 		return CLASSIC_EXIT_FAILURE;
