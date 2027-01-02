@@ -10450,6 +10450,41 @@ endif()
 # A camera that cannot be started; the test needs neither a camera nor the desktop's services
 darling_guest_test(avfoundation_camera_start_failure ARCHS x86_64 i386 arm64 LIBRARIES AVFoundation AVFAudio CoreMedia CoreVideo)
 
+# The names and the stubbed fetch of RemoteConfiguration
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET RemoteConfiguration AND TARGET swiftFoundation AND TARGET swiftDarwin AND DARLING_ARCHS_64BIT)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	set(rc_include "${CMAKE_SOURCE_DIR}/src/private-frameworks/RemoteConfiguration/include")
+	add_darling_swift_object(remoteconfiguration_swift_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/remoteconfiguration_swift.swift"
+		MODULES Foundation Darwin
+		SUBDIR_MODULES RemoteConfiguration/RemoteConfiguration
+		FLAGS -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols
+			-Xcc -I${rc_include}
+			-Xcc -fmodule-map-file=${rc_include}/module.modulemap
+			-Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+	set(previous)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(test remoteconfiguration_swift_${arch})
+		add_darling_executable(${test} ARCHS ${arch} SOURCES ${remoteconfiguration_swift_test_OBJECT})
+		set_target_properties(${test} PROPERTIES LINKER_LANGUAGE C)
+		if (previous)
+			add_dependencies(${test} ${previous}) # they share the Swift object
+		endif()
+		set(previous ${test})
+		set_property(TARGET ${test} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(${test} RemoteConfiguration swiftFoundation swiftDarwin)
+		target_link_libraries(${test} RemoteConfiguration Foundation objc system
+			"${swift_dir}/libswiftCore.dylib"
+			"${swift_dir}/libswift_Concurrency.dylib"
+			"$<TARGET_FILE:swiftFoundation>"
+			"$<TARGET_FILE:swiftDarwin>")
+		add_test(NAME ${test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${test}>)
+		set_tests_properties(${test} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
+
 # These tests empty and fill the general pasteboard, which all programs of a session share, so they run one at a time. This is last, after
 # all tests of this directory.
 get_property(clipboard_tests DIRECTORY PROPERTY TESTS)

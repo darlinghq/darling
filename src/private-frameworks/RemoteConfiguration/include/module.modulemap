@@ -1,0 +1,4 @@
+module RemoteConfiguration {
+	header "RemoteConfiguration/RemoteConfiguration.h"
+	export *
+}
