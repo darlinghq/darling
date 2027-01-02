@@ -761,6 +761,8 @@ darling_guest_test(carbon_window_focus DISPLAY LIBRARIES Carbon)
 darling_guest_test(carbon_menu_empty_bar_click DISPLAY LIBRARIES Carbon)
 # Windows that touch the screen or lie past it
 darling_guest_test(carbon_window_screen_edge DISPLAY LIBRARIES Carbon)
+# File dialogs leave no panels behind in a program that gets its events from the Carbon Event Manager
+darling_guest_test(carbon_file_dialog_memory DISPLAY ARCHS i386 LIBRARIES Carbon objc)
 # The menu bar hidden and shown again leaves the active window and the keys; Carbon windows are 32-bit only
 darling_guest_test(carbon_menu_bar_focus DISPLAY ARCHS i386 LIBRARIES Carbon)
 list(APPEND carbon_window_tests carbon_menu_bar_focus)
@@ -10348,6 +10350,7 @@ darling_listed_test(cocotron_appkit_menu_will_highlight_item src/external/cocotr
 darling_listed_test(cocotron_appkit_modal_key_equivalent src/external/cocotron/tests/appkit-modal-key-equivalent.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit Cocoa CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_nib_application_subclass src/external/cocotron/tests/appkit-nib-application-subclass.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_open_panel_first_responder src/external/cocotron/tests/appkit-open-panel-first-responder.m DISPLAY ARC ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
+darling_listed_test(cocotron_appkit_file_panels_released src/external/cocotron/tests/appkit-file-panels-released.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_pan_gesture_recognizer src/external/cocotron/tests/appkit-pan-gesture-recognizer.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_private_fail_loud_batch3 src/external/cocotron/tests/appkit-private-fail-loud-batch3.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_private_fail_loud_batch4 src/external/cocotron/tests/appkit-private-fail-loud-batch4.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
