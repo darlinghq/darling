@@ -246,6 +246,10 @@ int32_t dh_audio_write(uint32_t conn, uint32_t ch, const void *frames, uint32_t 
 int32_t dh_audio_clock(uint32_t conn, uint32_t ch, dh_audio_clock_t *out);
 int32_t dh_audio_read_offscreen(uint32_t conn, uint32_t ch, void *out, uint32_t buf_bytes, uint32_t *frames);
 int32_t dh_audio_close(uint32_t conn, uint32_t ch);
+/* The default output device, asked without a channel. */
+typedef struct { uint32_t flags, rate_hz, period_frames, latency_frames, generation; } dh_audio_device_info;
+#define DH_AUDIO_DEVICE_PRESENT 1u
+int32_t dh_audio_get_device(uint32_t conn, dh_audio_device_info *out);
 
 /* video decode: VideoToolbox backend */
 int32_t dh_vdec_create(uint32_t conn, const dh_vdec_desc *d, const void *extradata, uint32_t buf_bytes, uint32_t *s);

@@ -48,7 +48,7 @@ static const struct { const char *name, *shape; } want[] = {
 	{ "dh_present", "i i R<20 B<5 i A<7 i" }, { "dh_next_event", "i i R>32 i" }, { "dh_readback", "i i B>4 i i O O O" },
 	{ "dh_inject_event", "i i R<32" }, { "dh_test_readback", "i R<12 B>4 i i O O O" }, { "dh_test_inject", "i R<12 R<32" },
 	{ "dh_audio_open", "i R<>28 O" }, { "dh_audio_write", "i i B<4 i i O" }, { "dh_audio_clock", "i i R>48" },
-	{ "dh_audio_read_offscreen", "i i B>4 i O" }, { "dh_audio_close", "i i" }, { "dh_vdec_create", "i R<28 B<4 i O" },
+	{ "dh_audio_read_offscreen", "i i B>4 i O" }, { "dh_audio_close", "i i" }, { "dh_audio_get_device", "i R>20" }, { "dh_vdec_create", "i R<28 B<4 i O" },
 	{ "dh_vdec_submit", "i i R<44 B<5 i i" }, { "dh_vdec_next", "i i R>116 i" }, { "dh_vdec_copy_frame", "i i i B>5 i R<28" },
 	{ "dh_vdec_release", "i i i" }, { "dh_vdec_flush", "i i i i i" }, { "dh_vdec_destroy", "i i" },
 	{ "dh_map", "i i i i O O O" }, { "dh_sync", "i i i i i i" }, { "dh_unmap", "i i i" },

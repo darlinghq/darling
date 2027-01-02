@@ -25,6 +25,7 @@ fn dh_audio_write 3:count=4 6:out
 fn dh_audio_clock 3:out
 fn dh_audio_read_offscreen 3:out 3:count=4 5:out
 fn dh_audio_close
+fn dh_audio_get_device 2:out
 fn dh_vdec_create 3:count=4 5:out
 fn dh_vdec_submit 4:count=5
 fn dh_vdec_next 3:out
