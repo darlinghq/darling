@@ -35,10 +35,26 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <unordered_set>
 #include <condition_variable>
 #include <cstring>
+#include <cmath>
 #include <chrono>
 #include <unistd.h>
 #include <string>
 #include <vector>
+
+extern "C" {
+struct elf_calls;
+#ifdef __APPLE__
+extern struct elf_calls* _elfcalls __attribute__((weak_import));
+#else
+extern struct elf_calls* _elfcalls __attribute__((weak));
+#endif
+}
+
+// On macOS (no Linux elf_calls table), nightly libpulse wrapgen trampolines jump through NULL _elfcalls.
+bool AudioHardwareImplPA::paAvailable()
+{
+	return &_elfcalls && _elfcalls;
+}
 
 AudioHardwareImplPA::AudioHardwareImplPA(AudioObjectID myId, const char* paRole)
 : AudioHardwareImpl(myId), m_paRole(paRole)
@@ -364,9 +380,11 @@ OSStatus AudioHardwareImplPA::getPropertyData(const AudioObjectPropertyAddress* 
 			return kAudioHardwareNoError;
 		}
 		case kAudioHardwarePropertyDefaultSystemOutputDevice:
+			if (id() != kAudioObjectSystemObject)
+				break;
 			if (AudioDeviceID* devId = static_cast<AudioDeviceID*>(outData); devId && *ioDataSize >= sizeof(AudioDeviceID))
 			{
-				*devId = kAudioObjectSystemObject + 3;
+				*devId = paAvailable() ? kAudioObjectSystemObject + 3 : kAudioObjectUnknown;
 			}
 			*ioDataSize = sizeof(AudioDeviceID);
 			return kAudioHardwareNoError;
@@ -393,6 +411,12 @@ OSStatus AudioHardwareImplPA::getPropertyData(const AudioObjectPropertyAddress* 
 			if (id() != kAudioObjectSystemObject)
 				break;
 
+			if (!paAvailable())
+			{
+				*ioDataSize = 0;
+				return kAudioHardwareNoError;
+			}
+
 			refreshDeviceList();
 
 			std::vector<AudioObjectID> ids = allDeviceIds();
@@ -414,7 +438,7 @@ OSStatus AudioHardwareImplPA::getPropertyData(const AudioObjectPropertyAddress* 
 		{
 			if (Float32* vol = static_cast<Float32*>(outData); vol && *ioDataSize == sizeof(Float32))
 			{
-				*vol = pa_sw_volume_to_linear(pa_sw_volume_from_dB(*vol));
+				*vol = paAvailable() ? pa_sw_volume_to_linear(pa_sw_volume_from_dB(*vol)) : std::pow(10.0f, *vol / 20.0f);
 			}
 			*ioDataSize = sizeof(Float32);
 			return kAudioHardwareNoError;
@@ -423,7 +447,10 @@ OSStatus AudioHardwareImplPA::getPropertyData(const AudioObjectPropertyAddress* 
 		{
 			if (Float32* vol = static_cast<Float32*>(outData); vol && *ioDataSize == sizeof(Float32))
 			{
-				*vol = pa_sw_volume_to_dB(pa_sw_volume_from_linear(*vol));
+				if (paAvailable())
+					*vol = pa_sw_volume_to_dB(pa_sw_volume_from_linear(*vol));
+				else
+					*vol = *vol <= 0.0f ? -INFINITY : 20.0f * std::log10(*vol);
 			}
 			*ioDataSize = sizeof(Float32);
 			return kAudioHardwareNoError;
@@ -454,6 +481,9 @@ static void paServerInfoCB(pa_context*, const pa_server_info* info, void* userda
 
 AudioObjectID AudioHardwareImplPA::deviceForUID(CFStringRef wanted)
 {
+	if (!paAvailable())
+		return kAudioObjectUnknown;
+
 	refreshDeviceList();
 
 	std::vector<AudioHardwareImpl*> devices;
@@ -556,6 +586,9 @@ static void paSuccessCB(pa_context*, int success, void* userdata)
 
 OSStatus AudioHardwareImplPA::setDefaultDevice(AudioObjectID device, bool input)
 {
+	if (!paAvailable())
+		return kAudioHardwareBadObjectError;
+
 	// The objects that stand for the default follow it already.
 	if (device == kAudioObjectSystemObject + 1 || device == kAudioObjectSystemObject + 2)
 		return kAudioHardwareNoError;
@@ -718,6 +751,15 @@ void AudioHardwareImplPA::getPAContext(const std::function<void(pa_context*)>& c
 
 	if (m_context == nullptr)
 	{
+		if (!paAvailable())
+		{
+			m_connectFailed = true;
+			m_connectFailedAt = std::chrono::steady_clock::now();
+			creationLock.unlock();
+			cb(nullptr);
+			return;
+		}
+
 		const ProgramIdentity& identity = programIdentity();
 		pa_proplist* proplist = pa_proplist_new();
 		pa_proplist_sets(proplist, PA_PROP_APPLICATION_NAME, identity.name.c_str());
@@ -864,6 +906,8 @@ pa_sample_spec AudioHardwareImplPA::paSampleSpecForASBD(const AudioStreamBasicDe
 bool AudioHardwareImplPA::validateFormat(const AudioStreamBasicDescription* asbd) const
 {
 	pa_sample_spec spec = paSampleSpecForASBD(*asbd);
+	if (!paAvailable())
+		return spec.format != PA_SAMPLE_INVALID && spec.rate > 0 && spec.rate <= 384000 && spec.channels > 0 && spec.channels <= 32;
 	return pa_sample_spec_valid(&spec);
 }
 
