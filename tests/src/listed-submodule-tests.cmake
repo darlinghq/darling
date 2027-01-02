@@ -82,6 +82,8 @@ darling_listed_test(cocotron_appkit_bitmapimagerep_opaque_decode src/external/co
 darling_listed_test(cocotron_appkit_bitmapimagerep_setcolor_order src/external/cocotron/tests/appkit-bitmapimagerep-setcolor-order.m ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_bitmapimagerep_wide_samples src/external/cocotron/tests/appkit-bitmapimagerep-wide-samples.m ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_box_aqua src/external/cocotron/tests/appkit-box-aqua.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
+darling_listed_test(cocotron_appkit_alert_empty_button_title src/external/cocotron/tests/appkit-alert-empty-button-title.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
+darling_listed_test(cocotron_appkit_auxiliary_window_menu src/external/cocotron/tests/appkit-auxiliary-window-menu.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_box_archive src/external/cocotron/tests/appkit-box-archive.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_box_custom_fill src/external/cocotron/tests/appkit-box-custom-fill.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_box_size_to_fit src/external/cocotron/tests/appkit-box-size-to-fit.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
