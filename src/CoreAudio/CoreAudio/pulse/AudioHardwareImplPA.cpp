@@ -35,10 +35,22 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <unordered_set>
 #include <condition_variable>
 #include <cstring>
+#include <cmath>
 #include <chrono>
 #include <unistd.h>
 #include <string>
 #include <vector>
+
+extern "C" {
+struct elf_calls;
+extern struct elf_calls* _elfcalls __attribute__((weak));
+}
+
+// On macOS (no Linux elf_calls table), nightly libpulse wrapgen trampolines jump through NULL _elfcalls.
+static inline bool paAvailable()
+{
+	return &_elfcalls && _elfcalls;
+}
 
 AudioHardwareImplPA::AudioHardwareImplPA(AudioObjectID myId, const char* paRole)
 : AudioHardwareImpl(myId), m_paRole(paRole)
@@ -414,7 +426,7 @@ OSStatus AudioHardwareImplPA::getPropertyData(const AudioObjectPropertyAddress* 
 		{
 			if (Float32* vol = static_cast<Float32*>(outData); vol && *ioDataSize == sizeof(Float32))
 			{
-				*vol = pa_sw_volume_to_linear(pa_sw_volume_from_dB(*vol));
+				*vol = paAvailable() ? pa_sw_volume_to_linear(pa_sw_volume_from_dB(*vol)) : std::pow(10.0f, *vol / 20.0f);
 			}
 			*ioDataSize = sizeof(Float32);
 			return kAudioHardwareNoError;
@@ -423,7 +435,10 @@ OSStatus AudioHardwareImplPA::getPropertyData(const AudioObjectPropertyAddress* 
 		{
 			if (Float32* vol = static_cast<Float32*>(outData); vol && *ioDataSize == sizeof(Float32))
 			{
-				*vol = pa_sw_volume_to_dB(pa_sw_volume_from_linear(*vol));
+				if (paAvailable())
+					*vol = pa_sw_volume_to_dB(pa_sw_volume_from_linear(*vol));
+				else
+					*vol = *vol <= 0.0f ? -INFINITY : 20.0f * std::log10(*vol);
 			}
 			*ioDataSize = sizeof(Float32);
 			return kAudioHardwareNoError;
@@ -718,6 +733,15 @@ void AudioHardwareImplPA::getPAContext(const std::function<void(pa_context*)>& c
 
 	if (m_context == nullptr)
 	{
+		if (!paAvailable())
+		{
+			m_connectFailed = true;
+			m_connectFailedAt = std::chrono::steady_clock::now();
+			creationLock.unlock();
+			cb(nullptr);
+			return;
+		}
+
 		const ProgramIdentity& identity = programIdentity();
 		pa_proplist* proplist = pa_proplist_new();
 		pa_proplist_sets(proplist, PA_PROP_APPLICATION_NAME, identity.name.c_str());
@@ -864,6 +888,8 @@ pa_sample_spec AudioHardwareImplPA::paSampleSpecForASBD(const AudioStreamBasicDe
 bool AudioHardwareImplPA::validateFormat(const AudioStreamBasicDescription* asbd) const
 {
 	pa_sample_spec spec = paSampleSpecForASBD(*asbd);
+	if (!paAvailable())
+		return spec.format != PA_SAMPLE_INVALID && spec.rate > 0 && spec.rate <= 384000 && spec.channels > 0 && spec.channels <= 32;
 	return pa_sample_spec_valid(&spec);
 }
 
