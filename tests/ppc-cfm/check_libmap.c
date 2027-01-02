@@ -27,7 +27,7 @@
 
 #define N(a) (sizeof a / sizeof a[0])
 
-static const char *const libc[] = { LIBSYSTEM };
+static const char *const libc[] = { LIBSYSTEM, CARBONCORE };
 static const char *const math[] = { LIBSYSTEM, CARBONCORE };
 static const char *const toolbox[] = { HITOOLBOX, QD, HISERVICES, CARBONCORE, AE, LAUNCHSERVICES, OSSERVICES,
 	CARBONSOUND, COREFOUNDATION, NAVIGATIONSERVICES, COMMONPANELS, SPEECHSYNTHESIS };

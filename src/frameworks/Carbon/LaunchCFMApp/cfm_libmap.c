@@ -42,8 +42,9 @@
 
 #define GROUP(images) { images, sizeof images / sizeof images[0] }
 
-/* The C library of MPW and CodeWarrior: libSystem */
-static const char *const libc_images[] = { LIBSYSTEM };
+/* The C library of MPW and CodeWarrior: libSystem. The calls on Pascal strings of PLStringFuncs.h, which are in it too, are in CarbonCore
+   (GUESS L16) */
+static const char *const libc_images[] = { LIBSYSTEM, CARBONCORE };
 /* MathLib's fp.h routines (num2dec and the other decimal conversions) are in CarbonCore, the rest is libm in
    libSystem */
 static const char *const math_images[] = { LIBSYSTEM, CARBONCORE };
