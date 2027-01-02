@@ -144,7 +144,9 @@ short iigs_window_room(const struct iigs_window *window, char side)
 {
 	if (side == 't')
 		return window->frame & INFO ? (short)window->info_height : 0;
-	return window->frame & (GROW_BOX | (side == 'r' ? RIGHT_BAR : BOTTOM_BAR)) ? BAR : 0;
+	if (!(window->frame & (GROW_BOX | (side == 'r' ? RIGHT_BAR : BOTTOM_BAR))))
+		return 0;
+	return side == 'r' ? _HIClassicScreenSizeBoxWidth() : BAR;
 }
 
 /* The content the program has */
@@ -280,6 +282,7 @@ void iigs_window_bars(struct iigs_window *window)
 {
 	Rect whole = iigs_window_whole(window), place = iigs_window_content(window);
 	short width = (short)(whole.right - whole.left), height = (short)(whole.bottom - whole.top);
+	const short line = _HIClassicScreenPixelsAcross(); /* the width of a vertical line */
 	for (unsigned axis = 0; axis < 2; ++axis) {
 		ControlRef bar = window->bars[axis];
 		if (!bar)
@@ -287,11 +290,12 @@ void iigs_window_bars(struct iigs_window *window)
 		short size = (short)(axis ? place.right - place.left : place.bottom - place.top);
 		short most = (short)(window->pair[DATA_SIZE][axis] > size ? window->pair[DATA_SIZE][axis] - size : 0);
 		if (axis) {
-			MoveControl(bar, -1, (short)(height - BAR));
-			SizeControl(bar, (short)(width - (iigs_window_room(window, 'r') ? BAR - 2 : -2)), BAR + 1);
+			MoveControl(bar, (short)-line, (short)(height - BAR));
+			SizeControl(bar, (short)(width - iigs_window_room(window, 'r') + 2 * line), BAR + 1);
 		} else {
-			MoveControl(bar, (short)(width - BAR), (short)(iigs_window_room(window, 't') - 1));
-			SizeControl(bar, BAR + 1, (short)(height - iigs_window_room(window, 't') - (iigs_window_room(window, 'b') ? BAR - 2 : -2)));
+			const short room = iigs_window_room(window, 'r');
+			MoveControl(bar, (short)(width - room), (short)(iigs_window_room(window, 't') - 1));
+			SizeControl(bar, (short)(room + line), (short)(height - iigs_window_room(window, 't') - (iigs_window_room(window, 'b') ? BAR - 2 : -2)));
 		}
 		SetControlMaximum(bar, most);
 		SetControlViewSize(bar, size);

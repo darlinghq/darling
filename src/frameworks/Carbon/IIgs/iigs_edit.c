@@ -403,7 +403,7 @@ static void view_of(struct iigs_edit *edit, uint8_t *record, Rect bounds)
 		short_position(bounds.bottom - edit->indent.bottom), short_position(bounds.right - edit->indent.right)
 	};
 	if (edit->auto_bar)
-		view.right = short_position(view.right - 16);
+		view.right = short_position(view.right - iigs_bar_width());
 	iigs_pack_rect(record + TE_VIEW, &view);
 }
 
@@ -1647,14 +1647,14 @@ bool iigs_edit_control_bounds(struct iigs_invocation *call, struct iigs_managers
 	uint8_t *child = iigs_control_record(managers, bar);
 	if (child && bar->kind == IIGS_CONTROL_BAR && bar->edit_owner == handle) {
 		Rect rect = *bounds;
-		rect.left = short_position(rect.right - 16);
+		rect.left = short_position(rect.right - iigs_bar_width());
 		if (grow)
 			rect.bottom = short_position(rect.bottom - 16);
 		iigs_pack_rect(child + CTL_RECT, &rect);
 	}
 	child = iigs_control_record(managers, grow);
 	if (child && grow->kind == IIGS_CONTROL_GROW && grow->edit_owner == handle) {
-		Rect rect = {short_position(bounds->bottom - 16), short_position(bounds->right - 16), bounds->bottom, bounds->right};
+		Rect rect = {short_position(bounds->bottom - 16), short_position(bounds->right - iigs_bar_width()), bounds->bottom, bounds->right};
 		iigs_pack_rect(child + CTL_RECT, &rect);
 	}
 	Rect view = iigs_unpack_rect(record + TE_VIEW);
