@@ -2050,6 +2050,7 @@ darling_listed_test(foundation_nspredicate_format_printf_conversions src/externa
 darling_listed_test(foundation_nsprocessinfo_cache_and_bugs src/external/foundation/tests/nsprocessinfo-cache-and-bugs.m ARCHS x86_64 i386)
 darling_listed_test(foundation_nsprogress_file_counts src/external/foundation/tests/nsprogress-file-counts.m ARCHS x86_64 i386)
 darling_listed_test(foundation_nsprogress_file_url_kind src/external/foundation/tests/nsprogress-file-url-kind.m ARCHS x86_64 i386)
+darling_listed_test(foundation_nsprogress_tree_notifications src/external/foundation/tests/nsprogress-tree-notifications.m ARCHS x86_64 i386 OPTIONS -DDARLING=1)
 darling_listed_test(foundation_nsqualityofservice_defaults src/external/foundation/tests/nsqualityofservice-defaults.m ARCHS x86_64 i386)
 darling_listed_test(foundation_nsrelativedatetimeformatter src/external/foundation/tests/nsrelativedatetimeformatter.m ARCHS x86_64 i386)
 darling_listed_test(foundation_nsscanner_subclass src/external/foundation/tests/nsscanner-subclass.m ARCHS x86_64 i386)
