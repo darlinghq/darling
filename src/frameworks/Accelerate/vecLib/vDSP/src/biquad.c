@@ -150,7 +150,7 @@ static inline void vdsp_biquad_scalar_step(
 }
 
 void vDSP_biquad(
-    vDSP_biquad_Setup setup,
+    const struct vDSP_biquad_SetupStruct * setup,
     float               *Delay,
     const float         *X,
     vDSP_Stride          IX,
@@ -434,7 +434,7 @@ static void vdsp_biquadD_section(
 }
 
 void vDSP_biquadD(
-    vDSP_biquad_SetupD Setup,
+    const struct vDSP_biquad_SetupStructD * Setup,
     double               *Delay,
     const double         *X,
     vDSP_Stride           IX,
