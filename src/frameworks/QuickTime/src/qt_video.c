@@ -24,6 +24,9 @@
  * "Color Tables". */
 
 #include "qt_video.h"
+#ifdef DARLING_VDEC_DARLINGHOST
+#include "qt_video_dh.h"
+#endif
 
 #include <stdlib.h>
 #include <string.h>
@@ -34,6 +37,8 @@
 #define CODEC_CVID 0x63766964 /* 'cvid' */
 #define CODEC_RLE 0x726C6520  /* 'rle ' */
 #define CODEC_SMC 0x736D6320  /* 'smc ' */
+#define CODEC_AVC1 0x61766331 /* 'avc1' */
+#define CODEC_H264 0x68323634 /* 'h264' */
 
 struct cvid_entry {
     uint8_t rgb[4][3]; /* the four pixels of a 2 x 2 block */
@@ -56,6 +61,9 @@ struct qt_video {
     uint8_t palette[256][3];        /* Animation, Graphics */
     uint8_t *blocks;                /* Graphics: whole 4 x 4 blocks, ARGB */
     int across, down;               /* Graphics: blocks in a row, rows */
+#ifdef DARLING_VDEC_DARLINGHOST
+    struct qt_video_dh *dh;         /* H.264 via libdarlinghost */
+#endif
 };
 
 static uint32_t be16(const uint8_t *p)
@@ -617,6 +625,24 @@ struct qt_video *qt_video_new(const struct qt_mov_samples *samples,
     const uint32_t codec = be32(d + 4);
     const int width = be16(d + 32), height = be16(d + 34);
     const int depth = be16(d + 82);
+#ifdef DARLING_VDEC_DARLINGHOST
+    if (codec == CODEC_AVC1 || codec == CODEC_H264) {
+        struct qt_video *v = calloc(1, sizeof(*v));
+        if (!v)
+            return NULL;
+        v->dh = qt_video_dh_new(samples, (const uint8_t *)data, data_length,
+                                width, height);
+        if (!v->dh) {
+            free(v);
+            return NULL;
+        }
+        v->codec = codec;
+        v->width = width;
+        v->height = height;
+        v->count = samples->count;
+        return v;
+    }
+#endif
     if (width <= 0 || height <= 0 || width > QT_VIDEO_MAX_SIDE ||
         height > QT_VIDEO_MAX_SIDE)
         return NULL;
@@ -667,6 +693,9 @@ void qt_video_free(struct qt_video *video)
 {
     if (!video)
         return;
+#ifdef DARLING_VDEC_DARLINGHOST
+    qt_video_dh_free(video->dh);
+#endif
     free(video->samples);
     free(video->data);
     free(video->argb);
@@ -683,6 +712,10 @@ void qt_video_size(const struct qt_video *video, int *width, int *height)
 
 size_t qt_video_sample_at(const struct qt_video *video, uint64_t time)
 {
+#ifdef DARLING_VDEC_DARLINGHOST
+    if (video->dh)
+        return qt_video_dh_sample_at(video->dh, time);
+#endif
     size_t low = 0, high = video->count;
 
     while (high - low > 1) {
@@ -699,6 +732,10 @@ size_t qt_video_sample_at(const struct qt_video *video, uint64_t time)
  * again. */
 const uint8_t *qt_video_frame(struct qt_video *video, size_t index)
 {
+#ifdef DARLING_VDEC_DARLINGHOST
+    if (video->dh)
+        return qt_video_dh_frame(video->dh, index);
+#endif
     if (index >= video->count)
         index = video->count - 1;
     if (index + 1 < video->decoded) {

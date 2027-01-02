@@ -12,6 +12,17 @@ generate_sdk_framework(QuickTime
     HEADER "include/QuickTime"
 )
 
+option(DARLING_VDEC_DARLINGHOST "Use libdarlinghost video decode backend" OFF)
+
+set(QT_EXTRA_SOURCES "")
+set(QT_EXTRA_DEPS "")
+if (DARLING_VDEC_DARLINGHOST)
+    include_directories(${CMAKE_SOURCE_DIR}/src/desktop-integration/darlinghost/include)
+    add_compile_definitions(DARLING_VDEC_DARLINGHOST)
+    set(QT_EXTRA_SOURCES src/qt_video_dh.c)
+    set(QT_EXTRA_DEPS darlinghost)
+endif()
+
 add_framework(QuickTime
     FAT
     CURRENT_VERSION
@@ -33,6 +44,7 @@ add_framework(QuickTime
         src/qt_sound_player.c
         src/qt_controller.c
         src/qt_video.c
+        ${QT_EXTRA_SOURCES}
         src/qt_note_allocator.c
         src/qt_tune_player.c
 
@@ -46,6 +58,7 @@ add_framework(QuickTime
         ApplicationServices
         AudioToolbox
         Carbon
+        ${QT_EXTRA_DEPS}
 )
 
 if (DARLING_PPC)
@@ -53,6 +66,14 @@ if (DARLING_PPC)
 	set(cf_ppc_mirror_dir "${CMAKE_BINARY_DIR}/src/external/corefoundation/ppc-mirror")
 	set(cg_ppc_mirror "${CMAKE_BINARY_DIR}/src/external/cocotron/CoreGraphics/ppc-mirror/coregraphics")
 	set(o2_ppc_mirror "${CMAKE_BINARY_DIR}/src/external/cocotron/Onyx2D/ppc-mirror/onyx2d")
+	set(QT_PPC_EXTRA_SOURCES "")
+	set(QT_PPC_EXTRA_INC "")
+	set(QT_PPC_EXTRA_LIBS "")
+	if (DARLING_VDEC_DARLINGHOST)
+		set(QT_PPC_EXTRA_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/qt_video_dh.c")
+		set(QT_PPC_EXTRA_INC "${CMAKE_SOURCE_DIR}/src/desktop-integration/darlinghost/include")
+		set(QT_PPC_EXTRA_LIBS darlinghost)
+	endif ()
 	darling_ppc_library(QuickTime
 		SOURCES
 			"${CMAKE_CURRENT_SOURCE_DIR}/src/QuickTime.c"
@@ -69,6 +90,7 @@ if (DARLING_PPC)
 			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_sound_player.c"
 			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_controller.c"
 			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_video.c"
+			${QT_PPC_EXTRA_SOURCES}
 			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_note_allocator.c"
 			"${CMAKE_CURRENT_SOURCE_DIR}/src/qt_tune_player.c"
 		COMPILE_DEPENDS "${cf_ppc_mirror_dir}/corefoundation.stamp" "${cg_ppc_mirror}.stamp" "${o2_ppc_mirror}.stamp"
@@ -76,11 +98,12 @@ if (DARLING_PPC)
 			"${CMAKE_CURRENT_SOURCE_DIR}/include"
 			"${cg_ppc_mirror}/include" "${o2_ppc_mirror}/include"
 			"${cf_ppc_mirror_dir}/corefoundation" "${cf_ppc_mirror_dir}/corefoundation/include"
+			${QT_PPC_EXTRA_INC}
 		OUTPUT_NAME QuickTime
 		INSTALL_NAME /System/Library/Frameworks/QuickTime.framework/Versions/A/QuickTime
 		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
 		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
-		LIBRARIES system CarbonCore CoreFoundation CoreGraphics ImageIO QD AudioToolbox HIToolbox
+		LIBRARIES system CarbonCore CoreFoundation CoreGraphics ImageIO QD AudioToolbox HIToolbox ${QT_PPC_EXTRA_LIBS}
 		STATIC_LIBGCC)
 	add_dependencies(QuickTime_ppc cf_ppc_mirror coregraphics_ppc_mirror_target onyx2d_ppc_mirror_target)
 	darling_ppc_merge(QuickTime QuickTime)
