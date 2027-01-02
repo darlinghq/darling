@@ -114,7 +114,7 @@ leg_ppc_m68k() {
 	local stub; stub="$(LD64="$T-ld" bash "$HERE/m68k_stub.sh" "$o/stub")"
 	"$T-gcc" -O2 -fPIC -fno-common -fno-stack-protector -ffreestanding -fno-builtin -nostdinc -Wall -Wextra -Werror \
 		-DHG_ARCH_H='"hostlib_guest_ppc.h"' -I"$HERE" -c -o "$o/guest.o" "$HERE/m68k_guest.c"
-	"$T-ld" -arch ppc -macosx_version_min 10.5 -e start -pagezero_size "$PZ" -o "$o/guest" "$D/ppc/crt.o" "$o/guest.o" "$stub"
+	"$T-ld" -arch ppc -macosx_version_min 10.6 -e start -pagezero_size "$PZ" -o "$o/guest" "$D/ppc/crt.o" "$o/guest.o" "$stub"
 	{ cat "$o/golden.txt"; printf '%s\n' 'fault: past the eleven rc=fffffff8 out=00000000' 'fault: no such library rc=fffffff8 out=00000000' \
 		'fault: end of library 1 rc=fffffff8 out=00000000' 'the provider was not run rc=00000001 out=00000000'; } > "$o/want.txt"
 	{ cat "$o/calls.golden"; printf '%s\n' 'm68kb_clock_sync 7e57c0de' 'm68kb_clock_sync 7e57c0de'; } > "$o/want_calls.txt"
@@ -159,7 +159,7 @@ leg_ppc_m68k() {
 	# only the m68k_bridge stub verified: the trivial table's numbers are not the bridge's, and the library is no excuse for them
 	printf 'extern int m68kb_clock_sync(unsigned); static int (*volatile f)(unsigned) = m68kb_clock_sync; int main(void) { f(0); register long r0 __asm__("r0") = 0x4442e000; __asm__ volatile("sc\\n\\tnop" : : "r"(r0) : "memory"); return 0; }\n' > "$o/tail68.c"
 	"$T-gcc" -O2 -fPIC -ffreestanding -fno-builtin -nostdinc -c -o "$o/tail68.o" "$o/tail68.c"
-	"$T-ld" -arch ppc -macosx_version_min 10.5 -e start -pagezero_size "$PZ" -o "$o/tail68" "$D/ppc/crt.o" "$o/tail68.o" "$stub"
+	"$T-ld" -arch ppc -macosx_version_min 10.6 -e start -pagezero_size "$PZ" -o "$o/tail68" "$D/ppc/crt.o" "$o/tail68.o" "$stub"
 	local st=0
 	M68K_FAKE_LOG="$o/calls.tail" bound "$H" --dylib /usr/lib/libm68k_bridge.dylib="$stub" "$o/tail68" > /dev/null 2> "$o/err.tail68" || st=$?
 	[ "$st" = 70 ] && grep -q "unsupported guest syscall 1145233408 " "$o/err.tail68" && ok "m68k_bridge: with only its stub verified, the trivial table's number exits 70" \
@@ -194,10 +194,10 @@ leg_ppc() {
 	"$T-gcc" -O2 -fPIC -fno-common -fno-stack-protector -ffreestanding -fno-builtin -nostdinc -Wall -Wextra -Werror \
 		-DHG_ARCH_H='"hostlib_guest_ppc.h"' -I"$HERE" -c -o "$o/guest.o" "$HERE/hostlib_guest.c"
 	"$T-as" -arch ppc -o "$o/crt.o" "$PG/crt_ppc.s"
-	"$T-ld" -arch ppc -macosx_version_min 10.5 -e start -pagezero_size "$PZ" -o "$o/guest" "$o/crt.o" "$o/guest.o" "$o/libtrivial.dylib"
+	"$T-ld" -arch ppc -macosx_version_min 10.6 -e start -pagezero_size "$PZ" -o "$o/guest" "$o/crt.o" "$o/guest.o" "$o/libtrivial.dylib"
 	printf 'int main(void) { return 0; }\n' > "$o/notrap.c"
 	"$T-gcc" -O2 -ffreestanding -fno-builtin -nostdinc -c -o "$o/notrap.o" "$o/notrap.c"
-	"$T-ld" -arch ppc -macosx_version_min 10.5 -e start -pagezero_size "$PZ" -o "$o/notrap" "$o/crt.o" "$o/notrap.o"
+	"$T-ld" -arch ppc -macosx_version_min 10.6 -e start -pagezero_size "$PZ" -o "$o/notrap" "$o/crt.o" "$o/notrap.o"
 	ppc_build_host "$o/bridge"
 	ppc_build_host "$o/plain" "" ""
 	ppc_build_host "$o/gone" "-Dth_add=th_gone_away"
@@ -242,14 +242,14 @@ PY
 	# table anywhere else (the main program) is refused: none of them is a call that nobody checked.
 	printf 'int main(void) { register long r0 __asm__("r0") = 0x4442e000; __asm__ volatile("sc\\n\\tnop" : : "r"(r0) : "memory"); return 0; }\n' > "$o/rawtrap.c"
 	"$T-gcc" -O2 -ffreestanding -fno-builtin -nostdinc -c -o "$o/rawtrap.o" "$o/rawtrap.c"
-	"$T-ld" -arch ppc -macosx_version_min 10.5 -e start -pagezero_size "$PZ" -o "$o/rawtrap" "$o/crt.o" "$o/rawtrap.o"
+	"$T-ld" -arch ppc -macosx_version_min 10.6 -e start -pagezero_size "$PZ" -o "$o/rawtrap" "$o/crt.o" "$o/rawtrap.o"
 	st=0
 	bound "$H" "$o/rawtrap" > /dev/null 2> "$o/err.raw" || st=$?
 	[ "$st" = 70 ] && grep -q "unsupported guest syscall 1145233408 " "$o/err.raw" && ok "ppc: a raw bridge number before any stub was verified dies as an unsupported number" \
 		|| bad "ppc: raw bridge number: status $st, $(head -c 200 "$o/err.raw")"
 	printf 'int main(void) { register long r0 __asm__("r0") = 0x44423000; __asm__ volatile("sc\\n\\tnop" : : "r"(r0) : "memory"); return 0; }\n' > "$o/rawtrap3.c"
 	"$T-gcc" -O2 -ffreestanding -fno-builtin -nostdinc -c -o "$o/rawtrap3.o" "$o/rawtrap3.c"
-	"$T-ld" -arch ppc -macosx_version_min 10.5 -e start -pagezero_size "$PZ" -o "$o/rawtrap3" "$o/crt.o" "$o/rawtrap3.o"
+	"$T-ld" -arch ppc -macosx_version_min 10.6 -e start -pagezero_size "$PZ" -o "$o/rawtrap3" "$o/crt.o" "$o/rawtrap3.o"
 	st=0
 	bound "$H" "$o/rawtrap3" > /dev/null 2> "$o/err.raw3" || st=$?
 	[ "$st" = 70 ] && grep -q "unsupported guest syscall 1145188352 " "$o/err.raw3" && ok "ppc: a raw number of a library no table is for, with nothing verified, dies too" \
@@ -262,14 +262,14 @@ PY
 	[ "$st" = 70 ] && grep -q "install name and no hash" "$o/err.nohash" && ok "ppc: a library under the table's install name without a hash exits 70" \
 		|| bad "ppc: library without a hash: status $st, $(head -c 200 "$o/err.nohash")"
 	"$T-ld" -arch ppc -dylib -macosx_version_min 10.5 -install_name /usr/lib/libother.dylib -o "$o/libother.dylib" "$o/stub.o"
-	"$T-ld" -arch ppc -macosx_version_min 10.5 -e start -pagezero_size "$PZ" -o "$o/guest_other" "$o/crt.o" "$o/guest.o" "$o/libother.dylib"
+	"$T-ld" -arch ppc -macosx_version_min 10.6 -e start -pagezero_size "$PZ" -o "$o/guest_other" "$o/crt.o" "$o/guest.o" "$o/libother.dylib"
 	st=0
 	bound "$H" --dylib /usr/lib/libother.dylib="$o/libother.dylib" "$o/guest_other" > /dev/null 2> "$o/err.other" || st=$?
 	[ "$st" = 70 ] && grep -q "outside a library of its install name" "$o/err.other" && ok "ppc: the table's stub under another install name exits 70" \
 		|| bad "ppc: the table's stub under another name: status $st, $(head -c 200 "$o/err.other")"
 	{ printf '\t.data\n\t.globl\t___dh_abi_hash\n___dh_abi_hash:\n\t.byte\t'; head -1 "$DUMP" | cut -d' ' -f2 | sed 's/\(..\)/0x\1, /g; s/, $//'; } > "$o/main_hash.s"
 	"$T-as" -arch ppc -o "$o/main_hash.o" "$o/main_hash.s"
-	"$T-ld" -arch ppc -macosx_version_min 10.5 -e start -pagezero_size "$PZ" -o "$o/guest_own" "$o/crt.o" "$o/guest.o" "$o/main_hash.o" "$o/libtrivial.dylib"
+	"$T-ld" -arch ppc -macosx_version_min 10.6 -e start -pagezero_size "$PZ" -o "$o/guest_own" "$o/crt.o" "$o/guest.o" "$o/main_hash.o" "$o/libtrivial.dylib"
 	python3 -I - "$o/main_hash.s" "$o/main_other.s" <<'PY' # the last byte of the hash is another
 import re, sys
 t = open(sys.argv[1]).read()
@@ -277,7 +277,7 @@ m = list(re.finditer(r"0x([0-9a-f]{2})(?!.*0x)", t, re.S))[-1]
 open(sys.argv[2], "w").write(t[:m.start(1)] + "%02x" % (int(m.group(1), 16) ^ 1) + t[m.end(1):])
 PY
 	"$T-as" -arch ppc -o "$o/main_other.o" "$o/main_other.s"
-	"$T-ld" -arch ppc -macosx_version_min 10.5 -e start -pagezero_size "$PZ" -o "$o/guest_otherhash" "$o/crt.o" "$o/guest.o" "$o/main_other.o" "$o/libtrivial.dylib"
+	"$T-ld" -arch ppc -macosx_version_min 10.6 -e start -pagezero_size "$PZ" -o "$o/guest_otherhash" "$o/crt.o" "$o/guest.o" "$o/main_other.o" "$o/libtrivial.dylib"
 	# with the library verified and a call made, the number 64 KiB above the range is still an unsupported syscall and not a
 	# bridge number, and so is the one below it: the hook ends where the range ends
 	# The same with the numbers of the other table, which this guest did not verify (the m68k_bridge table has its own bit), and
@@ -285,7 +285,7 @@ PY
 	for nr in 0x44430000 0x4441ffff 0x44421000; do
 		printf 'extern int th_add(int, int, int *); static int (*volatile f)(int, int, int *) = th_add; int main(void) { int o; f(1, 2, &o); register long r0 __asm__("r0") = %s; __asm__ volatile("sc\\n\\tnop" : : "r"(r0) : "memory"); return 0; }\n' "$nr" > "$o/tail.c"
 		"$T-gcc" -O2 -fPIC -ffreestanding -fno-builtin -nostdinc -c -o "$o/tail.o" "$o/tail.c"
-		"$T-ld" -arch ppc -macosx_version_min 10.5 -e start -pagezero_size "$PZ" -o "$o/tail" "$o/crt.o" "$o/tail.o" "$o/libtrivial.dylib"
+		"$T-ld" -arch ppc -macosx_version_min 10.6 -e start -pagezero_size "$PZ" -o "$o/tail" "$o/crt.o" "$o/tail.o" "$o/libtrivial.dylib"
 		st=0
 		bound "$H" $dl "$o/tail" > /dev/null 2> "$o/err.tail" || st=$?
 		[ "$st" = 70 ] && grep -q "unsupported guest syscall $((nr)) " "$o/err.tail" && ok "ppc: $nr is no bridge number of this guest (exit 70)" \

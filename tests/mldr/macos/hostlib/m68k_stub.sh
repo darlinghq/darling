@@ -22,4 +22,7 @@ grep -q '^base 0x44421000$' "$OUT/m68k_bridge.dump" || { echo "FAIL: m68k_bridge
 python3 -I "$MH/hostlib-stubgen.py" ppc "$OUT/m68k_bridge.dump" > "$OUT/m68k_bridge_stub.s"
 "$T-as" -arch ppc -o "$OUT/m68k_bridge_stub.o" "$OUT/m68k_bridge_stub.s"
 "$LD64" -arch ppc -dylib -macosx_version_min 10.5 -install_name /usr/lib/libm68k_bridge.dylib -o "$OUT/libm68k_bridge.dylib" "$OUT/m68k_bridge_stub.o"
+lc="$(otool -l "$OUT/libm68k_bridge.dylib")"
+printf '%s\n' "$lc" | grep -q 'cmd LC_DYLD_INFO' && { echo "FAIL: 10.5 stub unexpectedly contains LC_DYLD_INFO" >&2; exit 4; }
+printf '%s\n' "$lc" | grep -q 'version 10.5$' || { echo "FAIL: stub is not LC_VERSION_MIN_MACOSX 10.5" >&2; exit 4; }
 echo "$OUT/libm68k_bridge.dylib"

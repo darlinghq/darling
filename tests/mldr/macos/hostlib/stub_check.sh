@@ -23,9 +23,15 @@ for a in i386 x86_64 ppc; do
 	if [ "$a" = ppc ]; then
 		"$T-as" -arch ppc -o "$OUT/stub_$a.o" "$OUT/stub_$a.s"
 		"$LD64" -arch ppc -dylib -macosx_version_min 10.5 -install_name /usr/lib/libdarlinghost.dylib -o "$OUT/libstub_$a.dylib" "$OUT/stub_$a.o"
+		lc="$(otool -l "$OUT/libstub_$a.dylib")"
+		printf '%s\n' "$lc" | grep -q 'cmd LC_DYLD_INFO' && fail "$a: 10.5 stub unexpectedly contains LC_DYLD_INFO"
+		printf '%s\n' "$lc" | grep -q 'version 10.5$' || fail "$a: stub is not LC_VERSION_MIN_MACOSX 10.5"
 	else
 		clang -target "$a-apple-macos10.6" -c "$OUT/stub_$a.s" -o "$OUT/stub_$a.o"
 		"$LD64" -arch "$a" -dylib -macosx_version_min 10.6 -install_name /usr/lib/libdarlinghost.dylib -o "$OUT/libstub_$a.dylib" "$OUT/stub_$a.o"
+		lc="$(otool -l "$OUT/libstub_$a.dylib")"
+		printf '%s\n' "$lc" | grep -q 'cmd LC_DYLD_INFO_ONLY' || fail "$a: 10.6 stub lacks LC_DYLD_INFO_ONLY"
+		printf '%s\n' "$lc" | grep -q 'version 10.6$' || fail "$a: stub is not LC_VERSION_MIN_MACOSX 10.6"
 	fi
 	got="$("$T-nm" -gU "$OUT/libstub_$a.dylib" | awk '{ print $3 }' | sort | tr '\n' ' ')"
 	[ "$got" = "$(printf '%s' "$want" | tr ' ' '\n' | sort | tr '\n' ' ')" ] || fail "$a: exports differ from the dump: $got"
