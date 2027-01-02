@@ -38,15 +38,18 @@ import sys
 ch_p, vc_p, cl_p = sys.argv[1], sys.argv[2], sys.argv[3]
 s = open(ch_p).read()
 if "vdec_channel_ops" not in s:
-    s = s.replace("#ifdef DH_ONSCREEN\n\t&dh_window_ops,\n#endif",
-                  "#ifdef DH_ONSCREEN\n\t&dh_window_ops,\n#endif\n#ifdef DH_KIND_VDEC\n\t&vdec_channel_ops,\n#endif")
-    s = s.replace("#ifdef DH_TEST_KIND\nextern const dh_channel_ops dh_test_kind",
-                  "#ifdef DH_KIND_VDEC\nextern const dh_channel_ops vdec_channel_ops;\n#endif\n#ifdef DH_TEST_KIND\nextern const dh_channel_ops dh_test_kind")
+    s2 = s.replace("#ifdef DH_ONSCREEN\n\t&dh_window_ops,\n#endif",
+                   "#ifdef DH_ONSCREEN\n\t&dh_window_ops,\n#endif\n#ifdef DH_KIND_VDEC\n\t&vdec_channel_ops,\n#endif")
+    s2 = s2.replace("#ifdef DH_TEST_KIND\nextern const dh_channel_ops dh_test_kind",
+                    "#ifdef DH_KIND_VDEC\nextern const dh_channel_ops vdec_channel_ops;\n#endif\n#ifdef DH_TEST_KIND\nextern const dh_channel_ops dh_test_kind")
+    assert "vdec_channel_ops" in s2 and "extern const dh_channel_ops vdec_channel_ops;" in s2, "dh_channel.c patch failed"
+    s = s2
 open(ch_p, "w").write(s)
 v = open(vc_p).read()
 if "DH_MSG_VDEC_DESTROY,\n\tvdec_schema," in v:
-    v = v.replace("DH_MSG_VDEC_DESTROY,\n\tvdec_schema,", "DH_MSG_VDEC_DESTROY,\n\t0, 0,\n\tvdec_schema,")
-    open(vc_p, "w").write(v)
+    v2 = v.replace("DH_MSG_VDEC_DESTROY,\n\tvdec_schema,", "DH_MSG_VDEC_DESTROY,\n\t0, 0,\n\tvdec_schema,")
+    assert v2 != v, "vdec_ctl.m patch failed"
+    open(vc_p, "w").write(v2)
 cl = open(cl_p).read()
 cl_new = "".join(ln for ln in cl.splitlines(True) if not ln.startswith("int32_t dh_vdec_"))
 if cl_new != cl:

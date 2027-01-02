@@ -18,6 +18,9 @@
 #define QT_DH_MAX_DIM 4096
 #define QT_DH_DEADLINE_US (10ULL * 1000000ULL)
 #define QT_DH_STEP_US 5000000u
+#define QT_DH_RING_MIN (64u << 10)
+#define QT_DH_RING_MAX (128u << 20)
+#define QT_DH_RING_DEF (8u << 20)
 #define QT_DH_LOOKAHEAD 16u
 #define QT_DH_CACHE_BUDGET (32u << 20)
 #define QT_DH_CACHE_MAX 8u
@@ -30,7 +33,7 @@ struct sort_entry { int64_t pts; size_t dec; };
 
 struct qt_video_dh {
     dh_conn_ref *cref;
-    uint32_t sess, frame_bytes, avcc_len;
+    uint32_t sess, frame_bytes, avcc_len, ring_bytes, timescale;
     int width, height;
     uint8_t *avcc, *data, *argb;
     struct qt_mov_sample *samples;
@@ -44,19 +47,30 @@ struct qt_video_dh {
 
 static pthread_mutex_t g_conn_mu = PTHREAD_MUTEX_INITIALIZER;
 static dh_conn_ref *g_conn;
+#ifdef __APPLE__
+static pthread_once_t g_tb_once = PTHREAD_ONCE_INIT;
+static mach_timebase_info_data_t g_tb;
+static void init_tb(void) { mach_timebase_info(&g_tb); }
+#endif
 
 static uint64_t now_us(void)
 {
 #ifdef __APPLE__
-    static mach_timebase_info_data_t tb;
-    if (!tb.denom) mach_timebase_info(&tb);
+    pthread_once(&g_tb_once, init_tb);
     uint64_t t = mach_absolute_time();
-    return ((t / tb.denom) * tb.numer + ((t % tb.denom) * tb.numer) / tb.denom) / 1000ULL;
+    return ((t / g_tb.denom) * g_tb.numer + ((t % g_tb.denom) * g_tb.numer) / g_tb.denom) / 1000ULL;
 #else
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (uint64_t)ts.tv_sec * 1000000ULL + (uint64_t)(ts.tv_nsec / 1000);
 #endif
+}
+static uint32_t step_us(uint64_t deadline)
+{
+    uint64_t now = now_us();
+    if (now >= deadline) return 0;
+    uint64_t rem = deadline - now;
+    return rem > QT_DH_STEP_US ? QT_DH_STEP_US : (uint32_t)rem;
 }
 static int cmp_sort(const void *a, const void *b)
 {
@@ -91,7 +105,7 @@ static void conn_rel(dh_conn_ref *cr, int detach)
 static int open_session(struct qt_video_dh *dh)
 {
     dh_vdec_desc desc = { .codec = DH_VCODEC_AVC1, .w = (uint32_t)dh->width,
-        .h = (uint32_t)dh->height, .out_format = DH_VPIX_BGRA };
+        .h = (uint32_t)dh->height, .out_format = DH_VPIX_BGRA, .ring_bytes = dh->ring_bytes };
     dh_conn_ref *cref = NULL;
     uint32_t sess = 0;
     if (conn_acquire(&cref) != DH_OK) return 0;
@@ -121,9 +135,10 @@ static void cache_store(struct qt_video_dh *dh, size_t disp, uint32_t slot)
 {
     if (!dh->cache_cap) return;
     size_t pick = dh->cache_cap;
+    int full = 1;
     for (size_t i = 0; i < dh->cache_cap; ++i) {
-        if (dh->cache[i].valid && dh->cache[i].disp == disp) { pick = i; break; }
-        if (!dh->cache[i].valid && pick == dh->cache_cap) pick = i;
+        if (dh->cache[i].valid && dh->cache[i].disp == disp) { pick = i; full = 0; break; }
+        if (!dh->cache[i].valid && pick == dh->cache_cap) { pick = i; full = 0; }
     }
     if (pick == dh->cache_cap) {
         pick = 0;
@@ -131,8 +146,10 @@ static void cache_store(struct qt_video_dh *dh, size_t disp, uint32_t slot)
             if (dh->cache[i].disp > dh->cache[pick].disp ||
                 (dh->cache[i].disp == dh->cache[pick].disp && dh->cache[i].age < dh->cache[pick].age))
                 pick = i;
+        if (full && disp > dh->cache[pick].disp) return;
     }
     if (!dh->cache[pick].buf && !(dh->cache[pick].buf = malloc(dh->frame_bytes))) return;
+    dh->cache[pick].valid = 0;
     if (copy_swizzle(dh, slot, dh->cache[pick].buf)) {
         dh->cache[pick].disp = disp; dh->cache[pick].age = ++dh->cache_clock; dh->cache[pick].valid = 1;
     }
@@ -169,15 +186,14 @@ static int handle_frame(struct qt_video_dh *dh, const dh_vdec_frame *f,
             if (copy_swizzle(dh, f->slot, dh->argb)) {
                 dh->current_disp = target_disp; dh->has_current = 1;
                 if (got_target) *got_target = 1;
-            } else ok = 0;
+            } else { dh->terminal = 1; ok = 0; }
         } else if (f_disp > target_disp) {
             cache_store(dh, f_disp, f->slot);
         }
     }
     (void)dh_vdec_release(dh->cref->conn, dh->sess, f->slot);
-    return ok && !dh->terminal;
+    return ok;
 }
-
 static int drain_ready(struct qt_video_dh *dh, size_t target_disp, int *got_target)
 {
     for (;;) {
@@ -188,23 +204,25 @@ static int drain_ready(struct qt_video_dh *dh, size_t target_disp, int *got_targ
         if (f.kind == DH_VFRAME_BARRIER) continue;
         if (!handle_frame(dh, &f, target_disp, got_target)) return 0;
         if (got_target && *got_target) return 1;
+        if (dh->terminal) return 0;
     }
 }
-
 static int flush_and_drain(struct qt_video_dh *dh, size_t target_disp,
                            int capture, int *got_target, uint64_t deadline)
 {
+    uint32_t wait = step_us(deadline);
+    if (!wait) { dh->terminal = 1; return 0; }
     uint64_t btok = QT_DH_BARRIER_BASE + (++dh->barrier_seq);
     uint32_t tlo, thi;
     dh_set_u64(&tlo, &thi, btok);
     dh->flushed = 1;
-    if (dh_vdec_flush(dh->cref->conn, dh->sess, tlo, thi, QT_DH_STEP_US) != DH_OK) {
+    if (dh_vdec_flush(dh->cref->conn, dh->sess, tlo, thi, wait) != DH_OK) {
         dh->terminal = 1; return 0;
     }
     for (;;) {
-        if (now_us() >= deadline) { dh->terminal = 1; return 0; }
+        if (!(wait = step_us(deadline))) { dh->terminal = 1; return 0; }
         dh_vdec_frame f;
-        int32_t r = dh_vdec_next(dh->cref->conn, dh->sess, &f, QT_DH_STEP_US);
+        int32_t r = dh_vdec_next(dh->cref->conn, dh->sess, &f, wait);
         if (r == DH_E_TIMEOUT) continue;
         if (r != DH_OK) { dh->terminal = 1; return 0; }
         if (f.kind == DH_VFRAME_BARRIER) {
@@ -212,7 +230,7 @@ static int flush_and_drain(struct qt_video_dh *dh, size_t target_disp,
             continue;
         }
         if (capture) {
-            if (!handle_frame(dh, &f, target_disp, got_target)) return 0;
+            if (!handle_frame(dh, &f, target_disp, got_target) || dh->terminal) return 0;
         } else {
             if (f.kind == DH_VFRAME_FRAME) (void)dh_vdec_release(dh->cref->conn, dh->sess, f.slot);
             if (f.flags & DH_VFF_TERMINAL) { dh->terminal = 1; return 0; }
@@ -251,20 +269,28 @@ struct qt_video_dh *qt_video_dh_new(const struct qt_mov_samples *samples,
         return NULL;
 
     uint64_t max_dts = (uint64_t)INT64_MAX - (uint64_t)UINT32_MAX;
+    uint32_t max_sample = 0;
+    uint32_t max_allowed = QT_DH_RING_MAX / 2u - (uint32_t)sizeof(dh_vdec_record);
     for (size_t i = 0; i < samples->count; ++i) {
         const struct qt_mov_sample *s = &samples->items[i];
         if (s->offset > data_length || s->size > data_length - s->offset ||
-            s->size > SIZE_MAX / 2 - total || s->time > max_dts)
+            s->size > SIZE_MAX / 2 - total || s->time > max_dts || s->size > max_allowed)
             return NULL;
+        if (s->size > max_sample) max_sample = s->size;
         total += s->size;
     }
+    uint32_t ring = QT_DH_RING_DEF;
+    uint64_t need = ((uint64_t)max_sample + sizeof(dh_vdec_record) + 64u) * 2u;
+    while (ring < QT_DH_RING_MAX && (uint64_t)ring < need) ring <<= 1;
+    if (ring < QT_DH_RING_MIN) ring = QT_DH_RING_MIN;
 
     struct qt_video_dh *dh = calloc(1, sizeof(*dh));
     if (!dh) return NULL;
     dh->width = width; dh->height = height; dh->frame_bytes = (uint32_t)fb;
     dh->count = samples->count; dh->avcc_len = (uint32_t)avcc_len;
+    dh->ring_bytes = ring;
+    dh->timescale = samples->media_time_scale > 0 ? samples->media_time_scale : 600u;
     dh->cache_cap = QT_DH_CACHE_BUDGET / dh->frame_bytes;
-    if (dh->cache_cap < 1) dh->cache_cap = 1;
     if (dh->cache_cap > QT_DH_CACHE_MAX) dh->cache_cap = QT_DH_CACHE_MAX;
 
     dh->avcc = malloc(avcc_len);
@@ -275,10 +301,10 @@ struct qt_video_dh *qt_video_dh_new(const struct qt_mov_samples *samples,
     dh->dec_to_disp = calloc(dh->count, sizeof(*dh->dec_to_disp));
     dh->prev_sync = calloc(dh->count, sizeof(*dh->prev_sync));
     dh->argb = calloc(dh->frame_bytes, 1);
-    dh->cache = calloc(dh->cache_cap, sizeof(*dh->cache));
+    dh->cache = dh->cache_cap ? calloc(dh->cache_cap, sizeof(*dh->cache)) : NULL;
     struct sort_entry *ord = calloc(dh->count, sizeof(*ord));
     if (!dh->avcc || !dh->samples || !dh->data || !dh->pts || !dh->disp_to_dec ||
-        !dh->dec_to_disp || !dh->prev_sync || !dh->argb || !dh->cache || !ord) {
+        !dh->dec_to_disp || !dh->prev_sync || !dh->argb || (dh->cache_cap && !dh->cache) || !ord) {
         free(ord); qt_video_dh_free(dh); return NULL;
     }
     memcpy(dh->avcc, samples->description + avcc_off, avcc_len);
@@ -342,20 +368,23 @@ const uint8_t *qt_video_dh_frame(struct qt_video_dh *dh, size_t disp_index)
     if (limit > dh->count || limit < target_dec) limit = dh->count;
     int got = 0;
     while (now_us() < deadline) {
-        if (!drain_ready(dh, disp_index, &got)) return NULL;
+        if (!drain_ready(dh, disp_index, &got)) return got ? dh->argb : NULL;
         if (got) return dh->argb;
         if (dh->next_submit >= limit) break;
+        uint32_t wait = step_us(deadline);
+        if (!wait) return NULL;
         const struct qt_mov_sample *s = &dh->samples[dh->next_submit];
-        dh_vdec_record rec = { .len = s->size, .timescale = 600,
+        dh_vdec_record rec = { .len = s->size, .timescale = dh->timescale,
             .flags = (s->is_sync ? DH_VREC_KEYFRAME : 0) | (dh->need_discont ? DH_VREC_DISCONTINUITY : 0) };
         dh_set_u64(&rec.pts_lo, &rec.pts_hi, (uint64_t)dh->pts[dh->next_submit]);
         dh_set_u64(&rec.dts_lo, &rec.dts_hi, s->time);
         dh_set_u64(&rec.token_lo, &rec.token_hi, (uint64_t)(dh->next_submit + 1));
-        int32_t r = dh_vdec_submit(dh->cref->conn, dh->sess, &rec, dh->data + s->offset, s->size, QT_DH_STEP_US);
+        int32_t r = dh_vdec_submit(dh->cref->conn, dh->sess, &rec, dh->data + s->offset, s->size, wait);
         if (r == DH_E_TIMEOUT) continue;
         if (r != DH_OK) { dh->terminal = 1; return NULL; }
         dh->next_submit++; dh->need_discont = 0;
     }
-    if (now_us() >= deadline || !flush_and_drain(dh, disp_index, 1, &got, deadline)) return NULL;
+    if (now_us() >= deadline) return NULL;
+    (void)flush_and_drain(dh, disp_index, 1, &got, deadline);
     return got ? dh->argb : NULL;
 }

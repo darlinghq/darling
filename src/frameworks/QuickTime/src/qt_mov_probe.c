@@ -433,11 +433,19 @@ static int counted_table(struct span stbl, const char *type, size_t entry_size,
 
 static int sample_tables(struct span trak, struct qt_mov_samples *out)
 {
-    struct span mdia, minf, stbl, stsd, stsz, stts, stsc, offsets;
-    uint32_t descriptions, samples, size, runs, times, chunks;
-    unsigned narrow, wide;
+    struct span mdia, mdhd, minf, stbl, stsd, stsz, stts, stsc, offsets;
+    uint32_t descriptions, samples, size, runs, times, chunks, scale = 0;
+    unsigned narrow, wide, mdhd_count = 0;
 
     TRY(one_child(trak, "mdia", &mdia));
+    if (find_children(mdia, "mdhd", &mdhd, &mdhd_count) == QT_MOV_LIST_OK && mdhd_count == 1) {
+        if (mdhd.n >= 20 && read_be32(mdhd.p) == 0)
+            scale = read_be32(mdhd.p + 12);
+        else if (mdhd.n >= 36 && read_be32(mdhd.p) == 0x01000000U)
+            scale = read_be32(mdhd.p + 20);
+        if (scale > INT32_MAX)
+            scale = 0;
+    }
     TRY(one_child(mdia, "minf", &minf));
     TRY(one_child(minf, "stbl", &stbl));
     TRY(one_child(stbl, "stsd", &stsd));
@@ -572,6 +580,7 @@ static int sample_tables(struct span trak, struct qt_mov_samples *out)
     out->count = samples;
     out->description = stsd.p + 8;
     out->description_length = description_length;
+    out->media_time_scale = scale;
     return QT_MOV_LIST_OK;
 }
 

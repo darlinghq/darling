@@ -108,6 +108,7 @@ struct qt_mov_samples {
     size_t count;
     const uint8_t *description;    /* the first sample description, within data */
     size_t description_length;     /* including its size and format words */
+    uint32_t media_time_scale;     /* mdhd time scale, or 0 if unavailable */
 };
 
 /* The sample tables of the track at index (0-based, in the order of

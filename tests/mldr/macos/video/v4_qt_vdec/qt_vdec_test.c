@@ -67,7 +67,7 @@ static void test_probe_and_ext_units(void)
     memcpy(no_avcc + 4, "avc1", 4);
     no_avcc[33] = 16; no_avcc[35] = 16;
     struct qt_mov_sample dummy = { 0, 4, 0, 0, 1 };
-    struct qt_mov_samples ms = { &dummy, 1, no_avcc, sizeof(no_avcc) };
+    struct qt_mov_samples ms = { &dummy, 1, no_avcc, sizeof(no_avcc), 600 };
     uint8_t payload[4] = { 0, 0, 0, 0 };
     CHECK(qt_video_new(&ms, payload, sizeof(payload)) == NULL, "avc1 without avcC must fail");
 
@@ -130,19 +130,49 @@ static void test_probe_and_ext_units(void)
 
     struct qt_mov_samples s = { 0 };
     CHECK(qt_mov_track_samples(mov, p, 0, &s) == QT_MOV_LIST_OK && s.count == 2, "probe ctts v1 + stss");
+    CHECK(s.media_time_scale == 600, "media_time_scale=%u != 600", s.media_time_scale);
     CHECK(s.items[0].time == 0 && s.items[0].cts_offset == 100 && s.items[0].is_sync == 1, "sample 0 bad");
     CHECK(s.items[1].time == 100 && s.items[1].cts_offset == -100 && s.items[1].is_sync == 0, "sample 1 bad");
     free(s.items);
 
-    /* ctts v0 with unsigned offset. */
+    /* ctts v0 with unsigned offset, and zero-count entry edge case. */
     put_be32(mov + ctts_off, 0);
     put_be32(mov + ctts_off + 20, 40);
     CHECK(qt_mov_track_samples(mov, p, 0, &s) == QT_MOV_LIST_OK && s.items[1].cts_offset == 40, "probe ctts v0");
     free(s.items);
 
-    /* Out-of-range stss entry must be rejected. */
+    /* ctts version 2 must be rejected as UNSUPPORTED. */
+    put_be32(mov + ctts_off, 0x02000000u);
+    CHECK(qt_mov_track_samples(mov, p, 0, &s) == QT_MOV_LIST_UNSUPPORTED, "ctts v2 must fail");
+    put_be32(mov + ctts_off, 0);
+    put_be32(mov + ctts_off + 8, 0);
+    CHECK(qt_mov_track_samples(mov, p, 0, &s) == QT_MOV_LIST_OK && s.items[0].cts_offset == 40, "ctts cnt=0");
+    free(s.items);
+
+    /* Out-of-range and zero stss entries must be rejected. */
     put_be32(mov + stss_off + 8, 3);
-    CHECK(qt_mov_track_samples(mov, p, 0, &s) == QT_MOV_LIST_BAD_MOVIE, "bad stss must fail");
+    CHECK(qt_mov_track_samples(mov, p, 0, &s) == QT_MOV_LIST_BAD_MOVIE, "bad stss=3 must fail");
+    put_be32(mov + stss_off + 8, 0);
+    CHECK(qt_mov_track_samples(mov, p, 0, &s) == QT_MOV_LIST_BAD_MOVIE, "bad stss=0 must fail");
+
+    /* desc_size > buffer size and desc_size < 86 must be rejected. */
+    uint8_t bad_desc[96];
+    memset(bad_desc, 0, sizeof(bad_desc));
+    put_be32(bad_desc, 128);
+    CHECK(qt_video_description_find_extension(bad_desc, sizeof(bad_desc), 0x61766343u, &off, &len) == QT_VIDEO_EXTENSION_BAD_DESCRIPTION,
+          "desc_size > size must fail");
+    put_be32(bad_desc, 80);
+    CHECK(qt_video_description_find_extension(bad_desc, sizeof(bad_desc), 0x61766343u, &off, &len) == QT_VIDEO_EXTENSION_BAD_DESCRIPTION,
+          "desc_size < 86 must fail");
+    /* 64-bit extended extension atom. */
+    uint8_t ext64[128];
+    memset(ext64, 0, sizeof(ext64));
+    put_be32(ext64, 86 + 24);
+    put_be32(ext64 + 86, 1);
+    memcpy(ext64 + 90, "avcC", 4);
+    put_be32(ext64 + 98, 24);
+    CHECK(qt_video_description_find_extension(ext64, sizeof(ext64), 0x61766343u, &off, &len) == QT_VIDEO_EXTENSION_OK &&
+          off == 102 && len == 8, "64-bit ext atom failed");
     printf("qt_vdec_test: unit checks OK\n");
 }
 
@@ -271,9 +301,10 @@ int main(int argc, char **argv)
         printf("qt_vdec_test: %s seek %zu/%zu frames OK\n", clip_path, n_seq, n_seq);
     }
 
-    /* Check qt_video_sample_at maps 0 to index 0 and huge time to last frame. */
+    /* Check qt_video_sample_at maps 0, interior, and past-end times, and qt_video_frame clamps past-end index. */
     CHECK(qt_video_sample_at(v, 0) == 0, "sample_at(0) != 0");
     CHECK(qt_video_sample_at(v, UINT64_MAX) == n_refs - 1, "sample_at(MAX) != last");
+    CHECK(qt_video_frame(v, n_refs + 5) != NULL, "clamped frame failed");
 
     free(bgra);
     free(refs);

@@ -507,7 +507,7 @@ static int64_t movie_media_time(const struct MovieStorage *s,
 {
     int64_t start = 0;
 
-    if (t->media.scale <= 0 || s->value.timeline.scale <= 0)
+    if (now < 0 || t->media.scale <= 0 || s->value.timeline.scale <= 0)
         return -1;
     for (uint32_t k = 0; k < t->edits.count; ++k) {
         const struct qt_edit *edit = &t->edits.edits[k];
@@ -6343,8 +6343,12 @@ PicHandle GetMoviePict(Movie theMovie, TimeValue time)
     }
     sample = qt_video_sample_at(t->video, (uint64_t)media);
     qt_video_size(t->video, &width, &height);
+    if (width <= 0 || height <= 0 || width > 4095 || height > 32767) {
+        movies_error = paramErr;
+        return NULL;
+    }
     pixels = qt_video_frame(t->video, sample);
-    if (!pixels || width <= 0 || height <= 0 || width > 4095 || height > 32767) {
+    if (!pixels) {
         movies_error = memFullErr;
         return NULL;
     }
@@ -6365,21 +6369,27 @@ PicHandle GetMoviePict(Movie theMovie, TimeValue time)
     SetGWorld(canvas, NULL);
     RGBForeColor(&black);
     RGBBackColor(&white);
+    OSErr err = noErr;
     pic = OpenPicture(&source);
     if (pic) {
         CopyBits(GetPortBitMapForCopyBits(picture),
                  GetPortBitMapForCopyBits(canvas), &source, &source, srcCopy,
                  NULL);
         ClosePicture();
-        if (QDError() != noErr) {
+        err = QDError();
+        if (err != noErr) {
             KillPicture(pic);
             pic = NULL;
         }
+    } else {
+        err = QDError();
+        if (err == noErr)
+            err = memFullErr;
     }
     SetGWorld(saved_port, saved_device);
     DisposeGWorld(picture);
     DisposeGWorld(canvas);
-    movies_error = pic ? noErr : memFullErr;
+    movies_error = pic ? noErr : err;
     return pic;
 }
 #else
