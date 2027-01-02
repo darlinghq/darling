@@ -391,6 +391,28 @@ static CGFloat itemHeight(void)
 	return bar < 17 ? bar - 1 : 16;
 }
 
+// The columns of a menu of the classic screen: from its left side to the marks and to the titles. Where the pixels are half as wide, the
+// marks are wider, and so are the columns. GUESS: how much, the books have only pictures.
+static CGFloat classicMarkColumn(void)
+{
+	return _HIClassicScreenPixelsAcross() > 1 ? 6 : _HIClassicScreenIsLow() ? 2 : 4;
+}
+
+static CGFloat classicTitleColumn(void)
+{
+	return _HIClassicScreenPixelsAcross() > 1 ? 22 : 14;
+}
+
+// The middle of a line of text in the menu bar. In a low one the text is above the bar's line, with one free line between them if there is
+// room, so that the descenders do not touch it. GUESS: one line. In a picture of a menu bar of 13 lines on an Apple IIGS, which has no
+// descenders, 2 lines are free below the letters.
+static CGFloat classicBarMiddle(void)
+{
+	CGFloat room = barHeight() - 1, text = room < 16 ? _HIClassicTextHeight() : 0;
+
+	return text > 0 && text + 1 < room ? room - 1 - text / 2 : room / 2;
+}
+
 static CGFloat menuPadding(void)
 {
 	return _HIClassicScreenOn() ? 1 : kMenuPadding;
@@ -990,7 +1012,15 @@ static void computeLayout(MenuRef menu, struct MenuLayout* layout)
 		trailing = 23 + maxKey + 9;
 	if (anySubmenu && trailing < 39)
 		trailing = 39;
-	layout->width = ceil(kMarkColumn + maxText + trailing);
+	CGFloat before = kMarkColumn;
+
+	if (_HIClassicScreenOn() && _HIClassicScreenPixelsAcross() > 1)
+	{
+		// the wider column of the marks, lines and arrow
+		before += classicTitleColumn() - 14;
+		trailing += anySubmenu ? 8 : 4;
+	}
+	layout->width = ceil(before + maxText + trailing);
 	if (layout->width < 80)
 		layout->width = 80;
 	layout->height = y + menuPadding() + (_HIClassicScreenOn() ? 1 : 0);	// (the shadow)
@@ -1076,13 +1106,14 @@ static void drawClassicMenu(struct MenuWindow* win, MenuRef menu, const struct M
 {
 	CGContextRef ctx = win->bitmap;
 	CGFloat w = layout->width, h = layout->height;
+	CGFloat line = _HIClassicScreenPixelsAcross();	// the width of a vertical line
 
 	CGContextClearRect(ctx, CGRectMake(0, 0, win->width, win->height));
-	fillGray(ctx, CGRectMake(1, 1, w - 1, h - 1), 0);	// the shadow
-	fillGray(ctx, CGRectMake(0, 0, w - 1, h - 1), 0);	// the outline
+	fillGray(ctx, CGRectMake(line, 1, w - line, h - 1), 0);	// the shadow
+	fillGray(ctx, CGRectMake(0, 0, w - line, h - 1), 0);	// the outline
 	struct MenuInk background = menuInk(menu, 0, kMCPartMenu, 1);
 
-	fillInk(ctx, CGRectMake(1, 1, w - 3, h - 3), background);
+	fillInk(ctx, CGRectMake(line, 1, w - 3 * line, h - 3), background);
 	for (ItemCount i = 0; i < layout->count; i++)
 	{
 		struct HIMenuItemInfo info;
@@ -1092,13 +1123,13 @@ static void drawClassicMenu(struct MenuWindow* win, MenuRef menu, const struct M
 			continue;
 		_HIMenuGetItem(menu, (MenuItemIndex) (i + 1), &info);
 
-		CGRect itemRect = CGRectMake(1, position->top, w - 3, position->height);
+		CGRect itemRect = CGRectMake(line, position->top, w - 3 * line, position->height);
 		bool disabled = (info.attributes & kMenuItemAttrDisabled) != 0 || !_HIMenuIsEnabled(menu);
 		CGFloat mid = position->top + position->height / 2;
 
 		if (info.attributes & kMenuItemAttrSeparator)
 		{
-			for (CGFloat x = 1; x < w - 2; x += 2)
+			for (CGFloat x = line; x < w - 2 * line; x += 2)
 				fillGray(ctx, CGRectMake(x, floor(mid), 1, 1), 0);
 			continue;
 		}
@@ -1120,30 +1151,33 @@ static void drawClassicMenu(struct MenuWindow* win, MenuRef menu, const struct M
 			UniChar mark = info.mark == checkMark ? 0x2713 : (UniChar) info.mark;
 			CFStringRef text = CFStringCreateWithCharacters(NULL, &mark, 1);
 
-			drawInkText(ctx, text, 4, mid, markInk, 1, false);
+			drawInkText(ctx, text, classicMarkColumn(), mid, markInk, 1, false);
 			CFRelease(text);
 		}
 		// an icon with colors of its own is shown in them, also on a screen of 8 bits
 		if (itemIcon(&info).type >= kMenuColorIconType)
 			win->color = true;
 		CGContextSetRGBFillColor(ctx, textInk.red, textInk.green, textInk.blue, 1);
-		drawItemIcon(ctx, itemIcon(&info), 14 + info.indent * 12, mid, disabled || (info.attributes & kMenuItemAttrIconDisabled));
+		drawItemIcon(ctx, itemIcon(&info), classicTitleColumn() + info.indent * 12, mid, disabled || (info.attributes & kMenuItemAttrIconDisabled));
 		g_textFace = info.style;
-		drawInkText(ctx, info.title, 14 + info.indent * 12 + itemIconAdvance(&info), mid, textInk, 1, false);
+		drawInkText(ctx, info.title, classicTitleColumn() + info.indent * 12 + itemIconAdvance(&info), mid, textInk, 1, false);
 		g_textFace = 0;
 
 		CFStringRef key = copyKeyEquivalentText(&info);
 
 		if (key)
 		{
-			drawInkText(ctx, key, w - (info.submenu ? 30 : 8), mid, keyInk, 1, true);
+			drawInkText(ctx, key, w - (info.submenu ? 30 : 8) - 4 * (line - 1), mid, keyInk, 1, true);
 			CFRelease(key);
 		}
 		// An item with a submenu has a triangle pointing right (Macintosh Toolbox Essentials, Menu Manager, "Hierarchical
 		// Menus"). GUESS: 6 pixels wide, 11 high, 8 from the outline
+		// (a lower one, 4 and 7, in the lower items of a low screen)
+		int columns = position->height < 13 ? 4 : 6;
+
 		if (info.submenu)
-			for (int column = 0; column < 6; column++)
-				fillInk(ctx, CGRectMake(w - 15 + column, floor(mid) - 5 + column, 1, 11 - 2 * column), textInk);
+			for (int column = 0; column < columns; column++)
+				fillInk(ctx, CGRectMake(w - (9 + columns - column) * line, floor(mid) - columns + 1 + column, line, 2 * (columns - column) - 1), textInk);
 		if (disabled)
 			dimRect(win, itemRect, background.red, background.green, background.blue);
 	}
@@ -1307,12 +1341,21 @@ static void drawClassicBar(CGContextRef ctx, size_t width, struct BarTitle* titl
 			behind = ink;
 			ink = background;
 		}
-		drawInkText(ctx, titles[i].text, titles[i].left + titles[i].inset, (height - 1) / 2, ink, 1, false);
+		drawInkText(ctx, titles[i].text, titles[i].left + titles[i].inset, classicBarMiddle(), ink, 1, false);
 		// The letters of the classic screen have no gray in between: a disabled title is dimmed like a disabled item (dimRect)
 		for (int y = 0; disabled && y < height - 1; y++)
 			for (int x = (int) titles[i].left; x < titles[i].left + titles[i].width; x++)
 				if ((x + y) & 1)
 					fillInk(ctx, CGRectMake(x, y, 1, 1), behind);
+	}
+	// A low bar is that of the Apple IIGS, an outlined rectangle (Apple IIGS Toolbox Reference, volume 1, chapter 13, "Menu bars")
+	if (height < 17)
+	{
+		CGFloat side = _HIClassicScreenPixelsAcross();
+
+		fillGray(ctx, CGRectMake(0, 0, width, 1), 0);
+		fillGray(ctx, CGRectMake(0, 0, side, height), 0);
+		fillGray(ctx, CGRectMake(width - side, 0, side, height), 0);
 	}
 }
 

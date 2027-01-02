@@ -1395,6 +1395,7 @@ static const char* request_rtkit(int pid, int tid, int realtime)
 	void* (*unref)(void*);
 	int (*get_property)(void*, const char*, const char*, const char*, const char*, void*, char, void*);
 	int32_t nice_level = 0;
+	int64_t rtkit_most;
 	struct rlimit limit;
 	struct timespec now;
 	int64_t end, left;
@@ -1414,19 +1415,6 @@ static const char* request_rtkit(int pid, int tid, int realtime)
 	if (!open_system || !set_timeout || !call_method || !is_ready || !process || !wait || !unref || !get_property)
 		return "libsystemd is too old";
 
-	if (realtime)
-	{
-		/* rtkit demands a limit on the time a realtime thread runs without blocking. Neither limit is raised. */
-		if (getrlimit(RLIMIT_RTTIME, &limit) != 0)
-			return strerror(errno);
-		if (limit.rlim_cur > RT_TIME_USEC)
-			limit.rlim_cur = RT_TIME_USEC;
-		if (limit.rlim_max > RT_TIME_USEC)
-			limit.rlim_max = RT_TIME_USEC;
-		if (setrlimit(RLIMIT_RTTIME, &limit) != 0)
-			return strerror(errno);
-	}
-
 	result = open_system(&bus);
 	/* The time limit of a call does not cover a bus that never answers the authentication. */
 	clock_gettime(CLOCK_MONOTONIC, &now);
@@ -1443,9 +1431,30 @@ static const char* request_rtkit(int pid, int tid, int realtime)
 	if (result >= 0)
 		result = set_timeout(bus, RT_BUS_MS * 1000);
 	if (result >= 0 && realtime)
-		result = call_method(bus, "org.freedesktop.RealtimeKit1", "/org/freedesktop/RealtimeKit1",
-			"org.freedesktop.RealtimeKit1", "MakeThreadRealtimeWithPID", NULL, NULL, "ttu",
-			(uint64_t) pid, (uint64_t) tid, (uint32_t) RT_PRIORITY);
+	{
+		/* Only once rtkit answers: a lowered hard limit cannot be raised again. */
+		result = get_property(bus, "org.freedesktop.RealtimeKit1", "/org/freedesktop/RealtimeKit1",
+			"org.freedesktop.RealtimeKit1", "RTTimeUSecMax", NULL, 'x', &rtkit_most);
+		if (result >= 0)
+		{
+			/* rtkit demands a limit on the time a realtime thread runs without blocking. Neither limit is raised. */
+			if (getrlimit(RLIMIT_RTTIME, &limit) != 0)
+				result = -errno;
+			else
+			{
+				if (limit.rlim_cur > RT_TIME_USEC)
+					limit.rlim_cur = RT_TIME_USEC;
+				if (limit.rlim_max > RT_TIME_USEC)
+					limit.rlim_max = RT_TIME_USEC;
+				if (setrlimit(RLIMIT_RTTIME, &limit) != 0)
+					result = -errno;
+			}
+		}
+		if (result >= 0)
+			result = call_method(bus, "org.freedesktop.RealtimeKit1", "/org/freedesktop/RealtimeKit1",
+				"org.freedesktop.RealtimeKit1", "MakeThreadRealtimeWithPID", NULL, NULL, "ttu",
+				(uint64_t) pid, (uint64_t) tid, (uint32_t) RT_PRIORITY);
+	}
 	else if (result >= 0)
 	{
 		result = get_property(bus, "org.freedesktop.RealtimeKit1", "/org/freedesktop/RealtimeKit1",

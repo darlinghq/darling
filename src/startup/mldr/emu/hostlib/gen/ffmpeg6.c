@@ -2078,7 +2078,7 @@ static const struct emu_hl_type types[] = {
 	/* 260 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 194, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 9014 /* const struct AVFormatContext * */ },
 	/* 261 */ { EMU_HL_FUNCTION, 0, 262, 247, 2, { 0, 0, 0 }, { 0, 0, 0 }, 9045 /* struct _IO_FILE *(const char *, const char *) */ },
 	/* 262 */ { EMU_HL_POINTER, 0, 263, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 9091 /* struct _IO_FILE * */ },
-	/* 263 */ { EMU_HL_STRUCT, EMU_HL_F_BITFIELDS, 0, 298, 30, { 148, 216, 128 }, { 4, 8, 4 }, 9109 /* struct _IO_FILE */ },
+	/* 263 */ { EMU_HL_STRUCT, EMU_HL_F_BITFIELDS | EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 0, 298, 30, { 148, 216, 128 }, { 4, 8, 4 }, 9109 /* struct _IO_FILE */ },
 	/* 264 */ { EMU_HL_POINTER, 0, 265, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 9125 /* struct _IO_marker * */ },
 	/* 265 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 9145 /* struct _IO_marker */ },
 	/* 266 */ { EMU_HL_ARRAY, EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 56, 0, 1, { 1, 1, 1 }, { 1, 1, 1 }, 9163 /* char[1] */ },

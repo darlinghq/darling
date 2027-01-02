@@ -32,6 +32,10 @@
 // The menu for a click on the window's background: New Folder, Get Info of the folder, Paste, and the view styles.
 + (NSMenu *)backgroundMenuForFolder:(NSURL *)folder target:(FinderWindowController *)target;
 
+// All pathname menus share the same title and plain-text pasteboard format.
++ (void)addCopyPathnameToMenu:(NSMenu *)menu forItems:(NSArray<NSURL *> *)items;
++ (void)copyPathnamesForItems:(NSArray<NSURL *> *)items;
+
 // The applications LaunchServices offers for opening the item, by name, and the one it opens it with (a member of the
 // result, or nil)
 + (NSArray<NSURL *> *)applicationsForItem:(NSURL *)item defaultApplication:(NSURL **)defaultApplication;

@@ -18,6 +18,8 @@
  */
 
 #import "FinderAppDelegate.h"
+#import "FinderContextMenu.h"
+#import "FinderPathname.h"
 #import "FinderDirectory.h"
 #import "FinderItemActions.h"
 #import "FinderWindowController.h"
@@ -286,6 +288,40 @@ static NSString *FinderFolderKey(NSURL *url)
 
 #pragma mark Menus
 
+- (NSTextView *)keyTextView
+{
+    NSWindow *window = [NSApp keyWindow];
+    NSResponder *responder = (window.attachedSheet ?: window).firstResponder;
+    return [responder isKindOfClass:[NSTextView class]] ? (NSTextView *) responder : nil;
+}
+
+- (NSArray<NSURL *> *)itemsForCopyAsPathname
+{
+    NSWindowController *controller = [NSApp keyWindow].windowController;
+    if (![controller isKindOfClass:[FinderWindowController class]])
+        return @[];
+    return [(FinderWindowController *) controller itemsForCopyAsPathname];
+}
+
+- (IBAction)copyAsPathname:(id)sender
+{
+    NSTextView *text = [self keyTextView];
+    if (text != nil)
+        [text copy:sender];
+    else
+        [FinderContextMenu copyPathnamesForItems:[self itemsForCopyAsPathname]];
+}
+
+- (BOOL)validateMenuItem:(NSMenuItem *)item
+{
+    if (item.action != @selector(copyAsPathname:))
+        return YES;
+    NSTextView *text = [self keyTextView];
+    NSArray<NSURL *> *items = text == nil ? [self itemsForCopyAsPathname] : @[];
+    item.title = items.count > 0 ? FinderCopyPathnameTitle(items) : @"Copy";
+    return text != nil ? text.selectedRange.length > 0 : items.count > 0;
+}
+
 - (NSMenu *)mainMenu
 {
     NSMenu *main = [[NSMenu alloc] initWithTitle:@"Main"];
@@ -318,6 +354,10 @@ static NSString *FinderFolderKey(NSURL *url)
 
     NSMenu *edit = [[NSMenu alloc] initWithTitle:@"Edit"];
     [edit addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];
+    NSMenuItem *pathname = [edit addItemWithTitle:@"Copy as Pathname" action:@selector(copyAsPathname:) keyEquivalent:@"c"];
+    pathname.target = self;
+    pathname.keyEquivalentModifierMask = NSEventModifierFlagOption | NSEventModifierFlagCommand;
+    pathname.alternate = YES;
     [edit addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"];
     // Paste's alternate: Option shows it in its place
     NSMenuItem *move = [edit addItemWithTitle:@"Move Item Here" action:@selector(moveItemHere:) keyEquivalent:@"v"];
@@ -334,6 +374,8 @@ static NSString *FinderFolderKey(NSURL *url)
     toolbar.keyEquivalentModifierMask = NSEventModifierFlagOption | NSEventModifierFlagCommand;
     NSMenuItem *sidebar = [view addItemWithTitle:@"Hide Sidebar" action:@selector(toggleSidebar:) keyEquivalent:@"s"];
     sidebar.keyEquivalentModifierMask = NSEventModifierFlagControl | NSEventModifierFlagCommand;
+    NSMenuItem *pathBar = [view addItemWithTitle:@"Show Path Bar" action:@selector(togglePathBar:) keyEquivalent:@"p"];
+    pathBar.keyEquivalentModifierMask = NSEventModifierFlagOption | NSEventModifierFlagCommand;
     [[main addItemWithTitle:@"View" action:NULL keyEquivalent:@""] setSubmenu:view];
 
     NSMenu *go = [[NSMenu alloc] initWithTitle:@"Go"];

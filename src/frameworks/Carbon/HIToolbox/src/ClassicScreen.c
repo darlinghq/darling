@@ -57,12 +57,32 @@
 // diameter given by the variation code) whose whole title bar is inverted when it is active. The books give no pixel sizes of the
 // shadow and the boxes: the one-pixel shadow, the 11-pixel boxes 8 pixels in from the ends of the title bar and the 7-pixel
 // double border (1 black, 1 white, 2 black, 3 white) are our choices.
-enum { kMenuBar = 20, kLowMenuBar = 13, kTitleBar = 19, kLowTitleBar = 13, kBoxSize = 11, kBoxInset = 8, kDBoxBorder = 7, kSizeBox = 15 };
+enum { kMenuBar = 20, kLowMenuBar = 13, kTitleBar = 19, kLowTitleBar = 13, kBoxSize = 11, kBoxInset = 8, kDBoxBorder = 7, kSizeBox = 15,
+	kNarrowSizeBox = 24 };
 
 // The height of the title bars (_HIClassicScreenSetTitleBarHeight), and of the boxes in them: 2 pixels are free above and below
 static short g_titleBar = kTitleBar;
 // The height of the menu bar with the line under it (_HIClassicScreenSetMenuBarHeight)
 static short g_menuBar = kMenuBar;
+// The shape of the pixels and the height of the screen (_HIClassicScreenSetMode)
+static short g_across = 1;
+static bool g_low;
+
+SInt16 _HIClassicScreenPixelsAcross(void)
+{
+	return g_across;
+}
+
+Boolean _HIClassicScreenIsLow(void)
+{
+	return g_low;
+}
+
+// GUESS: no book gives the width for narrow pixels. 24 of them are as wide as 12 lines are high.
+SInt16 _HIClassicScreenSizeBoxWidth(void)
+{
+	return g_across > 1 ? kNarrowSizeBox : kSizeBox;
+}
 
 static short boxSize(void)
 {
@@ -114,7 +134,7 @@ Rect _HIClassicFramePart(const struct HIClassicFrame* frame, const Rect* content
 	{
 		if (!frame->grow)
 			return none;
-		return (Rect) { (short) (content->bottom - kSizeBox), (short) (content->right - kSizeBox), content->bottom, content->right };
+		return (Rect) { (short) (content->bottom - kSizeBox), (short) (content->right - _HIClassicScreenSizeBoxWidth()), content->bottom, content->right };
 	}
 	if (!hasTitleBar(frame))
 		return none;
@@ -130,14 +150,14 @@ Rect _HIClassicFramePart(const struct HIClassicFrame* frame, const Rect* content
 		case inGoAway:
 			if (!frame->goAway)
 				return none;
-			return (Rect) { (short) (middle - box / 2), (short) (bar.left + kBoxInset), (short) (middle - box / 2 + box),
-				(short) (bar.left + kBoxInset + box) };
+			return (Rect) { (short) (middle - box / 2), (short) (bar.left + kBoxInset * g_across), (short) (middle - box / 2 + box),
+				(short) (bar.left + (kBoxInset + box) * g_across) };
 		case inZoomIn:
 		case inZoomOut:
 			if (!frame->zoom)
 				return none;
-			return (Rect) { (short) (middle - box / 2), (short) (bar.right - kBoxInset - box), (short) (middle - box / 2 + box),
-				(short) (bar.right - kBoxInset) };
+			return (Rect) { (short) (middle - box / 2), (short) (bar.right - (kBoxInset + box) * g_across), (short) (middle - box / 2 + box),
+				(short) (bar.right - kBoxInset * g_across) };
 		default:
 			return none;
 	}
@@ -741,7 +761,7 @@ static void drawTitle(const struct ScreenPixels* s, const struct HIScreenWindow*
 
 	// the space, then the text's dark pixels
 	short left = (short) ((bar->left + bar->right - width) / 2), top = bar->top;
-	Rect space = { top, (short) (left - 6), (short) (top + height), (short) (left + width + 6) };
+	Rect space = { top, (short) (left - 6 * g_across), (short) (top + height), (short) (left + width + 6 * g_across) };
 	PixMapHandle pixels = GetGWorldPixMap(offscreen);
 	const uint8_t* base = (const uint8_t*) GetPixBaseAddr(pixels);
 	long rowBytes = GetPixRowBytes(pixels);
@@ -770,16 +790,20 @@ static void drawTitle(const struct ScreenPixels* s, const struct HIScreenWindow*
 // A box of the title bar (close or zoom): white space around it, then its outline; the zoom box has a smaller box in its top left
 static void drawBox(const struct ScreenPixels* s, const Rect* box, const Rect* clip, bool zoom)
 {
-	Rect space = { (short) (box->top - 1), (short) (box->left - 1), (short) (box->bottom + 1), (short) (box->right + 1) };
-	Rect inside = { (short) (box->top + 1), (short) (box->left + 1), (short) (box->bottom - 1), (short) (box->right - 1) };
+	Rect space = *box, inside = *box;
+
+	InsetRect(&space, (short) -g_across, -1);
+	InsetRect(&inside, g_across, 1);
 
 	fillSolid(s, &space, clip, false);
 	fillSolid(s, box, clip, true);
 	fillSolid(s, &inside, clip, false);
 	if (zoom)
 	{
-		Rect small = { box->top, box->left, (short) (box->top + 7), (short) (box->left + 7) };
-		Rect smallInside = { (short) (small.top + 1), (short) (small.left + 1), (short) (small.bottom - 1), (short) (small.right - 1) };
+		Rect small = { box->top, box->left, (short) (box->top + 7), (short) (box->left + 7 * g_across) };
+		Rect smallInside = small;
+
+		InsetRect(&smallInside, g_across, 1);
 
 		fillSolid(s, &small, clip, true);
 		fillSolid(s, &smallInside, clip, false);
@@ -2154,6 +2178,8 @@ OSStatus _HIClassicScreenSetMode(SInt16 width, SInt16 height, SInt16 across, SIn
 		return paramErr;
 	if (_CGSDisplaySetScreenWindowScales(display, (uint32_t) across, (uint32_t) down) != kCGErrorSuccess)
 		return paramErr;
+	g_across = down >= 2 * across ? 2 : 1;
+	g_low = height < 342;
 	if (before.size.width != width || before.size.height != height)
 		g_screen.base = NULL;   // all of it is painted again
 	return noErr;

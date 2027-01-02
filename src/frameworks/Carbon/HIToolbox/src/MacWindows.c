@@ -8864,21 +8864,29 @@ static void drawGrowIconOnScreen(WindowRef window)
 	GetPortBounds(window->port, &r);
 	PenNormal();
 
-	Rect box = { (short) (r.bottom - 15), (short) (r.right - 15), r.bottom, r.right };
+	// (on a screen with narrow pixels the room at the right and the picture have more of them)
+	const short across = _HIClassicScreenPixelsAcross(), width = _HIClassicScreenSizeBoxWidth();
+	Rect box = { (short) (r.bottom - 15), (short) (r.right - width), r.bottom, r.right };
 
 	EraseRect(&box);
-	MoveTo((short) (r.right - 15), r.top);
-	LineTo((short) (r.right - 15), (short) (r.bottom - 1));
+	PenSize(across, 1);
+	MoveTo((short) (r.right - width), r.top);
+	LineTo((short) (r.right - width), (short) (r.bottom - 1));
+	PenNormal();
 	MoveTo(r.left, (short) (r.bottom - 15));
 	LineTo((short) (r.right - 1), (short) (r.bottom - 15));
 	if (window->hilited)
 	{
-		Rect large = { (short) (box.top + 5), (short) (box.left + 5), (short) (box.top + 13), (short) (box.left + 13) };
-		Rect small = { (short) (box.top + 3), (short) (box.left + 3), (short) (box.top + 9), (short) (box.left + 9) };
+		const short left = (short) (box.left + (across > 1 ? 4 : 3));
+		Rect large = { (short) (box.top + 5), (short) (left + 2 * across), (short) (box.top + 13), (short) (left + 10 * across - (across > 1 ? 2 : 0)) };
+		Rect small = { (short) (box.top + 3), left, (short) (box.top + 9), (short) (left + 6 * across) };
+
+		PenSize(across, 1);
 
 		FrameRect(&large);
 		EraseRect(&small);
 		FrameRect(&small);
+		PenNormal();
 	}
 	SetPort(saved);
 }

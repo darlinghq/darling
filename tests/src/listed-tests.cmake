@@ -1,10 +1,11 @@
 # Guest tests that no other list runs. darling_listed_test(<name> <source below the top directory> [DISPLAY] [ARC]
 # ARCHS <arch>... [LIBRARIES <framework>...] [OPTIONS <flag>...]) builds the program for each enabled slice named and
-# registers one test per slice, like darling_guest_test(). SERIAL tests change global preferences and run alone.
+# registers one test per slice, like darling_guest_test(). WARPS tests need a display and move the pointer with
+# CGWarpMouseCursorPosition() (see tests/window-pointer-compositor.py). SERIAL tests change global preferences and run alone.
 # A test is left out when its source or a framework that it
 # links is not part of the build.
 function(darling_listed_test name source)
-	cmake_parse_arguments(T "DISPLAY;ARC;SERIAL" "" "ARCHS;LIBRARIES;OPTIONS;ARGUMENTS" ${ARGN})
+	cmake_parse_arguments(T "DISPLAY;WARPS;ARC;SERIAL" "" "ARCHS;LIBRARIES;OPTIONS;ARGUMENTS" ${ARGN})
 	if (NOT EXISTS ${CMAKE_SOURCE_DIR}/${source})
 		return()
 	endif()
@@ -16,6 +17,9 @@ function(darling_listed_test name source)
 	set(runner ${DARLING_TEST_RUNNER})
 	if (T_DISPLAY)
 		set(runner sh ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/with-display.sh ${DARLING_TEST_RUNNER})
+	endif()
+	if (T_WARPS)
+		set(runner python3 ${CMAKE_SOURCE_DIR}/tests/window-pointer-compositor.py warp ${DARLING_TEST_RUNNER})
 	endif()
 	foreach (arch IN LISTS T_ARCHS)
 		if (NOT "${arch}" IN_LIST DARLING_ARCHS)

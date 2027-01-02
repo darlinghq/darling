@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Darling Developers
-// Selecting with the mouse: a click and drag, a word with two clicks, a line with three, and shift
-// to extend. Each point stands for a caret beside the character nearest to it; the rectangle of two
-// points would hold no character on a straight drag.
-// Test: tests/src/pdfkit_view_selection.m
+// Clicking annotations, of which links take the mouse, and selecting with it: a click and drag, a
+// word with two clicks, a line with three, and shift to extend. Each point stands for a caret beside
+// the character nearest to it; the rectangle of two points would hold no character on a straight drag.
+// Test: tests/src/pdfkit_view_selection.m, pdfkit_links.m
 
+#import <PDFKit/PDFAnnotation.h>
 #import <PDFKit/PDFDocument.h>
 #import <PDFKit/PDFPage.h>
 #import <PDFKit/PDFSelection.h>
@@ -142,6 +143,42 @@ static NSUInteger caretAtPoint(PDFPage *page, CGPoint point)
     return nearest;
 }
 
+static BOOL isLink(PDFAnnotation *annotation)
+{
+    return [[annotation type] isEqualToString:@"Link"];
+}
+
+// In one of the quadrilaterals of a link, each taken as the upright rectangle around it. Without any, with one
+// that has no area, or with a corner outside the bounds (ISO 32000-1, 12.5.6.5), the bounds count.
+static BOOL linkContains(PDFAnnotation *link, CGPoint point)
+{
+    NSRect bounds = [link bounds];
+    if (!CGRectContainsPoint(NSRectToCGRect(bounds), point))
+        return NO;
+    NSArray *corners = [link quadrilateralPoints]; // from the origin of the bounds
+    NSUInteger count = [corners count];
+    if (count == 0 || count % 4 != 0)
+        return YES;
+    CGPoint at = CGPointMake(point.x - NSMinX(bounds), point.y - NSMinY(bounds));
+    BOOL hit = NO;
+    for (NSUInteger i = 0; i < count; i += 4) {
+        CGFloat minX = INFINITY, minY = INFINITY, maxX = -INFINITY, maxY = -INFINITY;
+        for (NSUInteger j = 0; j < 4; j++) {
+            NSPoint corner = [[corners objectAtIndex:i + j] pointValue];
+            // with room for the rounding of the subtraction
+            if (!(corner.x >= -0.01 && corner.x <= NSWidth(bounds) + 0.01 &&
+                    corner.y >= -0.01 && corner.y <= NSHeight(bounds) + 0.01))
+                return YES;
+            minX = MIN(minX, corner.x), maxX = MAX(maxX, corner.x);
+            minY = MIN(minY, corner.y), maxY = MAX(maxY, corner.y);
+        }
+        if (!(maxX > minX && maxY > minY))
+            return YES;
+        hit = hit || (at.x >= minX && at.x <= maxX && at.y >= minY && at.y <= maxY);
+    }
+    return hit;
+}
+
 @implementation PDFView (DarlingMouse)
 
 - (BOOL)acceptsFirstResponder
@@ -157,6 +194,38 @@ static NSUInteger caretAtPoint(PDFPage *page, CGPoint point)
         return (DarlingPDFPosition){0, 0};
     NSPoint inPage = [self convertPoint:point toPage:page];
     return (DarlingPDFPosition){[[self document] indexForPage:page], caretAtPoint(page, NSPointToCGPoint(inPage))};
+}
+
+// GUESS: the topmost link at a point of the view, so that a highlight over it does not hide it, else
+// the topmost annotation. nil where annotations are not displayed.
+- (PDFAnnotation *)_darlingAnnotationAtPoint:(NSPoint)point
+{
+    PDFPage *page = [self pageForPoint:point nearest:NO];
+    if (page == nil || ![page displaysAnnotations])
+        return nil;
+    CGPoint inPage = NSPointToCGPoint([self convertPoint:point toPage:page]);
+    for (PDFAnnotation *annotation in [[page annotations] reverseObjectEnumerator]) {
+        if (isLink(annotation) && [annotation shouldDisplay] && linkContains(annotation, inPage))
+            return annotation;
+    }
+    // a link that was not hit between its quadrilaterals is none here either
+    PDFAnnotation *top = [page annotationAtPoint:inPage];
+    return isLink(top) && !linkContains(top, inPage) ? nil : top;
+}
+
+// Tells of a click on an annotation and follows a link.
+- (void)_darlingHit:(PDFAnnotation *)annotation
+{
+    // an observer may drop the last reference
+    [[self retain] autorelease];
+    NSDictionary *info = [NSDictionary dictionaryWithObject:annotation forKey:@"PDFAnnotationHit"];
+    NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+    [center postNotificationName:PDFViewAnnotationWillHitNotification object:self userInfo:info];
+    [center postNotificationName:PDFViewAnnotationHitNotification object:self userInfo:info];
+    // not after an observer has shown another document
+    PDFDocument *document = [self document];
+    if (isLink(annotation) && document != nil && [[annotation page] document] == document)
+        [self performAction:[annotation action]];
 }
 
 // Where the current selection starts and ends; NO without one in this document.
@@ -215,6 +284,7 @@ static NSUInteger caretAtPoint(PDFPage *page, CGPoint point)
     struct DarlingPDFViewState *state = _darlingState;
     [self _darlingSelectFrom:comesBefore(position, state->anchorStart) ? position : state->anchorStart
                           to:comesBefore(state->anchorEnd, position) ? position : state->anchorEnd];
+    state->selectedByDrag = comesBefore(state->selectedStart, state->selectedEnd);
 }
 
 - (void)mouseDown:(NSEvent *)event
@@ -225,6 +295,14 @@ static NSUInteger caretAtPoint(PDFPage *page, CGPoint point)
         return;
     }
     NSPoint point = [self convertPoint:[event locationInWindow] fromView:nil];
+    [state->pressed release];
+    state->pressed = [[self _darlingAnnotationAtPoint:point] retain];
+    state->selectedByDrag = NO;
+    // nothing is selected from a link
+    if (isLink(state->pressed)) {
+        state->dragging = NO;
+        return;
+    }
     DarlingPDFPosition position = [self _darlingPositionAtPoint:point];
     state->dragging = YES;
     DarlingPDFPosition start, end;
@@ -287,6 +365,8 @@ static NSUInteger caretAtPoint(PDFPage *page, CGPoint point)
 
 - (void)mouseDragged:(NSEvent *)event
 {
+    if (_darlingState != NULL && isLink(_darlingState->pressed))
+        return;
     // also not after another document was set in the middle of a drag
     if (_darlingState == NULL || !_darlingState->dragging || !_darlingState->anchored) {
         [super mouseDragged:event];
@@ -299,10 +379,23 @@ static NSUInteger caretAtPoint(PDFPage *page, CGPoint point)
 
 - (void)mouseUp:(NSEvent *)event
 {
-    if (_darlingState == NULL || !_darlingState->dragging)
+    struct DarlingPDFViewState *state = _darlingState;
+    if (state == NULL) {
         [super mouseUp:event];
-    else
-        _darlingState->dragging = NO;
+        return;
+    }
+    PDFAnnotation *pressed = [state->pressed autorelease];
+    state->pressed = nil;
+    if (state->dragging)
+        state->dragging = NO;
+    else if (!isLink(pressed))
+        [super mouseUp:event];
+    // a click is let go over what was pressed, and selected no text on the way
+    if (pressed == nil || state->selectedByDrag)
+        return;
+    NSPoint point = [self convertPoint:[event locationInWindow] fromView:nil];
+    if ([self _darlingAnnotationAtPoint:point] == pressed)
+        [self _darlingHit:pressed];
 }
 
 @end

@@ -754,7 +754,7 @@ static const struct emu_hl_type types[] = {
 	/* 49 */ { EMU_HL_FUNCTION, 0, 37, 13, 1, { 0, 0, 0 }, { 0, 0, 0 }, 1043 /* void (struct _XcursorCursors *) */ },
 	/* 50 */ { EMU_HL_FUNCTION, 0, 9, 14, 3, { 0, 0, 0 }, { 0, 0, 0 }, 1075 /* int (struct _IO_FILE *, struct _XcursorComments **, struct _XcursorImages **) */ },
 	/* 51 */ { EMU_HL_POINTER, 0, 52, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 1153 /* struct _IO_FILE * */ },
-	/* 52 */ { EMU_HL_STRUCT, EMU_HL_F_BITFIELDS, 0, 94, 32, { 148, 216, 128 }, { 4, 8, 4 }, 1171 /* struct _IO_FILE */ },
+	/* 52 */ { EMU_HL_STRUCT, EMU_HL_F_BITFIELDS | EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 0, 94, 32, { 148, 216, 128 }, { 4, 8, 4 }, 1171 /* struct _IO_FILE */ },
 	/* 53 */ { EMU_HL_POINTER, 0, 54, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 1187 /* struct _IO_marker * */ },
 	/* 54 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 1207 /* struct _IO_marker */ },
 	/* 55 */ { EMU_HL_ARRAY, EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 13, 0, 1, { 1, 1, 1 }, { 1, 1, 1 }, 1225 /* char[1] */ },
@@ -2096,7 +2096,7 @@ static const struct emu_hl_type_layout arm64_types[] = {
 	{ 8, 8 }, { 56, 8 }, { 8, 8 }, { 0, 0 }, { 8, 8 }, { 8, 8 },
 	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 8, 8 }, { 16, 8 },
 	{ 0, 0 }, { 0, 0 }, { 8, 8 }, { 16, 8 }, { 8, 8 }, { 0, 0 },
-	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 8, 8 }, { 0, 0 }, { 0, 0 },
 	{ 0, 0 }, { 0, 0 }, { 2, 2 }, { 0, 0 }, { 8, 8 }, { 0, 0 },
 	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
 	{ 0, 0 }, { 0, 0 }, { 8, 8 }, { 8, 8 }, { 8, 8 }, { 24, 8 },
@@ -2217,12 +2217,7 @@ static const uint32_t arm64_field_offsets[] = {
 	192, 256, 320, 352, 384, 416, 448, 512, 576,
 };
 static const bool arm64_unsupported_functions[sizeof(funcs) / sizeof(funcs[0])] = {
-	[9] = true, // XcursorFileLoad
-	[10] = true, // XcursorFileLoadAllImages
-	[11] = true, // XcursorFileLoadImage
-	[12] = true, // XcursorFileLoadImages
-	[13] = true, // XcursorFileSave
-	[14] = true, // XcursorFileSaveImages
+	false,
 };
 static const struct emu_hl_layout darwin_arm64 = {
 	arm64_types, arm64_field_offsets, arm64_unsupported_functions, 0,

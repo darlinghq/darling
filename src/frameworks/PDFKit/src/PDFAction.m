@@ -19,9 +19,34 @@
 
 #import <PDFKit/PDFAction.h>
 #import <darling-stub-forwarding.h>
+#import <objc/runtime.h>
+#import "PDFAnnotationInternal.h"
+
+static char changedKey;
 
 @implementation PDFAction
 
+- (NSString *)type
+{
+    return @"";
+}
+
+- (void)_darlingSetChanged
+{
+    objc_setAssociatedObject(self, &changedKey, [NSNumber numberWithBool: YES], OBJC_ASSOCIATION_RETAIN);
+}
+
+- (BOOL)_darlingChanged
+{
+    return objc_getAssociatedObject(self, &changedKey) != nil;
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+    return [[[self class] allocWithZone: zone] init];
+}
+
+// The subclasses inherit the forwarding of unknown messages.
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);

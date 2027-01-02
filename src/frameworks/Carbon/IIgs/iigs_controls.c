@@ -14,10 +14,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* Where the title of a check box and of a radio button begins on a low screen (HITheme.c), in pixels of 320 mode */
+enum { TITLE_LEFT = 12 };
+
 enum { TEXT_SUBSTITUTES = 2, TEXT_PASCAL_STRINGS = 1 }; /* ctlFlag of a static text */
 enum { TYPE_TEMPLATE = 0x8004, TYPE_TEMPLATE_LIST = 0x8003, TYPE_STRING = 0x8006, TYPE_TEXT = 0x800b }; /* of resources */
 enum { TEMPLATE_HEADER = 0x1a };
-enum { SIZE_BOX = 16 };
+enum { SIZE_BOX = 16 }; /* its height */
 
 static unsigned function(const struct iigs_invocation *call)
 {
@@ -247,10 +250,11 @@ void iigs_control_put_parts(struct iigs_managers *managers, struct iigs_control 
 	if (control->tracking)
 		return;
 	SInt32 most = GetControl32BitMaximum(control->host), value = GetControl32BitValue(control->host);
-	SetControl32BitMaximum(control->host, 1);
+	/* (the length of the thumb depends on the range) */
+	SetControl32BitMaximum(control->host, range ? most : 1);
 	SetControl32BitValue(control->host, 0);
 	Rect page = thumb_of(control);
-	SetControl32BitValue(control->host, 1);
+	SetControl32BitValue(control->host, range ? most : 1);
 	Rect last = thumb_of(control);
 	page.right = last.right;
 	page.bottom = last.bottom;
@@ -288,9 +292,26 @@ static bool narrow_pixels(const struct iigs_managers *managers)
 	return (managers->qd->master_scb & IIGS_SCB_640) != 0;
 }
 
+/* The frame of a line of text.
+ * QUIRK: it is on the edge of the rectangle, though the manual has it outside the display rectangle of a dialog's item (Toolbox Reference 1,
+ * "Display rectangles"). Evidence: black-box observation (tier 2), a picture of a dialog in 640 mode on an emulated Apple IIgs: the frames of
+ * items 15 pixels high have the height of the item, and controls that begin 2 pixels below the item are whole.
+ * Test: frames_of_lines in tests/iigs/check_dialogs.c
+ * GUESS: where a frame on the edge would leave less than the 8 lines of the system font, it is outside, as documented.
+ */
+static Rect frame_of_line(const struct iigs_managers *managers, Rect rect)
+{
+	if (rect.bottom - rect.top < 10)
+		InsetRect(&rect, narrow_pixels(managers) ? -2 : -1, -1);
+	return rect;
+}
+
 /* What a control covers: only the bold outline and the shadow of a button are outside its rectangle ("Simple button control records").
- * GUESS: the outline is as wide as that of a Macintosh, 3 pixels after a gap of 1, and the shadow is 1 pixel; the manual shows no numbers.
- * It is twice that across in 640 mode, whose pixels are half as wide.
+ * GUESS: the shadow is 1 pixel; the manual shows no numbers. All of it is twice as many pixels across in 640 mode, whose pixels are half as
+ * wide.
+ * QUIRK: the bold outline is a line of 1 pixel after a gap of 1. Not documented, the manual has only a picture. Evidence: black-box
+ * observation (tier 2), a picture of a dialog in 640 mode on an emulated Apple IIgs: the outline of its default button.
+ * Test: default_outline in tests/iigs/check_controls.c
  */
 static Rect covered(const struct iigs_managers *managers, const struct iigs_control *control, const uint8_t *record)
 {
@@ -298,14 +319,13 @@ static Rect covered(const struct iigs_managers *managers, const struct iigs_cont
 	unsigned shape = control->kind == IIGS_CONTROL_BUTTON ? record[CTL_FLAG] & 3 : 0;
 	short across = narrow_pixels(managers) ? 2 : 1;
 	if (shape == 1) {
-		InsetRect(&rect, (short)(-4 * across), -4);
+		InsetRect(&rect, (short)(-2 * across), -2);
 	} else if (shape == 3) {
 		rect.right = (short)(rect.right + across);
 		++rect.bottom;
 	}
-	if (control->hooks)
-		InsetRect(&rect, (short)-control->hooks->margin, (short)-control->hooks->margin);
-	return rect;
+	rect.right = (short)(rect.right + control->beyond);
+	return control->kind == IIGS_CONTROL_LINE ? frame_of_line(managers, rect) : rect;
 }
 
 void iigs_control_dim(const Rect *rect)
@@ -318,6 +338,21 @@ void iigs_control_dim(const Rect *rect)
 	PenNormal();
 }
 
+/* The title of a check box or a radio button is whole, also where the control's rectangle is too narrow for it.
+ * GUESS: the manual does not say that the rectangle cuts the title off. Programs have rectangles that are as wide as the title alone,
+ * without the mark before it, so a title that was cut off would have been seen.
+ */
+static void make_room(struct iigs_managers *managers, struct iigs_control *control, const uint8_t *title)
+{
+	const int across = narrow_pixels(managers) ? 2 : 1, needed = TITLE_LEFT * across + iigs_system_width(title);
+	Rect rect;
+	GetControlBounds(control->host, &rect);
+	const int beyond = needed - (rect.right - rect.left);
+	control->beyond = (short)(beyond > 0 && title[0] ? beyond : 0);
+	rect.right = (short)(rect.right + control->beyond);
+	SetControlBounds(control->host, &rect);
+}
+
 /* The shapes of a button that Darling's does not have: the bold outline, and square corners with or without a shadow */
 static void draw_shape(struct iigs_managers *managers, const struct iigs_control *control, const struct iigs_window_place *place,
 	const uint8_t *record, const uint8_t *title)
@@ -328,8 +363,9 @@ static void draw_shape(struct iigs_managers *managers, const struct iigs_control
 	Rect outer = iigs_control_to_host(place, covered(managers, control, record));
 	PenNormal();
 	if (shape == 1) {
-		PenSize((short)(3 * across), 3);
-		FrameRoundRect(&outer, (short)(16 * across), 16);
+		/* its corners go around those of the button, which have a radius of 4 lines (HITheme.c) */
+		PenSize(across, 1);
+		FrameRoundRect(&outer, (short)(12 * across), 12);
 		PenNormal();
 		return;
 	}
@@ -370,23 +406,28 @@ static void draw_shape(struct iigs_managers *managers, const struct iigs_control
 /* GUESS: the size box is two overlapping squares, as on the Macintosh; the manual has only a picture of it. */
 static void draw_size_box(const uint8_t *record, Rect rect)
 {
+	const short across = _HIClassicScreenPixelsAcross();
 	short width = (short)(rect.right - rect.left), height = (short)(rect.bottom - rect.top);
 	Rect small = {(short)(rect.top + height / 5), (short)(rect.left + width / 5), (short)(rect.top + height * 3 / 5),
 		(short)(rect.left + width * 3 / 5)};
 	Rect large = {(short)(rect.top + height * 2 / 5), (short)(rect.left + width * 2 / 5), (short)(rect.bottom - height / 6),
 		(short)(rect.right - width / 6)};
 	PenNormal();
+	PenSize(across, 1);
 	EraseRect(&rect);
 	FrameRect(&rect);
-	if (record[CTL_HILITE] == CTL_INACTIVE)
+	if (record[CTL_HILITE] == CTL_INACTIVE) {
+		PenNormal();
 		return;
+	}
 	FrameRect(&large);
 	EraseRect(&small);
 	FrameRect(&small);
 	if (record[CTL_HILITE]) {
-		InsetRect(&rect, 1, 1);
+		InsetRect(&rect, across, 1);
 		InvertRect(&rect);
 	}
+	PenNormal();
 }
 
 static ControlPartCode to_part(uint8_t part)
@@ -449,6 +490,8 @@ static void draw_host(struct iigs_invocation *call, struct iigs_managers *manage
 	} else {
 		if (!bar)
 			SetControlTitle(control->host, title);
+		if (control->kind == IIGS_CONTROL_CHECK || control->kind == IIGS_CONTROL_RADIO)
+			make_room(managers, control, title);
 		if (!control->tracking || !bar)
 			HiliteControl(control->host, to_part(record[CTL_HILITE]));
 		SetControlVisibility(control->host, true, false);
@@ -540,11 +583,12 @@ static void draw_line(struct iigs_managers *managers, const struct iigs_control 
 	Rect rect = iigs_unpack_rect(iigs_control_record(managers, control) + CTL_RECT);
 	struct iigs_draw draw;
 	uint16_t error;
-	if (control->hooks)
-		InsetRect(&rect, (short)-control->hooks->margin, (short)-control->hooks->margin);
+	rect = frame_of_line(managers, rect);
 	if (iigs_draw_begin(managers->qd, &draw, &error)) {
 		RectRgn(managers->qd->drawn, &rect);
 		EraseRect(&rect);
+		/* (volume 3, SpecialRect: the pen of a frame in 640 mode is 2 pixels wide and 1 high) */
+		PenSize(narrow_pixels(managers) ? 2 : 1, 1);
 		FrameRect(&rect);
 		iigs_draw_end(&draw);
 	}
@@ -882,21 +926,20 @@ static ControlRef make_host(enum iigs_control_kind kind, uint8_t flag, const str
 /* 0 for the lower right corner: the size is that of the title ("Control records"). */
 static void best_size(struct iigs_invocation *call, struct iigs_managers *managers, struct iigs_control *control)
 {
-	struct iigs_window_place place;
 	uint8_t *record = iigs_control_record(managers, control), title[256];
-	Rect rect = iigs_unpack_rect(record + CTL_RECT), best = {0, 0, 0, 0};
-	SInt16 base = 0;
+	Rect rect = iigs_unpack_rect(record + CTL_RECT);
 	if (rect.bottom || rect.right || !control->host || control->kind == IIGS_CONTROL_BAR)
 		return;
 	get_title(call, managers, control, title);
-	if (!(record = iigs_control_record(managers, control)) || !iigs_control_mirror(managers, control, &place))
+	if (!(record = iigs_control_record(managers, control)))
 		return;
-	SetControlTitle(control->host, title);
-	if (GetBestControlRect(control->host, &best, &base) != noErr)
-		return;
-	/* GUESS: the manual gives no height; the Macintosh's would be a tenth of this screen. */
-	rect.bottom = (short)(rect.top + (control->kind == IIGS_CONTROL_BUTTON ? 13 : 12));
-	rect.right = (short)(rect.left + best.right - best.left);
+	/* GUESS: the manual gives no size. The height is that of the buttons and items of Darling's own dialogs; beside the title is the mark of a
+	 * check box or a radio button, as HIToolbox places it, or the room in a button that the corners and a little of the face need.
+	 */
+	const short across = narrow_pixels(managers) ? 2 : 1, width = iigs_system_width(title);
+	const bool button = control->kind == IIGS_CONTROL_BUTTON;
+	rect.bottom = (short)(rect.top + (button ? 13 : 12));
+	rect.right = (short)(rect.left + width + (button ? 16 : TITLE_LEFT + 2) * across);
 	iigs_pack_rect(record + CTL_RECT, &rect);
 }
 
@@ -950,23 +993,42 @@ static void fill_record(uint8_t *record, const struct iigs_control *control, con
 	}
 }
 
+/* Where the text of a line is.
+ * GUESS: 3 pixels from the sides of the frame, 6 in 640 mode, and halfway between its top and its bottom; the manual gives only the
+ * rectangle of the control.
+ */
+static Rect inside_of_line(struct iigs_managers *managers, const struct iigs_control *control, Rect rect)
+{
+	Rect inside = frame_of_line(managers, rect);
+	const uint32_t port = managers->qd->port;
+	struct iigs_look before;
+	int16_t info[4];
+	InsetRect(&inside, narrow_pixels(managers) ? 6 : 3, 1);
+	if (!iigs_look_plain(managers, control, &before))
+		return inside;
+	managers->qd->port = control->window;
+	iigs_text_info(managers->qd, info);
+	managers->qd->port = port;
+	iigs_look_again(managers, control->window, &before);
+	const short spare = (short)(inside.bottom - inside.top - info[0] - info[1]);
+	inside.top = (short)(inside.top + (spare > 1 ? spare / 2 : 0));
+	return inside;
+}
+
+void iigs_control_place_line(struct iigs_managers *managers, const struct iigs_control *control, Rect rect)
+{
+	const Rect inside = inside_of_line(managers, control, rect);
+	iigs_line_place(managers, control->line, &inside);
+}
+
 static uint16_t make_line(struct iigs_managers *managers, struct iigs_control *control, const struct iigs_control_spec *spec)
 {
-	/* GUESS: the text is 3 pixels from the sides of the frame and halfway between its top and its bottom; the manual gives only the
-	 * rectangle of the control.
-	 */
-	Rect inside = spec->rect;
-	int16_t info[4];
+	const Rect inside = inside_of_line(managers, control, spec->rect);
 	uint32_t port = managers->qd->port;
 	struct iigs_look before;
-	if (!spec->hooks)
-		InsetRect(&inside, 3, 1);
 	if (!iigs_look_plain(managers, control, &before))
 		return 0;
 	managers->qd->port = spec->window;
-	iigs_text_info(managers->qd, info);
-	short spare = (short)(inside.bottom - inside.top - info[0] - info[1]);
-	inside.top = (short)(inside.top + (spare > 1 ? spare / 2 : 0));
 	uint16_t error = iigs_line_new(managers, &inside, &inside, spec->view, &control->line);
 	managers->qd->port = port;
 	iigs_look_again(managers, spec->window, &before);
@@ -1099,7 +1161,7 @@ static uint16_t edit_template(struct iigs_invocation *call, struct iigs_managers
 	if (!error && bar == UINT32_MAX) {
 		struct iigs_control_spec spec = {.window = window, .proc = 0x06000000, .flag = invisible,
 			.refcon = control->handle, .rect = bounds};
-		spec.rect.left = (short)(bounds.right - SIZE_BOX);
+		spec.rect.left = (short)(bounds.right - iigs_bar_width());
 		if (size_box)
 			spec.rect.bottom = (short)(bounds.bottom - SIZE_BOX);
 		error = iigs_control_new(call, managers, &spec, &bar);
@@ -1120,7 +1182,7 @@ static uint16_t edit_template(struct iigs_invocation *call, struct iigs_managers
 	}
 	if (!error && size_box) {
 		struct iigs_control_spec spec = {.window = window, .proc = 0x08000000, .flag = invisible | CTL_CALLS_WINDOWS,
-			.rect = {(short)(bounds.bottom - SIZE_BOX), (short)(bounds.right - SIZE_BOX), bounds.bottom, bounds.right}};
+			.rect = {(short)(bounds.bottom - SIZE_BOX), (short)(bounds.right - iigs_bar_width()), bounds.bottom, bounds.right}};
 		error = iigs_control_new(call, managers, &spec, &grow);
 		if (!error && grow) {
 			control->edit_grow = grow;
@@ -1303,7 +1365,7 @@ static uint16_t life(struct iigs_invocation *call)
 		if (!(call->arguments[0] & 0x80000000))
 			managers->controls.icons = call->arguments[0];
 		break;
-	case 0x1e: call->value = (uint32_t)SIZE_BOX << 16 | SIZE_BOX; break;
+	case 0x1e: call->value = (uint32_t)iigs_bar_width() << 16 | SIZE_BOX; break;
 	case 0x1f: call->value = managers->controls.direct_page; break;
 	case 0x34: managers->controls.strings = call->arguments[0]; break;
 	case 0x35: call->value = managers->controls.strings; break;
