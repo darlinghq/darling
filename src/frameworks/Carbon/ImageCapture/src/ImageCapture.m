@@ -18,7 +18,6 @@
 */
 
 
-#include <ImageCapture/ImageCapture.h>
 #include <stdlib.h>
 #include <stdio.h>
 
@@ -56,12 +55,6 @@ void* ICACopyMatchingDeviceDictionaries(void)
 void* ICACopyObjectData(void)
 {
     if (verbose) puts("STUB: ICACopyObjectData called");
-    return NULL;
-}
-
-void* ICACopyObjectPropertyDictionary(void)
-{
-    if (verbose) puts("STUB: ICACopyObjectPropertyDictionary called");
     return NULL;
 }
 
@@ -146,12 +139,6 @@ void* ICAGetDateFromSecondsSince1904(void)
 void* ICAGetDateFromSecondsSince1970(void)
 {
     if (verbose) puts("STUB: ICAGetDateFromSecondsSince1970 called");
-    return NULL;
-}
-
-void* ICAGetDeviceList(void)
-{
-    if (verbose) puts("STUB: ICAGetDeviceList called");
     return NULL;
 }
 
@@ -341,54 +328,6 @@ void* ICARegisterEventNotification(void)
     return NULL;
 }
 
-void* ICARegisterForEventNotification(void)
-{
-    if (verbose) puts("STUB: ICARegisterForEventNotification called");
-    return NULL;
-}
-
-void* ICAScannerCloseSession(void)
-{
-    if (verbose) puts("STUB: ICAScannerCloseSession called");
-    return NULL;
-}
-
-void* ICAScannerGetParameters(void)
-{
-    if (verbose) puts("STUB: ICAScannerGetParameters called");
-    return NULL;
-}
-
-void* ICAScannerInitialize(void)
-{
-    if (verbose) puts("STUB: ICAScannerInitialize called");
-    return NULL;
-}
-
-void* ICAScannerOpenSession(void)
-{
-    if (verbose) puts("STUB: ICAScannerOpenSession called");
-    return NULL;
-}
-
-void* ICAScannerSetParameters(void)
-{
-    if (verbose) puts("STUB: ICAScannerSetParameters called");
-    return NULL;
-}
-
-void* ICAScannerStart(void)
-{
-    if (verbose) puts("STUB: ICAScannerStart called");
-    return NULL;
-}
-
-void* ICAScannerStatus(void)
-{
-    if (verbose) puts("STUB: ICAScannerStatus called");
-    return NULL;
-}
-
 void* ICASetBehaviorFlags(void)
 {
     if (verbose) puts("STUB: ICASetBehaviorFlags called");
@@ -550,3 +489,66 @@ void* ICDNewProperty(void)
     if (verbose) puts("STUB: ICDNewProperty called");
     return NULL;
 }
+
+// The scanner functions are in ICAScanner.m, which the ppc slice does not have.
+#ifdef __ppc__
+void* ICAGetDeviceList(void)
+{
+    if (verbose) puts("STUB: ICAGetDeviceList called");
+    return NULL;
+}
+
+void* ICACopyObjectPropertyDictionary(void)
+{
+    if (verbose) puts("STUB: ICACopyObjectPropertyDictionary called");
+    return NULL;
+}
+
+void* ICARegisterForEventNotification(void)
+{
+    if (verbose) puts("STUB: ICARegisterForEventNotification called");
+    return NULL;
+}
+
+void* ICAScannerOpenSession(void)
+{
+    if (verbose) puts("STUB: ICAScannerOpenSession called");
+    return NULL;
+}
+
+void* ICAScannerCloseSession(void)
+{
+    if (verbose) puts("STUB: ICAScannerCloseSession called");
+    return NULL;
+}
+
+void* ICAScannerInitialize(void)
+{
+    if (verbose) puts("STUB: ICAScannerInitialize called");
+    return NULL;
+}
+
+void* ICAScannerGetParameters(void)
+{
+    if (verbose) puts("STUB: ICAScannerGetParameters called");
+    return NULL;
+}
+
+void* ICAScannerSetParameters(void)
+{
+    if (verbose) puts("STUB: ICAScannerSetParameters called");
+    return NULL;
+}
+
+void* ICAScannerStatus(void)
+{
+    if (verbose) puts("STUB: ICAScannerStatus called");
+    return NULL;
+}
+
+void* ICAScannerStart(void)
+{
+    if (verbose) puts("STUB: ICAScannerStart called");
+    return NULL;
+}
+#endif

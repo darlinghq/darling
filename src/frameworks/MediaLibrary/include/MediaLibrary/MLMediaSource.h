@@ -19,6 +19,19 @@
 
 #include <Foundation/Foundation.h>
 
+extern NSString * const MLMediaSourceApertureIdentifier API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLMediaSourceAppDefinedFoldersIdentifier API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLMediaSourceCustomFoldersIdentifier API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLMediaSourceFinalCutIdentifier API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLMediaSourceGarageBandIdentifier API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLMediaSourceLogicIdentifier API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLMediaSourceMoviesFolderIdentifier API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLMediaSourcePhotoBoothIdentifier API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLMediaSourcePhotosIdentifier API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLMediaSourceiMovieIdentifier API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLMediaSourceiPhotoIdentifier API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+extern NSString * const MLMediaSourceiTunesIdentifier API_DEPRECATED("No longer supported", macos(10.9, 10.15));
+
 @interface MLMediaSource : NSObject
 
 @end

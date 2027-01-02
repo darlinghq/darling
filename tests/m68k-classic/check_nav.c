@@ -7,11 +7,14 @@
 #include <string.h>
 
 #include "classic_be.h"
+#include "classic_callable.h"
 #include "classic_nav.h"
 #include "classic_test.h"
 
 unsigned classic_alias_count;
 void *classic_alias_window(const void *storage) { (void)storage; return NULL; }
+void *classic_alias_pointer(const void *host) { (void)host; return NULL; }
+void *classic_alias_storage(const void *window) { (void)window; return NULL; }
 
 static uint8_t dispose_seen[NAVREPLY_SIZE];
 static unsigned dispose_calls;
@@ -348,6 +351,8 @@ int main(void)
 	uint8_t darling[NAVREPLY_SIZE], options_in[NAVOPT_SIZE], guest_options[NAVOPT_GUEST_SIZE];
 	uint8_t *o, *r;
 	unsigned i;
+
+	classic_callable_begin(&e);  /* the gate classic_cb_invoke passes through */
 
 	/* the defaults: 1554 bytes, flags 0xE4 whatever Darling's header says (0x93E4), location (-1, -1), nothing else set */
 	o = place(0x100, NAVOPT_GUEST_SIZE);

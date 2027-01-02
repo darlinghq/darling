@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Lubos Dolezel
+# The calls of _AppearanceDispatch ($AA74, the selector a word in D0), which the pinned Multiversal tables lack: the Appearance Manager 1.0
+# calls with a 68K inline, and the Mac OS 8 Window Manager calls that share the trap. The selectors are those of the 68K inline definitions
+# (MOVE.W #selector,D0 followed by $AA74) in the public Universal Interfaces 3.x headers Appearance.h and MacWindows.h; the calls are those
+# of Inside Macintosh: Mac OS 8 Toolbox Reference. The Appearance 1.1 calls have no 68K inline and are not declared.
+- typedef: {name: ThemeBrush, type: INTEGER}
+- typedef: {name: ThemeTextColor, type: INTEGER}
+- typedef: {name: ThemeDrawState, type: uint32_t}
+- typedef: {name: ThemeMenuBarState, type: uint16_t}
+- typedef: {name: ThemeMenuState, type: uint16_t}
+- typedef: {name: ThemeMenuType, type: uint16_t}
+- typedef: {name: ThemeMenuItemType, type: uint16_t}
+- funptr: {name: MenuTitleDrawingUPP, args: [{name: inBounds, type: const Rect *}, {name: inDepth, type: INTEGER}, {name: inIsColorDevice, type: Boolean}, {name: inUserData, type: LONGINT}]}
+- funptr: {name: MenuItemDrawingUPP, args: [{name: inBounds, type: const Rect *}, {name: inDepth, type: INTEGER}, {name: inIsColorDevice, type: Boolean}, {name: inUserData, type: LONGINT}]}
+
+- dispatcher: {name: AppearanceDispatch, trap: 0xAA74, selector-location: D0W}
+
+- function: {name: SetThemePen, return: OSStatus, args: [{name: inBrush, type: ThemeBrush}, {name: inDepth, type: INTEGER}, {name: inIsColorDevice, type: Boolean}], dispatcher: AppearanceDispatch, selector: 0x0001}
+- function: {name: SetThemeBackground, return: OSStatus, args: [{name: inBrush, type: ThemeBrush}, {name: inDepth, type: INTEGER}, {name: inIsColorDevice, type: Boolean}], dispatcher: AppearanceDispatch, selector: 0x0002}
+- function: {name: SetThemeTextColor, return: OSStatus, args: [{name: inColor, type: ThemeTextColor}, {name: inDepth, type: INTEGER}, {name: inIsColorDevice, type: Boolean}], dispatcher: AppearanceDispatch, selector: 0x0003}
+- function: {name: SetThemeWindowBackground, return: OSStatus, args: [{name: inWindow, type: WindowPtr}, {name: inBrush, type: ThemeBrush}, {name: inUpdate, type: Boolean}], dispatcher: AppearanceDispatch, selector: 0x0004}
+- function: {name: DrawThemeWindowHeader, return: OSStatus, args: [{name: inRect, type: const Rect *}, {name: inState, type: ThemeDrawState}], dispatcher: AppearanceDispatch, selector: 0x0005}
+- function: {name: DrawThemeWindowListViewHeader, return: OSStatus, args: [{name: inRect, type: const Rect *}, {name: inState, type: ThemeDrawState}], dispatcher: AppearanceDispatch, selector: 0x0006}
+- function: {name: DrawThemePlacard, return: OSStatus, args: [{name: inRect, type: const Rect *}, {name: inState, type: ThemeDrawState}], dispatcher: AppearanceDispatch, selector: 0x0007}
+- function: {name: DrawThemeModelessDialogFrame, return: OSStatus, args: [{name: inRect, type: const Rect *}, {name: inState, type: ThemeDrawState}], dispatcher: AppearanceDispatch, selector: 0x0008}
+- function: {name: DrawThemeEditTextFrame, return: OSStatus, args: [{name: inRect, type: const Rect *}, {name: inState, type: ThemeDrawState}], dispatcher: AppearanceDispatch, selector: 0x0009}
+- function: {name: DrawThemeListBoxFrame, return: OSStatus, args: [{name: inRect, type: const Rect *}, {name: inState, type: ThemeDrawState}], dispatcher: AppearanceDispatch, selector: 0x000A}
+- function: {name: DrawThemeFocusRect, return: OSStatus, args: [{name: inRect, type: const Rect *}, {name: inHasFocus, type: Boolean}], dispatcher: AppearanceDispatch, selector: 0x000B}
+- function: {name: DrawThemePrimaryGroup, return: OSStatus, args: [{name: inRect, type: const Rect *}, {name: inState, type: ThemeDrawState}], dispatcher: AppearanceDispatch, selector: 0x000C}
+- function: {name: DrawThemeSecondaryGroup, return: OSStatus, args: [{name: inRect, type: const Rect *}, {name: inState, type: ThemeDrawState}], dispatcher: AppearanceDispatch, selector: 0x000D}
+- function: {name: DrawThemeSeparator, return: OSStatus, args: [{name: inRect, type: const Rect *}, {name: inState, type: ThemeDrawState}], dispatcher: AppearanceDispatch, selector: 0x000E}
+- function: {name: IsWindowCollapsable, return: Boolean, args: [{name: window, type: WindowPtr}], dispatcher: AppearanceDispatch, selector: 0x000F}
+- function: {name: IsWindowCollapsed, return: Boolean, args: [{name: window, type: WindowPtr}], dispatcher: AppearanceDispatch, selector: 0x0010}
+- function: {name: CollapseWindow, return: OSStatus, args: [{name: window, type: WindowPtr}, {name: collapse, type: Boolean}], dispatcher: AppearanceDispatch, selector: 0x0011}
+- function: {name: CollapseAllWindows, return: OSStatus, args: [{name: collapse, type: Boolean}], dispatcher: AppearanceDispatch, selector: 0x0012}
+- function: {name: GetWindowFeatures, return: OSStatus, args: [{name: window, type: WindowPtr}, {name: outFeatures, type: uint32_t *}], dispatcher: AppearanceDispatch, selector: 0x0013}
+- function: {name: GetWindowRegion, return: OSStatus, args: [{name: window, type: WindowPtr}, {name: inRegionCode, type: UInt16}, {name: ioWinRgn, type: RgnHandle}], dispatcher: AppearanceDispatch, selector: 0x0014}
+- function: {name: RegisterAppearanceClient, return: OSStatus, dispatcher: AppearanceDispatch, selector: 0x0015}
+- function: {name: UnregisterAppearanceClient, return: OSStatus, dispatcher: AppearanceDispatch, selector: 0x0016}
+- function: {name: DrawThemeMenuBarBackground, return: OSStatus, args: [{name: inBounds, type: const Rect *}, {name: inState, type: ThemeMenuBarState}, {name: inAttributes, type: uint32_t}], dispatcher: AppearanceDispatch, selector: 0x0018}
+- function: {name: DrawThemeMenuTitle, return: OSStatus, args: [{name: inMenuBarRect, type: const Rect *}, {name: inTitleRect, type: const Rect *}, {name: inState, type: ThemeMenuState}, {name: inAttributes, type: uint32_t}, {name: inTitleProc, type: MenuTitleDrawingUPP}, {name: inTitleData, type: uint32_t}], dispatcher: AppearanceDispatch, selector: 0x0019}
+- function: {name: GetThemeMenuBarHeight, return: OSStatus, args: [{name: outHeight, type: INTEGER *}], dispatcher: AppearanceDispatch, selector: 0x001A}
+- function: {name: DrawThemeMenuBackground, return: OSStatus, args: [{name: inMenuRect, type: const Rect *}, {name: inMenuType, type: ThemeMenuType}], dispatcher: AppearanceDispatch, selector: 0x001B}
+- function: {name: GetThemeMenuBackgroundRegion, return: OSStatus, args: [{name: inMenuRect, type: const Rect *}, {name: inMenuType, type: ThemeMenuType}, {name: outRegion, type: RgnHandle}], dispatcher: AppearanceDispatch, selector: 0x001C}
+- function: {name: DrawThemeMenuItem, return: OSStatus, args: [{name: inMenuRect, type: const Rect *}, {name: inItemRect, type: const Rect *}, {name: inVirtualMenuTop, type: INTEGER}, {name: inVirtualMenuBottom, type: INTEGER}, {name: inState, type: ThemeMenuState}, {name: inItemType, type: ThemeMenuItemType}, {name: inDrawProc, type: MenuItemDrawingUPP}, {name: inUserData, type: uint32_t}], dispatcher: AppearanceDispatch, selector: 0x001D}
+- function: {name: DrawThemeMenuSeparator, return: OSStatus, args: [{name: inItemRect, type: const Rect *}], dispatcher: AppearanceDispatch, selector: 0x001E}
+- function: {name: GetThemeMenuSeparatorHeight, return: OSStatus, args: [{name: outHeight, type: INTEGER *}], dispatcher: AppearanceDispatch, selector: 0x001F}
+- function: {name: GetThemeMenuItemExtra, return: OSStatus, args: [{name: inItemType, type: ThemeMenuItemType}, {name: outHeight, type: INTEGER *}, {name: outWidth, type: INTEGER *}], dispatcher: AppearanceDispatch, selector: 0x0020}
+- function: {name: GetThemeMenuTitleExtra, return: OSStatus, args: [{name: outWidth, type: INTEGER *}, {name: inIsSquished, type: Boolean}], dispatcher: AppearanceDispatch, selector: 0x0021}
+- function: {name: DrawThemeGenericWell, return: OSStatus, args: [{name: inRect, type: const Rect *}, {name: inState, type: ThemeDrawState}, {name: inFillCenter, type: Boolean}], dispatcher: AppearanceDispatch, selector: 0x0022}
+- function: {name: DrawThemeFocusRegion, return: OSStatus, args: [{name: inRegion, type: RgnHandle}, {name: inHasFocus, type: Boolean}], dispatcher: AppearanceDispatch, selector: 0x0023}
+- function: {name: IsThemeInColor, return: Boolean, args: [{name: inDepth, type: INTEGER}, {name: inIsColorDevice, type: Boolean}], dispatcher: AppearanceDispatch, selector: 0x0024}
+- function: {name: GetThemeAccentColors, return: OSStatus, args: [{name: outColors, type: CTabHandle *}], dispatcher: AppearanceDispatch, selector: 0x0025}
+- function: {name: PlayThemeSound, return: OSStatus, args: [{name: kind, type: OSType}], dispatcher: AppearanceDispatch, selector: 0x0026}
+- function: {name: BeginThemeDragSound, return: OSStatus, args: [{name: kind, type: OSType}], dispatcher: AppearanceDispatch, selector: 0x0027}
+- function: {name: EndThemeDragSound, return: OSStatus, dispatcher: AppearanceDispatch, selector: 0x0028}
+- function: {name: IsAppearanceClient, return: Boolean, args: [{name: process, type: const ProcessSerialNumber *}], dispatcher: AppearanceDispatch, selector: 0xFFFF}

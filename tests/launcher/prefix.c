@@ -9,6 +9,7 @@
 #include <unistd.h>
 #include <sys/socket.h>
 #include <string.h>
+#include <sys/prctl.h>
 #include <sys/stat.h>
 #include <sys/un.h>
 #include <sys/wait.h>
@@ -182,6 +183,67 @@ static void test_dir_socket_path(void)
 	CHECK(addr.sun_path[0] == '\0');
 }
 
+// A prefix whose socket answers has a container, even for a process that cannot see the container's
+// processes: every Flatpak application sandbox gets a PID namespace of its own for each `flatpak
+// run`, so the darlingserver the run before started is not in /proc of the next one, while its
+// socket is still in the prefix, which both sandboxes share.
+static void test_container_answers(void)
+{
+	char dir[] = "/tmp/launcher-answers-XXXXXX";
+	struct sockaddr_un addr;
+	int server, client;
+
+	CHECK(mkdtemp(dir) != NULL);
+
+	// Nothing there, and a prefix that is not there.
+	CHECK(!launcherPrefixSocketAnswers(dir, SHELLSPAWN_SOCKPATH, 0));
+	CHECK(!launcherPrefixSocketAnswers("/definitely/not/a/prefix", SHELLSPAWN_SOCKPATH, 0));
+
+	memset(&addr, 0, sizeof(addr));
+	addr.sun_family = AF_UNIX;
+	snprintf(addr.sun_path, sizeof(addr.sun_path), "%s" SHELLSPAWN_SOCKPATH, dir);
+
+	// The socket lives where shellspawn puts it, below the prefix's var/run.
+	{
+		char run[1100];
+
+		snprintf(run, sizeof(run), "%s/var", dir);
+		CHECK(mkdir(run, 0700) == 0);
+		snprintf(run, sizeof(run), "%s/var/run", dir);
+		CHECK(mkdir(run, 0700) == 0);
+	}
+
+	server = socket(AF_UNIX, SOCK_STREAM, 0);
+	CHECK(server >= 0);
+	CHECK(bind(server, (struct sockaddr*) &addr, sizeof(addr)) == 0);
+
+	// A socket file a server left behind when it exited: bound, but nothing listens.
+	CHECK(!launcherPrefixSocketAnswers(dir, SHELLSPAWN_SOCKPATH, 0));
+
+	CHECK(listen(server, 1) == 0);
+	CHECK(launcherPrefixSocketAnswers(dir, SHELLSPAWN_SOCKPATH, 0));
+	CHECK(launcherPrefixSocketAnswers(dir, SHELLSPAWN_SOCKPATH, 2000));
+
+	// What the server sees is a client that came and went: not a command, no GO.
+	client = accept(server, NULL, NULL);
+	CHECK(client >= 0);
+	if (client >= 0)
+		close(client);
+
+	// A directory where the socket should be is not one, and neither is a prefix without one.
+	CHECK(close(server) == 0);
+	CHECK(unlink(addr.sun_path) == 0);
+	CHECK(mkdir(addr.sun_path, 0700) == 0);
+	CHECK(!launcherPrefixSocketAnswers(dir, SHELLSPAWN_SOCKPATH, 0));
+	CHECK(rmdir(addr.sun_path) == 0);
+
+	snprintf(addr.sun_path, sizeof(addr.sun_path), "%s/var/run", dir);
+	CHECK(rmdir(addr.sun_path) == 0);
+	snprintf(addr.sun_path, sizeof(addr.sun_path), "%s/var", dir);
+	CHECK(rmdir(addr.sun_path) == 0);
+	CHECK(rmdir(dir) == 0);
+}
+
 static long elapsedMs(const struct timespec* start)
 {
 	struct timespec now;
@@ -243,6 +305,22 @@ static void test_connect_before_listen(void)
 	rmdir(dir);
 }
 
+// fork() for children that are signalled later: a failed one must not leave -1 behind, which kill()
+// takes as every process of the user. The child does not outlive the test.
+static pid_t checkedFork(void)
+{
+	pid_t pid = fork();
+
+	if (pid < 0)
+	{
+		perror("fork");
+		exit(1);
+	}
+	if (pid == 0)
+		prctl(PR_SET_PDEATHSIG, SIGKILL);
+	return pid;
+}
+
 // The launcher waits for shellspawn's socket file while darlingserver, its
 // child, runs. A server that exits first (a prefix it could not assemble, a
 // crash) means the socket never comes: the wait has to end then, not after the
@@ -272,8 +350,7 @@ static void test_wait_for_server_socket(void)
 	CHECK(elapsedMs(&start) < 5000);
 
 	// The server is killed by a signal.
-	child = fork();
-	CHECK(child >= 0);
+	child = checkedFork();
 	if (child == 0)
 	{
 		pause();
@@ -284,8 +361,7 @@ static void test_wait_for_server_socket(void)
 	CHECK(WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL);
 
 	// The socket file appears while the server keeps running.
-	child = fork();
-	CHECK(child >= 0);
+	child = checkedFork();
 	if (child == 0)
 	{
 		usleep(200 * 1000);
@@ -301,8 +377,7 @@ static void test_wait_for_server_socket(void)
 	unlink(path);
 
 	// Neither: the wait ends after its time.
-	child = fork();
-	CHECK(child >= 0);
+	child = checkedFork();
 	if (child == 0)
 	{
 		pause();
@@ -333,6 +408,7 @@ int main(void)
 	test_socket_path();
 	test_dir_socket_path();
 	test_connect_before_listen();
+	test_container_answers();
 	test_wait_for_server_socket();
 
 	if (g_failures)

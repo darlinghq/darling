@@ -217,6 +217,10 @@ OSStatus PMSessionBeginPageNoDialog(PMPrintSession printSession, PMPageFormat pa
 	CFRelease(pageInfo);
 	CFRelease(box);
 	session->inPage = true;
+#ifndef __LP64__
+	PMPrepareQuickDrawPage(session, (PMPageFormat) format, pageFrame);
+	_PMRunSessionIdleProc(printSession);
+#endif
 	return noErr;
 }
 
@@ -228,9 +232,16 @@ OSStatus PMSessionEndPageNoDialog(PMPrintSession printSession)
 		return kPMInvalidPrintSession;
 	if (!session->inPage)
 		return sessionFail(session, kPMOutOfScope);
+	OSStatus status = noErr;
+#ifndef __LP64__
+	if (session->quickDrawPage) {
+		status = PMDrawQuickDrawPage(session);
+		PMDisposeQuickDrawPage(session);
+	}
+#endif
 	CGPDFContextEndPage(session->context);
 	session->inPage = false;
-	return noErr;
+	return status;
 }
 
 OSStatus PMSessionGetCGGraphicsContext(PMPrintSession printSession, CGContextRef* context)
@@ -252,4 +263,14 @@ OSStatus PMSessionGetGraphicsContext(PMPrintSession printSession, CFStringRef gr
 	if (graphicsContextType && CFStringCompare(graphicsContextType, kPMGraphicsContextCoreGraphics, 0) != kCFCompareEqualTo)
 		return kPMInvalidParameter;
 	return PMSessionGetCGGraphicsContext(printSession, (CGContextRef*) graphicsContext);
+}
+
+// There is no printer support yet, so the list is that of a Mac without printers: empty, with noErr (black-box
+// observation on macOS 26.7.3). The generic printer of a print session is not a printer of the server.
+OSStatus PMServerCreatePrinterList(PMServer server, CFArrayRef* printerList)
+{
+	if (!printerList)
+		return kPMInvalidParameter;
+	*printerList = CFArrayCreate(kCFAllocatorDefault, NULL, 0, &kCFTypeArrayCallBacks);
+	return *printerList ? noErr : kPMGeneralError;
 }

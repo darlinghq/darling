@@ -9,7 +9,8 @@ import struct
 import sys
 
 work = sys.argv[1]
-with_input = len(sys.argv) > 2 and sys.argv[2] == "input"
+with_input = "input" in sys.argv[2:]
+disabled = "disabled" in sys.argv[2:]
 RECORD = 46
 bad = []
 try:
@@ -33,8 +34,9 @@ if get_proc != 1 or (get_w, get_h) != (64, 48):
     bad.append("GetMenu(129) whose 'MENU' names 'MDEF' 128: menuProc is its handle: %s; size %dx%d, not 64x48"
                % ("yes" if get_proc else "no", get_w, get_h))
 if with_input:
-    if downs != 1 or select != (128 << 16 | 2):
-        bad.append("MenuSelect gave 0x%08X after %d mouse-downs in the menu bar, not menu 128 item 2" % (select, downs))
+    want = 0 if disabled else (128 << 16 | 2)
+    if downs != 1 or select != want:
+        bad.append("MenuSelect gave 0x%08X after %d mouse-downs in the menu bar, not 0x%08X" % (select, downs, want))
     if draws < 1:
         bad.append("the definition got no draw message")
     else:
@@ -42,10 +44,10 @@ if with_input:
             bad.append("the draw message's menuRect (%d, %d, %d, %d) is not 64x48" % rect)
         if port_ok != 1:
             bad.append("at the draw message thePort's portRect does not hold menuRect (the port's coordinates are not global ones)")
-        if (pix1, pix2) != (1, 0):
+        if (pix1, pix2) != (1, 0) and not disabled:
             bad.append("GetPixel in the definition's port: the painted first item is %s, the erased second item %s (not black, white)"
                        % ("black" if pix1 else "white", "black" if pix2 else "white"))
-    if choose_max != 2:
+    if choose_max != 2 and not disabled:
         bad.append("the choose messages (%d) found item %d at most, not 2" % (chooses, choose_max))
 if bad:
     print("FAIL: mdef1")

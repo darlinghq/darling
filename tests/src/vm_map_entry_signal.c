@@ -37,8 +37,13 @@ static void handler(int sig)
 static void *signaller(void *arg)
 {
     (void)arg;
+    // The next signal waits for the handler of the last one, and then a moment: where delivering one takes longer than
+    // that moment (i386 under emulation), signals sent at a fixed rate leave the mapping thread no time to run.
     while (!phase_done) {
+        sig_atomic_t seen = signals_handled;
         pthread_kill(mapper_thread, SIGUSR1);
+        while (signals_handled == seen && !phase_done)
+            usleep(10);
         usleep(30);
     }
     return NULL;

@@ -16,6 +16,7 @@
  * You should have received a copy of the GNU General Public License
  * along with Darling.  If not, see <http://www.gnu.org/licenses/>.
  */
+#import "FinderItemActions.h"
 #import "FinderDrop.h"
 
 NSURL *FinderDropFolderForItem(NSURL *item)
@@ -25,6 +26,22 @@ NSURL *FinderDropFolderForItem(NSURL *item)
     if (![values[NSURLIsDirectoryKey] boolValue] || [values[NSURLIsPackageKey] boolValue])
         return nil;
     return [NSURL fileURLWithPath:[folder path] isDirectory:YES];
+}
+
+NSDragOperation FinderDropOnApplicationOperation(NSArray<NSURL *> *items, NSURL *application, NSDragOperation sourceMask)
+{
+    for (NSURL *item in items) {
+        Boolean accepts = false;
+        if (LSCanURLAcceptURL((__bridge CFURLRef) item, (__bridge CFURLRef) application, kLSRolesAll, kLSAcceptDefault, &accepts) != noErr || !accepts)
+            return NSDragOperationNone;
+    }
+    return sourceMask & NSDragOperationGeneric ? NSDragOperationGeneric : sourceMask & NSDragOperationCopy;
+}
+
+void FinderOpenDroppedItems(NSArray<NSURL *> *items, NSURL *application)
+{
+    for (NSURL *item in items)
+        [FinderItemActions openItem:item withApplicationAtURL:application];
 }
 
 NSArray<NSURL *> *FinderDraggedFileURLs(NSPasteboard *pasteboard)

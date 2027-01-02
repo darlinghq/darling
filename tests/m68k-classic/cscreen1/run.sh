@@ -12,8 +12,8 @@
 #   app-off     noflag, and ClassicScreen.CSC1 NO                           windows of the window system
 #   global-on   flag, and ClassicScreen YES                                 the classic screen
 #   global-off  nosize, and ClassicScreen NO                                windows of the window system
-#   size640     nosize, and ClassicScreenSize 640x480                       a 640x480 screen; at scale 2 it is larger than a
-#                                                                           1024x768 display, so the scale steps down to 1
+#   size640     nosize, and ClassicScreenSize 640x480                       a 640x480 screen; at scale 2 where the host
+#                                                                           display holds 1280x960, else at scale 1
 #   scale1      nosize, and ClassicScreenScale 1                            a 512x342 screen in a 512x342 window
 # Without a size or scale setting the screen is 512x342 in a window of 1024x684 (scale 2): the display must be at least that
 # large. The test takes its settings away at the end. On the classic screen it checks the screen's size, the window's size, the window list, the
@@ -43,6 +43,17 @@ case $CASE in
 	scale1) FLAGS=none; KEY=ClassicScreenScale; VALUE=1; MODE=screen; SCREEN=512x342; WINDOW=512x342 ;;
 	*) echo "run.sh: unknown case $CASE" >&2; exit 2 ;;
 esac
+# size640 shows the screen at the largest scale of 2 or 1 that the host's display holds
+if [ "$CASE" = size640 ]; then
+	if [ "${DARLING_APPKIT_BACKEND:-}" = wayland ]; then
+		read -r DW DH <<< "$(swaymsg -t get_outputs 2> /dev/null | python3 -I -c '
+import json, sys
+m = json.load(sys.stdin)[0]["current_mode"]; print(m["width"], m["height"])')"
+	else
+		read -r DW DH <<< "$(xwininfo -root 2> /dev/null | awk '/Width:/ {w=$2} /Height:/ {h=$2} END {print w, h}')"
+	fi
+	[ "${DW:-0}" -ge 1280 ] && [ "${DH:-0}" -ge 960 ] && WINDOW=1280x960
+fi
 SCREEN=${SCREEN:-512x342}
 WINDOW=${WINDOW:-1024x684}
 mkdir -p "$WORK"

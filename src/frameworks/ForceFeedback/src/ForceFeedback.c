@@ -19,132 +19,155 @@
 
 
 #include <ForceFeedback/ForceFeedback.h>
-#include <stdlib.h>
-#include <stdio.h>
+#include <string.h>
 
-static int verbose = 0;
+/*
+ * Darling has no force feedback devices: no HID device has the interface and no
+ * device or effect reference is ever valid.
+ */
 
-__attribute__((constructor))
-static void initme(void) {
-    verbose = getenv("STUB_VERBOSE") != NULL;
+HRESULT FFCreateDevice(io_service_t hidDevice, FFDeviceObjectReference *pDeviceReference)
+{
+	// GUESS: the code for a missing output pointer
+	if (!pDeviceReference)
+		return FFERR_INVALIDPARAM;
+	*pDeviceReference = NULL;
+	return FFIsForceFeedback(hidDevice);
 }
 
-void* FFCreateDevice(void)
+HRESULT FFReleaseDevice(FFDeviceObjectReference deviceReference)
 {
-    if (verbose) puts("STUB: FFCreateDevice called");
-    return NULL;
+	return FFERR_INVALIDPARAM;
 }
 
-void* FFDeviceCreateEffect(void)
+HRESULT FFIsForceFeedback(io_service_t hidDevice)
 {
-    if (verbose) puts("STUB: FFDeviceCreateEffect called");
-    return NULL;
+	// GUESS: a null object is the failure the header gives FFERR_INVALIDPARAM for
+	return hidDevice ? FFERR_NOINTERFACE : FFERR_INVALIDPARAM;
 }
 
-void* FFDeviceEscape(void)
+HRESULT FFDeviceCreateEffect(
+	FFDeviceObjectReference deviceReference,
+	CFUUIDRef uuidRef,
+	FFEFFECT *pEffectDefinition,
+	FFEffectObjectReference *pEffectReference)
 {
-    if (verbose) puts("STUB: FFDeviceEscape called");
-    return NULL;
+	if (pEffectReference)
+		*pEffectReference = NULL;
+	return FFERR_INVALIDPARAM;
 }
 
-void* FFDeviceGetForceFeedbackCapabilities(void)
+HRESULT FFDeviceReleaseEffect(
+	FFDeviceObjectReference deviceReference,
+	FFEffectObjectReference effectReference)
 {
-    if (verbose) puts("STUB: FFDeviceGetForceFeedbackCapabilities called");
-    return NULL;
+	return FFERR_INVALIDPARAM;
 }
 
-void* FFDeviceGetForceFeedbackProperty(void)
+HRESULT FFDeviceEscape(FFDeviceObjectReference deviceReference, FFEFFESCAPE *pFFEffectEscape)
 {
-    if (verbose) puts("STUB: FFDeviceGetForceFeedbackProperty called");
-    return NULL;
+	return FFERR_INVALIDPARAM;
 }
 
-void* FFDeviceGetForceFeedbackState(void)
+HRESULT FFDeviceGetForceFeedbackState(FFDeviceObjectReference deviceReference, FFState *pFFState)
 {
-    if (verbose) puts("STUB: FFDeviceGetForceFeedbackState called");
-    return NULL;
+	if (pFFState)
+		*pFFState = 0;
+	return FFERR_INVALIDPARAM;
 }
 
-void* FFDeviceReleaseEffect(void)
+HRESULT FFDeviceSendForceFeedbackCommand(
+	FFDeviceObjectReference deviceReference,
+	FFCommandFlag flags)
 {
-    if (verbose) puts("STUB: FFDeviceReleaseEffect called");
-    return NULL;
+	return FFERR_INVALIDPARAM;
 }
 
-void* FFDeviceSendForceFeedbackCommand(void)
+HRESULT FFDeviceSetForceFeedbackProperty(
+	FFDeviceObjectReference deviceReference,
+	FFProperty property,
+	void *pValue)
 {
-    if (verbose) puts("STUB: FFDeviceSendForceFeedbackCommand called");
-    return NULL;
+	return FFERR_INVALIDPARAM;
 }
 
-void* FFDeviceSetCooperativeLevel(void)
+HRESULT FFDeviceGetForceFeedbackProperty(
+	FFDeviceObjectReference deviceReference,
+	FFProperty property,
+	void *pValue,
+	IOByteCount valueSize)
 {
-    if (verbose) puts("STUB: FFDeviceSetCooperativeLevel called");
-    return NULL;
+	// both properties are a UInt32; a buffer of another size is left alone
+	if (pValue && valueSize == sizeof(UInt32))
+		*(UInt32 *)pValue = 0;
+	return FFERR_INVALIDPARAM;
 }
 
-void* FFDeviceSetForceFeedbackProperty(void)
+HRESULT FFDeviceSetCooperativeLevel(
+	FFDeviceObjectReference deviceReference,
+	void *taskIdentifier,
+	FFCooperativeLevelFlag flags)
 {
-    if (verbose) puts("STUB: FFDeviceSetForceFeedbackProperty called");
-    return NULL;
+	// GUESS: the header only calls this unimplemented; answered like the other device functions
+	return FFERR_INVALIDPARAM;
 }
 
-void* FFEffectDownload(void)
+HRESULT FFDeviceGetForceFeedbackCapabilities(
+	FFDeviceObjectReference deviceReference,
+	FFCAPABILITIES *pFFCapabilities)
 {
-    if (verbose) puts("STUB: FFEffectDownload called");
-    return NULL;
+	if (pFFCapabilities)
+		memset(pFFCapabilities, 0, sizeof(*pFFCapabilities));
+	return FFERR_INVALIDPARAM;
 }
 
-void* FFEffectEscape(void)
+HRESULT FFEffectDownload(FFEffectObjectReference effectReference)
 {
-    if (verbose) puts("STUB: FFEffectEscape called");
-    return NULL;
+	return FFERR_INVALIDPARAM;
 }
 
-void* FFEffectGetEffectStatus(void)
+HRESULT FFEffectEscape(FFEffectObjectReference effectReference, FFEFFESCAPE *pFFEffectEscape)
 {
-    if (verbose) puts("STUB: FFEffectGetEffectStatus called");
-    return NULL;
+	return FFERR_INVALIDPARAM;
 }
 
-void* FFEffectGetParameters(void)
+HRESULT FFEffectGetEffectStatus(FFEffectObjectReference effectReference, FFEffectStatusFlag *pFlags)
 {
-    if (verbose) puts("STUB: FFEffectGetParameters called");
-    return NULL;
+	if (pFlags)
+		*pFlags = FFEGES_NOTPLAYING;
+	return FFERR_INVALIDPARAM;
 }
 
-void* FFEffectSetParameters(void)
+HRESULT FFEffectGetParameters(
+	FFEffectObjectReference effectReference,
+	FFEFFECT *pFFEffect,
+	FFEffectParameterFlag flags)
 {
-    if (verbose) puts("STUB: FFEffectSetParameters called");
-    return NULL;
+	return FFERR_INVALIDPARAM;
 }
 
-void* FFEffectStart(void)
+HRESULT FFEffectSetParameters(
+	FFEffectObjectReference effectReference,
+	FFEFFECT *pFFEffect,
+	FFEffectParameterFlag flags)
 {
-    if (verbose) puts("STUB: FFEffectStart called");
-    return NULL;
+	return FFERR_INVALIDPARAM;
 }
 
-void* FFEffectStop(void)
+HRESULT FFEffectStart(
+	FFEffectObjectReference effectReference,
+	UInt32 iterations,
+	FFEffectStartFlag flags)
 {
-    if (verbose) puts("STUB: FFEffectStop called");
-    return NULL;
+	return FFERR_INVALIDPARAM;
 }
 
-void* FFEffectUnload(void)
+HRESULT FFEffectStop(FFEffectObjectReference effectReference)
 {
-    if (verbose) puts("STUB: FFEffectUnload called");
-    return NULL;
+	return FFERR_INVALIDPARAM;
 }
 
-void* FFIsForceFeedback(void)
+HRESULT FFEffectUnload(FFEffectObjectReference effectReference)
 {
-    if (verbose) puts("STUB: FFIsForceFeedback called");
-    return NULL;
-}
-
-void* FFReleaseDevice(void)
-{
-    if (verbose) puts("STUB: FFReleaseDevice called");
-    return NULL;
+	return FFERR_INVALIDPARAM;
 }

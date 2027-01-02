@@ -217,3 +217,18 @@ The synthetic suite covers both DAT/XAT orders, split and malformed blobs,
 directory and file attributes, directory replacement, and failed or
 incomplete writes. The fixture projection remains available through
 `tests/applearchive-project-fixture.py`.
+
+## Compression output streams
+
+`AACompressionOutputStreamOpen` writes a `pbze` stream in the framing that
+`AADecompressionInputStreamOpen` reads: LZFSE blocks of the given block size
+(default 1 MiB, at most 64 MiB), each stored as it is when LZFSE does not make
+it smaller. The caller owns the destination stream and closes it after the
+compression stream, which flushes the last block. Only LZFSE, zero flags and a
+worker count of zero or one are supported (other values fail with `ENOTSUP`).
+
+`AACompressionOutputStreamOpenExisting` resumes writing to a stream that holds
+such an output: the destination must support positioned reads, and a partial
+last block is read back and rewritten with the new data. The behaviour of the
+original for other algorithms, flags and the existing-stream case is not
+verified against macOS.

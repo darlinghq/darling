@@ -115,7 +115,14 @@ set(libraries
 	src/frameworks/ApplicationServices/QD/QD
 	src/frameworks/ApplicationServices/HIServices/HIServices
 	src/external/security/OSX/Security
-	src/external/configd/SystemConfiguration.fproj/SystemConfiguration)
+	src/external/configd/SystemConfiguration.fproj/SystemConfiguration
+	src/frameworks/Accelerate/Accelerate
+	src/frameworks/Accelerate/vImage/vImage
+	src/frameworks/Accelerate/vecLib/vecLib
+	src/frameworks/Accelerate/vecLib/vMisc/libvMisc.dylib
+	src/frameworks/Accelerate/vecLib/vDSP/libvDSP.dylib
+	src/frameworks/Accelerate/vecLib/BLAS/libBLAS.dylib
+	src/frameworks/Accelerate/vecLib/LAPACK/libLAPACK.dylib)
 
 # 1. Every whitelisted library is fat, with the ppc slice
 foreach (library IN LISTS libraries)
@@ -228,7 +235,10 @@ set(contract
 	"src/external/corefoundation/CoreFoundation|_CFPasteboardCreate _CFPasteboardCopyData _CFPasteboardSetData _CFPasteboardPromiseData"
 	"src/frameworks/ApplicationServices/QD/QD|_NewGWorld _SetRect _NewRgn _CopyBits"
 	"src/external/security/OSX/Security|_AuthorizationCreate _AuthorizationCopyRights _AuthorizationExecuteWithPrivileges _AuthorizationFree _AuthorizationMakeExternalForm _AuthorizationCreateFromExternalForm"
-	"src/external/configd/SystemConfiguration.fproj/SystemConfiguration|_SCDynamicStoreCopyProxies _SCDynamicStoreCreate _SCDynamicStoreCopyValue _SCDynamicStoreCopyComputerName")
+	"src/external/configd/SystemConfiguration.fproj/SystemConfiguration|_SCDynamicStoreCopyProxies _SCDynamicStoreCreate _SCDynamicStoreCopyValue _SCDynamicStoreCopyComputerName"
+	"src/frameworks/Accelerate/vecLib/vDSP/libvDSP.dylib|_vDSP_vadd _vDSP_sve _vDSP_dotpr _vDSP_create_fftsetup _vDSP_fft_zip"
+	"src/frameworks/Accelerate/vecLib/BLAS/libBLAS.dylib|_cblas_sdot _cblas_sgemv"
+	"src/frameworks/Accelerate/vImage/vImage|_vImageConvert_Planar8toPlanarF")
 foreach (entry IN LISTS contract)
 	string(REPLACE "|" ";" entry "${entry}")
 	list(GET entry 0 library)
@@ -271,7 +281,8 @@ endif ()
 slice_file(opengl src/frameworks/OpenGL/OpenGL)
 run(symbols "${nm}" -m -arch ppc "${opengl}")
 foreach (symbol IN ITEMS _CGLChoosePixelFormat _CGLCreateContext _CGLSetCurrentContext _CGLFlushDrawable _CGLSetFullScreen
-		_CGLLockContext _glClear _glBegin _glDrawArrays _glGenFramebuffersEXT _glSwapAPPLE)
+		_CGLLockContext _glClear _glBegin _glDrawArrays _glGenFramebuffersEXT _glSwapAPPLE
+		_glFlushRenderAPPLE _glFinishRenderAPPLE)
 	if (NOT symbols MATCHES "external ${symbol}\n")
 		fail("OpenGL (ppc) does not define ${symbol}")
 	endif ()
@@ -367,6 +378,9 @@ file(MAKE_DIRECTORY "${scratch}")
 file(COPY "${libsystem}" DESTINATION "${scratch}")
 run(thin "${lipo}" "${scratch}/libSystem.B.dylib" -thin ppc -output "${scratch}/thin-ppc")
 run(before "${lipo}" -archs "${scratch}/libSystem.B.dylib")
+# (the file holds that slice already, so it is not written, and its time stays)
+file(TIMESTAMP "${scratch}/libSystem.B.dylib" linked "%s")
+execute_process(COMMAND "${CMAKE_COMMAND}" -E sleep 1.1)
 foreach (round RANGE 1 2)
 	execute_process(COMMAND "${CMAKE_COMMAND}" -DLIPO=${lipo} "-DFAT=${scratch}/libSystem.B.dylib" "-DPPC=${scratch}/thin-ppc"
 		-P "${MERGE_SCRIPT}" RESULT_VARIABLE rc ERROR_VARIABLE error)
@@ -375,6 +389,10 @@ foreach (round RANGE 1 2)
 	endif ()
 endforeach ()
 run(after "${lipo}" -archs "${scratch}/libSystem.B.dylib")
+file(TIMESTAMP "${scratch}/libSystem.B.dylib" merged "%s")
+if (NOT linked STREQUAL merged)
+	fail("merge-slice wrote a file that already had the slice")
+endif ()
 if (NOT before STREQUAL after)
 	fail("merge-slice changed the slices: ${before} -> ${after}")
 endif ()

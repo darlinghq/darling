@@ -17,11 +17,37 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <ImageCaptureCore/ICScannerFeatureRange.h>
+#import "ICScannerPrivate.h"
 #import <darling-stub-forwarding.h>
 
 @implementation ICScannerFeatureRange
 
+@synthesize currentValue = _currentValue;
+@synthesize defaultValue = _defaultValue;
+@synthesize minValue = _minValue;
+@synthesize maxValue = _maxValue;
+@synthesize stepSize = _stepSize;
+
+- (instancetype)initWithName:(NSString *)name title:(NSString *)title range:(ICScannerRange *)range
+{
+    if ((self = [super init])) {
+        _type = ICScannerFeatureTypeRange;
+        _internalName = [name copy];
+        _humanReadableName = [title copy];
+        _currentValue = _defaultValue = range->current;
+        _minValue = range->minimum;
+        _maxValue = range->maximum;
+        _stepSize = range->step;
+    }
+    return self;
+}
+
+- (void)setCurrentValue:(CGFloat)value
+{
+    _currentValue = value < _minValue ? _minValue : value > _maxValue ? _maxValue : value;
+}
+
+// Members of the public class that are not implemented answer through the placeholder forwarding.
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);

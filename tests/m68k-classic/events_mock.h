@@ -34,6 +34,10 @@ struct ev_mock {
 	/* Delay (plan task T5c): what it was given, and the count it stores (an unsigned long, 64 bits on the host) */
 	unsigned long delay_n, delay_final;
 	void *delay_ftp;
+	/* a master pointer whose first byte GetKeys reads while it runs (what Darling's code sees of a handle of a 24-bit application) */
+	const uint8_t *probe_master;
+	uint8_t probe_byte;
+	unsigned probe_set;
 };
 static struct ev_mock ev;
 
@@ -72,6 +76,10 @@ void GetKeys(uint32_t *keys)
 	unsigned k;
 
 	ev_log(EV_GETKEYS);
+	if (ev.probe_master) {
+		ev.probe_byte = ev.probe_master[0];
+		ev.probe_set++;
+	}
 	memset(b, 0, 16);
 	for (k = 0; k < 128; k++)
 		if (ev.keys_down[k])
@@ -79,6 +87,14 @@ void GetKeys(uint32_t *keys)
 }
 
 int16_t PostEvent(int16_t code, uint32_t message)
+{
+	ev_log(EV_POSTEVENT);
+	ev.post_code = code;
+	ev.post_message = message;
+	return ev.post_result;
+}
+
+int32_t _HIPostClassicApplicationEvent(int16_t code, uint32_t message)
 {
 	ev_log(EV_POSTEVENT);
 	ev.post_code = code;
@@ -107,6 +123,13 @@ uint8_t EventAvail(uint16_t mask, void *event)
 	ev.avail_mask = mask;
 	ev.avail_event = event;
 	return ev.event_avail;
+}
+
+static unsigned shown_before_delay;  /* the drawing was shown, and no Delay had run yet */
+
+void _HIClassicShowDrawing(void)
+{
+	shown_before_delay += ev.delay_ftp == NULL;
 }
 
 void Delay(unsigned long numTicks, unsigned long *finalTicks)

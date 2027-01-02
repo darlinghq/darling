@@ -18,8 +18,7 @@
 */
 
 // The low-level Window Manager routines (Inside Macintosh: Macintosh Toolbox Essentials, "Window Manager", "Low-Level
-// Routines") as CarbonLib exported them to Carbon applications: CalcVis, CalcVisBehind, PaintOne and PaintBehind. They are the
-// routines of MacWindows.c that the classic layer calls.
+// Routines") as CarbonLib exported them to Carbon applications. They are the routines of MacWindows.c that the classic layer calls.
 #include <Carbon/Carbon.h>
 
 #ifndef __LP64__
@@ -28,6 +27,9 @@ void _HIWindowCalcVis(WindowRef window);
 void _HIWindowCalcVisBehind(WindowRef start, RgnHandle clobbered);
 void _HIWindowPaintOne(WindowRef window, RgnHandle clobbered);
 void _HIWindowPaintBehind(WindowRef start, RgnHandle clobbered);
+void _HIWindowClipAbove(WindowRef window);
+void _HIWindowSaveOld(WindowRef window);
+void _HIWindowDrawNew(WindowRef window, Boolean update);
 
 void CalcVis(WindowRef window)
 {
@@ -47,6 +49,21 @@ void PaintOne(WindowRef window, RgnHandle clobberedRgn)
 void PaintBehind(WindowRef startWindow, RgnHandle clobberedRgn)
 {
 	_HIWindowPaintBehind(startWindow, clobberedRgn);
+}
+
+void ClipAbove(WindowRef window)
+{
+	_HIWindowClipAbove(window);
+}
+
+void SaveOld(WindowRef window)
+{
+	_HIWindowSaveOld(window);
+}
+
+void DrawNew(WindowRef window, Boolean update)
+{
+	_HIWindowDrawNew(window, update);
 }
 
 #endif

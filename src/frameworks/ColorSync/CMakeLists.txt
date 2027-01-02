@@ -20,6 +20,9 @@ add_framework(ColorSync
     SOURCES
         src/ColorSync.c
         src/ColorSyncProfile.c
+        src/ColorSyncTransform.c
+        src/ColorSyncDevice.c
+        src/ICCTransform.c
         src/ICCBuilder.c
         src/ICCProfile.c
 
@@ -32,7 +35,8 @@ add_framework(ColorSync
 if (DARLING_PPC)
     set(cf_ppc_mirror_dir "${CMAKE_BINARY_DIR}/src/external/corefoundation/ppc-mirror")
     darling_ppc_library(ColorSync
-        SOURCES src/ColorSync.c src/ColorSyncProfile.c src/ICCBuilder.c src/ICCProfile.c
+        SOURCES src/ColorSync.c src/ColorSyncProfile.c src/ColorSyncTransform.c src/ColorSyncDevice.c
+            src/ICCBuilder.c src/ICCProfile.c src/ICCTransform.c
         COMPILE_DEPENDS "${cf_ppc_mirror_dir}/corefoundation.stamp"
         INCLUDE_DIRECTORIES "${cf_ppc_mirror_dir}/corefoundation" "${cf_ppc_mirror_dir}/corefoundation/include"
         OUTPUT_NAME ColorSync

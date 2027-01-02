@@ -49,6 +49,53 @@ static void use_macros(CGLContextObj context, GLuint *texture_out, const GLubyte
 	*texture_out = texture;
 }
 
+static void check_apple_dispatch(void)
+{
+	CGLPixelFormatAttribute attributes[] = {
+		kCGLPFAOffScreen, kCGLPFAColorSize, 32, kCGLPFAAlphaSize, 8, 0
+	};
+	CGLPixelFormatObj format = NULL;
+	CGLContextObj cgl_ctx = NULL;
+	GLint screens = 0;
+	CHECK(CGLChoosePixelFormat(attributes, &format, &screens) == kCGLNoError && format != NULL);
+	if (!format)
+		return;
+	CHECK(CGLCreateContext(format, NULL, &cgl_ctx) == kCGLNoError && cgl_ctx != NULL);
+	CGLReleasePixelFormat(format);
+	if (!cgl_ctx)
+		return;
+	CGL_MACRO_DECLARE_RENDERER();
+	unsigned char pixels[4 * 4 * 4] = { 0 };
+	CHECK(CGLSetOffScreen(cgl_ctx, 4, 4, 16, pixels) == kCGLNoError);
+	glClearColor(1, 0, 0, 1);
+	glClear(GL_COLOR_BUFFER_BIT);
+	glFlushRenderAPPLE();
+	CHECK(pixels[1] == 255 && pixels[2] == 0 && pixels[3] == 0);
+	glClearColor(0, 1, 0, 1);
+	glClear(GL_COLOR_BUFFER_BIT);
+	glFinishRenderAPPLE();
+	CHECK(pixels[1] == 0 && pixels[2] == 255 && pixels[3] == 0);
+	glClearColor(0, 0, 1, 1);
+	glClear(GL_COLOR_BUFFER_BIT);
+	glSwapAPPLE();
+	CHECK(pixels[1] == 0 && pixels[2] == 0 && pixels[3] == 255);
+
+	GLuint texture = 0;
+	const GLushort blackAndWhite[] = { 0x1080, 0xeb80 };
+	GLubyte out[8] = { 0 };
+	glGenTextures(1, &texture);
+	glBindTexture(GL_TEXTURE_2D, texture);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 2, 1, 0, GL_YCBCR_422_APPLE,
+	             GL_UNSIGNED_SHORT_8_8_APPLE, blackAndWhite);
+	glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, out);
+	CHECK(glGetError() == GL_NO_ERROR);
+	CHECK(out[0] < 3 && out[1] < 3 && out[2] < 3 && out[3] == 255);
+	CHECK(out[4] > 252 && out[5] > 252 && out[6] > 252 && out[7] == 255);
+	glDeleteTextures(1, &texture);
+	CGLSetCurrentContext(NULL);
+	CGLDestroyContext(cgl_ctx);
+}
+
 int main(void)
 {
 	CGLContextObj cgl_ctx = NULL;
@@ -109,6 +156,7 @@ int main(void)
 	CGLDestroyContext(first);
 	CGLDestroyContext(second);
 	CGLDestroyPixelFormat(format);
+	check_apple_dispatch();
 	if (g_failures) {
 		printf("FAILED: %d\n", g_failures);
 		return 1;

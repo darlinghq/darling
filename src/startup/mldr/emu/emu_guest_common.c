@@ -28,8 +28,20 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "emu_bridge.h"
 #include <errno.h>
 #include <stdbool.h>
+#include <string.h>
 #include <sys/uio.h>
 #include <unistd.h>
+
+// An emulator's own copy of guest memory, which needs no system call (the PowerPC backend's darling_ppc_copy), and the
+// end of the guest's memory; without one, process_vm_readv and process_vm_writev make the copy
+static int (*g_guest_copy)(void* dst, const void* src, size_t len);
+static uint64_t g_guest_limit;
+
+void emu_set_guest_copy(int (*copy)(void* dst, const void* src, size_t len), uint64_t limit)
+{
+	g_guest_limit = limit;
+	g_guest_copy = copy;
+}
 
 static int copy_guest_memory(void* local, void* guest, size_t len, bool to_guest)
 {
@@ -37,6 +49,18 @@ static int copy_guest_memory(void* local, void* guest, size_t len, bool to_guest
 		return 0;
 	if (!local || !guest)
 		return -EFAULT;
+	if (g_guest_copy != NULL) {
+		// past the guest's memory is the host's, which a guest pointer never reaches
+		if ((uint64_t)(uintptr_t)guest > g_guest_limit || len > g_guest_limit - (uint64_t)(uintptr_t)guest)
+			return -EFAULT;
+		return to_guest ? g_guest_copy(guest, local, len) : g_guest_copy(local, guest, len);
+	}
+
+	// the arguments of a bridged call (emu_guest_call_begin)
+	if (!to_guest && (uintptr_t)guest >> 12 == emu_guest_call_page && len <= 4096 - ((uintptr_t)guest & 4095)) {
+		memcpy(local, guest, len);
+		return 0;
+	}
 
 	struct iovec local_iov = {
 		.iov_base = local,

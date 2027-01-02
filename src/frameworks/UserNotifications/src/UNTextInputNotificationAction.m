@@ -44,6 +44,22 @@
     return action;
 }
 
++ (instancetype)actionWithIdentifier:(NSString *)identifier
+                               title:(NSString *)title
+                             options:(UNNotificationActionOptions)options
+                                icon:(UNNotificationActionIcon *)icon
+                textInputButtonTitle:(NSString *)textInputButtonTitle
+                textInputPlaceholder:(NSString *)textInputPlaceholder
+{
+    UNTextInputNotificationAction *action = [self actionWithIdentifier:identifier
+                                                                 title:title
+                                                               options:options
+                                                  textInputButtonTitle:textInputButtonTitle
+                                                  textInputPlaceholder:textInputPlaceholder];
+    action->_icon = [icon copy];
+    return action;
+}
+
 - (void)dealloc
 {
     [_textInputButtonTitle release];

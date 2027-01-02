@@ -10,6 +10,7 @@
  */
 
 #import "DarlingCameraBackend.h"
+#import "../DarlingCaptureGraph.h"
 
 #import <CoreMedia/CoreMedia.h>
 #import <CoreVideo/CoreVideo.h>
@@ -81,21 +82,30 @@ int DarlingCameraBackendOpenRemote(int *fdOut)
 #endif
 }
 
-/* Properties of the objects below are kept with the objects themselves. The
- * public headers describe them, but they have no storage in the stub classes. */
-const char kDarlingCameraUniqueIDKey;
-const char kDarlingCameraNodeIDKey;
-const char kDarlingCameraDeviceTypeKey;
-const char kDarlingCameraNameKey;
-const char kDarlingCameraFormatsKey;
-const char kDarlingCameraActiveFormatKey;
-const char kDarlingCameraPortsKey;
-const char kDarlingCameraConnectionsKey;
-const char kDarlingCameraEnabledKey;
-const char kDarlingCameraDeviceInputDeviceKey;
-const char kDarlingCameraMediaTypeKey;
+static const char kDarlingCameraNodeIDKey;
 
-static char kCameraConnectionOutputKey;
+NSArray<NSNumber *> *DarlingCameraOutputPixelFormats(void)
+{
+	static NSArray<NSNumber *> *formats;
+	static dispatch_once_t once;
+
+	dispatch_once(&once, ^{
+		formats = [@[
+			@(kCVPixelFormatType_32BGRA),
+			@(kCVPixelFormatType_32RGBA),
+			@(kCVPixelFormatType_32ARGB),
+			@(kCVPixelFormatType_32ABGR),
+			@(kCVPixelFormatType_24RGB),
+			@(kCVPixelFormatType_24BGR),
+			@(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange),
+			@(kCVPixelFormatType_420YpCbCr8BiPlanarFullRange),
+			@(kCVPixelFormatType_420YpCbCr8Planar),
+		] retain];
+	});
+	return formats;
+}
+
+static char kCameraFormatDescriptionKey, kCameraFormatRangesKey;
 static char kCameraFormatWidthKey, kCameraFormatHeightKey, kCameraFormatRateKey;
 
 static id associated(id object, const void *key)
@@ -158,8 +168,20 @@ static AVCaptureDeviceFormat *DarlingCameraClosestFormat(NSArray *formats, uint3
 	associate(format, &kCameraFormatWidthKey, [NSNumber numberWithUnsignedInt: width]);
 	associate(format, &kCameraFormatHeightKey, [NSNumber numberWithUnsignedInt: height]);
 	associate(format, &kCameraFormatRateKey, [NSNumber numberWithUnsignedInt: framerate]);
+	/* The layout most cameras of macOS list; an output converts to any of DarlingCameraOutputPixelFormats(). */
+	CMVideoFormatDescriptionRef description = NULL;
+	if (CMVideoFormatDescriptionCreate(NULL, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, width, height, NULL, &description) == noErr)
+	{
+		associate(format, &kCameraFormatDescriptionKey, (id) description);
+		CFRelease(description);
+	}
+	/* Lower rates than the camera's come from leaving out frames. */
+	associate(format, &kCameraFormatRangesKey, @[ [AVFrameRateRange darling_rangeWithMinFrameRate: 1 maxFrameRate: framerate] ]);
 	return [format autorelease];
 }
+
+- (CMFormatDescriptionRef)darling_videoFormatDescription { return (CMFormatDescriptionRef) associated(self, &kCameraFormatDescriptionKey); }
+- (NSArray<AVFrameRateRange *> *)darling_frameRateRanges { return associated(self, &kCameraFormatRangesKey); }
 
 - (uint32_t)darling_width { return unsignedProperty(self, &kCameraFormatWidthKey); }
 - (uint32_t)darling_height { return unsignedProperty(self, &kCameraFormatHeightKey); }
@@ -169,28 +191,7 @@ static AVCaptureDeviceFormat *DarlingCameraClosestFormat(NSArray *formats, uint3
 
 @implementation AVCaptureInputPort (DarlingCamera)
 
-+ (AVCaptureInputPort *)darling_videoPortForDevice:(AVCaptureDevice *)device
-{
-	AVCaptureInputPort *port = [[self alloc] init];
-	associate(port, &kDarlingCameraMediaTypeKey, AVMediaTypeVideo);
-	associate(port, &kDarlingCameraDeviceInputDeviceKey, device);
-	return [port autorelease];
-}
-
-- (AVMediaType)darling_mediaType { return associated(self, &kDarlingCameraMediaTypeKey); }
-
-@end
-
-@implementation AVCaptureDeviceInput (DarlingCamera)
-
-+ (AVCaptureDeviceInput *)darling_inputWithDevice:(AVCaptureDevice *)device
-{
-	AVCaptureDeviceInput *input = [[self alloc] init];
-	associate(input, &kDarlingCameraDeviceInputDeviceKey, device);
-	associate(input, &kDarlingCameraPortsKey,
-		[NSArray arrayWithObject: [AVCaptureInputPort darling_videoPortForDevice: device]]);
-	return [input autorelease];
-}
+- (AVMediaType)darling_mediaType { return associated(self, &kDarlingCaptureMediaTypeKey); }
 
 @end
 
@@ -198,35 +199,26 @@ static AVCaptureDeviceFormat *DarlingCameraClosestFormat(NSArray *formats, uint3
 
 - (void)darling_addConnection:(AVCaptureConnection *)connection
 {
-	NSMutableArray *connections = associated(self, &kDarlingCameraConnectionsKey);
-	if (!connections)
+	@synchronized (self)
 	{
-		connections = [NSMutableArray array];
-		associate(self, &kDarlingCameraConnectionsKey, connections);
+		NSArray *connections = [self connections];
+		if (![connections containsObject: connection])
+			objc_setAssociatedObject(self, &kDarlingCaptureConnectionsKey,
+				[connections arrayByAddingObject: connection], OBJC_ASSOCIATION_RETAIN);
 	}
-	if (![connections containsObject: connection])
-		[connections addObject: connection];
 }
 
 - (void)darling_removeConnection:(AVCaptureConnection *)connection
 {
-	[associated(self, &kDarlingCameraConnectionsKey) removeObject: connection];
+	@synchronized (self)
+	{
+		NSMutableArray *connections = [[self connections] mutableCopy];
+		[connections removeObjectIdenticalTo: connection];
+		objc_setAssociatedObject(self, &kDarlingCaptureConnectionsKey, [[connections copy] autorelease],
+			OBJC_ASSOCIATION_RETAIN);
+		[connections release];
+	}
 }
-
-@end
-
-@implementation AVCaptureConnection (DarlingCamera)
-
-+ (AVCaptureConnection *)darling_connectionWithInputPorts:(NSArray *)ports
-	output:(AVCaptureOutput *)output
-{
-	AVCaptureConnection *connection = [[self alloc] init];
-	associate(connection, &kDarlingCameraPortsKey, ports);
-	associate(connection, &kCameraConnectionOutputKey, output);
-	return [connection autorelease];
-}
-
-- (AVCaptureOutput *)darling_output { return associated(self, &kCameraConnectionOutputKey); }
 
 @end
 
@@ -239,12 +231,12 @@ static AVCaptureDevice *DarlingCameraMakeDevice(NSString *uniqueID, NSString *na
 		[AVCaptureDeviceFormat darling_formatWithWidth: 1920 height: 1080 framerate: 30],
 	];
 
-	associate(device, &kDarlingCameraUniqueIDKey, uniqueID);
+	associate(device, &kDarlingCaptureUniqueIDKey, uniqueID);
 	associate(device, &kDarlingCameraNodeIDKey, [NSNumber numberWithUnsignedInt: nodeId]);
-	associate(device, &kDarlingCameraDeviceTypeKey, AVCaptureDeviceTypeBuiltInWideAngleCamera);
-	associate(device, &kDarlingCameraNameKey, name);
-	associate(device, &kDarlingCameraFormatsKey, formats);
-	associate(device, &kDarlingCameraActiveFormatKey, [formats objectAtIndex: 1]);
+	associate(device, &kDarlingCaptureDeviceTypeKey, AVCaptureDeviceTypeBuiltInWideAngleCamera);
+	associate(device, &kDarlingCaptureNameKey, name);
+	associate(device, &kDarlingCaptureFormatsKey, formats);
+	associate(device, &kDarlingCaptureActiveFormatKey, [formats objectAtIndex: 1]);
 	return [device autorelease];
 }
 
@@ -337,6 +329,8 @@ static AVCaptureDevice *DarlingCameraMakeDevice(NSString *uniqueID, NSString *na
 
 @implementation DarlingCameraCaptureEngine
 
+@synthesize device = m_device;
+
 - (instancetype)initWithOutput:(AVCaptureVideoDataOutput *)output
 	connection:(AVCaptureConnection *)connection
 	delegate:(id)delegate queue:(dispatch_queue_t)queue
@@ -363,7 +357,7 @@ static AVCaptureDevice *DarlingCameraMakeDevice(NSString *uniqueID, NSString *na
 	atomic_store(&m_running, false);
 	atomic_store(&m_threadValid, false);
 	atomic_store(&m_inFlight, 0);
-	m_lastPtsNs = -1;
+	m_lastPtsNs = m_nextPtsNs = -1;
 	return self;
 }
 
@@ -375,6 +369,7 @@ static AVCaptureDevice *DarlingCameraMakeDevice(NSString *uniqueID, NSString *na
 	if (m_queue)
 		dispatch_release(m_queue);
 	[m_format release];
+	[m_device release];
 	[m_videoSettings release];
 	[super dealloc];
 }
@@ -388,7 +383,8 @@ static void *cameraPump(void *context)
 
 /* Copies every plane while the stream is locked; PipeWire may recycle the
  * buffers as soon as they are queued again. */
-static int DarlingCameraCopyPlanes(const struct darling_pw_buffer *buffer,
+/* Copies the planes of the buffer the stream has lent into one block of our own. */
+static int DarlingCameraCopyPlanes(struct darling_pw_stream *stream, const struct darling_pw_lent_buffer *buffer,
 	uint8_t *planes[4], uint32_t strides[4])
 {
 	size_t total = 0, offset = 0;
@@ -404,9 +400,13 @@ static int DarlingCameraCopyPlanes(const struct darling_pw_buffer *buffer,
 		return -1;
 	for (i = 0; i < 4; i++)
 	{
-		if (!buffer->planes[i] || buffer->plane_sizes[i] == 0)
+		if (buffer->plane_sizes[i] == 0)
 			continue;
-		memcpy(block + offset, buffer->planes[i], buffer->plane_sizes[i]);
+		if (darling_pw_stream_lent_read_plane(stream, i, block + offset, buffer->plane_sizes[i]) != 0)
+		{
+			free(block);
+			return -1;
+		}
 		planes[i] = block + offset;
 		strides[i] = buffer->plane_strides[i];
 		offset += buffer->plane_sizes[i];
@@ -414,10 +414,7 @@ static int DarlingCameraCopyPlanes(const struct darling_pw_buffer *buffer,
 	return 0;
 }
 
-/* The converter trusts the reported strides. PipeWire's chunk may describe a
- * smaller region than a full frame (for example on a partially reused buffer),
- * so reject that buffer instead of reading past the copied planes. */
-static BOOL DarlingCameraBufferHasCompleteFrame(const struct darling_pw_buffer *buffer,
+static BOOL DarlingCameraBufferHasCompleteFrame(const struct darling_pw_lent_buffer *buffer,
 	enum darling_camera_pixel_layout layout, uint32_t width, uint32_t height)
 {
 	uint64_t chromaHeight = ((uint64_t) height + 1) / 2;
@@ -428,14 +425,14 @@ static BOOL DarlingCameraBufferHasCompleteFrame(const struct darling_pw_buffer *
 	switch (layout)
 	{
 		case DARLING_CAMERA_PIXEL_I420:
-			if (!buffer->planes[1] || !buffer->planes[2])
+			if (!buffer->plane_sizes[1] || !buffer->plane_sizes[2])
 				return NO;
 			needed0 = (uint64_t) height * buffer->plane_strides[0];
 			needed1 = chromaHeight * buffer->plane_strides[1];
 			needed2 = chromaHeight * buffer->plane_strides[2];
 			break;
 		case DARLING_CAMERA_PIXEL_NV12:
-			if (!buffer->planes[1])
+			if (!buffer->plane_sizes[1])
 				return NO;
 			needed0 = (uint64_t) height * buffer->plane_strides[0];
 			needed1 = chromaHeight * buffer->plane_strides[1];
@@ -449,19 +446,20 @@ static BOOL DarlingCameraBufferHasCompleteFrame(const struct darling_pw_buffer *
 		&& buffer->plane_sizes[2] >= needed2;
 }
 
-- (void)start
+- (AVError)start
 {
 	struct darling_pw_stream_config config;
-	struct darling_pw_stream_events events;
 	int result;
 
 	/* The Camera portal hands out a remote with cameras in it only to a client
 	 * that has been through AccessCamera; the call returns at once when the
 	 * user has already decided. */
-	if (DarlingCameraBackendRequestAccess() != DARLING_CAMERA_RESULT_OK)
-		return;
-	if (DarlingCameraBackendOpenRemote(&m_remoteFd) != DARLING_CAMERA_RESULT_OK)
-		return;
+	result = DarlingCameraBackendRequestAccess();
+	// GUESS: these are the codes a Mac reports. PipeWire does not tell a busy camera from other failures.
+	if (result == DARLING_CAMERA_RESULT_DENIED || result == DARLING_CAMERA_RESULT_CANCELLED)
+		return AVErrorApplicationIsNotAuthorizedToUseDevice;
+	if (result != DARLING_CAMERA_RESULT_OK || DarlingCameraBackendOpenRemote(&m_remoteFd) != DARLING_CAMERA_RESULT_OK)
+		return AVErrorUnknown;
 
 	memset(&config, 0, sizeof(config));
 	config.media = DARLING_PW_MEDIA_VIDEO;
@@ -475,30 +473,29 @@ static BOOL DarlingCameraBufferHasCompleteFrame(const struct darling_pw_buffer *
 	config.height = [m_format darling_height];
 	config.framerate = [m_format darling_framerate];
 
-	memset(&events, 0, sizeof(events));
-	events.version = 1;
 	/* darling_pw_stream_create() takes ownership of the fd on every path. */
 	{
 		int fd = m_remoteFd;
 		m_remoteFd = -1;
-		result = darling_pw_stream_create(&config, fd, &events, self, &m_stream);
+		result = darling_pw_stream_create(&config, fd, NULL, NULL, &m_stream);
 	}
 	if (result != 0)
-		return;
+		return AVErrorUnknown;
 
 	if (darling_pw_stream_wait(m_stream, 2000) < 0)
 	{
 		[self stop];
-		return;
+		return AVErrorUnknown;
 	}
 	atomic_store(&m_running, true);
 	if (pthread_create(&m_thread, NULL, cameraPump, self) != 0)
 	{
 		atomic_store(&m_running, false);
 		[self stop];
-		return;
+		return AVErrorUnknown;
 	}
 	atomic_store(&m_threadValid, true);
+	return 0;
 }
 
 /* videoSettings may ask for a format the converter cannot fill. Fall back to
@@ -509,21 +506,7 @@ static OSType DarlingCameraOutputFormatFromSettings(NSDictionary *videoSettings)
 	OSType requested = number && [number isKindOfClass: [NSNumber class]]
 		? (OSType) [number unsignedIntValue] : kCVPixelFormatType_32BGRA;
 
-	switch (requested)
-	{
-		case kCVPixelFormatType_32BGRA:
-		case kCVPixelFormatType_32RGBA:
-		case kCVPixelFormatType_32ARGB:
-		case kCVPixelFormatType_32ABGR:
-		case kCVPixelFormatType_24RGB:
-		case kCVPixelFormatType_24BGR:
-		case kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange:
-		case kCVPixelFormatType_420YpCbCr8BiPlanarFullRange:
-		case kCVPixelFormatType_420YpCbCr8Planar:
-			return requested;
-		default:
-			return kCVPixelFormatType_32BGRA;
-	}
+	return [DarlingCameraOutputPixelFormats() containsObject: @(requested)] ? requested : kCVPixelFormatType_32BGRA;
 }
 
 static enum darling_camera_output_layout DarlingCameraOutputForPixelFormat(OSType format)
@@ -629,7 +612,7 @@ static CMSampleBufferRef DarlingCameraCreateSampleBuffer(
 {
 	if (!atomic_load(&m_running))
 		return NO;
-	if (![m_connection isEnabled])
+	if (![m_connection darling_deliveryEnabled])
 		return NO;
 	return YES;
 }
@@ -686,15 +669,43 @@ static CMSampleBufferRef DarlingCameraCreateSampleBuffer(
 	atomic_fetch_sub(&m_inFlight, 1);
 }
 
+/* Whether the frame comes too early for the device's activeVideoMinFrameDuration. Frames are kept on a grid of that
+ * duration, so that a rate that doesn't divide the camera's is met on average. */
+- (BOOL)darling_leavesOutFrameAt:(int64_t)ptsNs duration:(int64_t *)durationNs
+{
+	CMTime minimum = m_device ? [m_device activeVideoMinFrameDuration] : kCMTimeInvalid;
+	AVCaptureInput *input = [[[m_connection inputPorts] firstObject] input];
+	if ([input isKindOfClass: [AVCaptureDeviceInput class]])
+	{
+		const CMTime override = [(AVCaptureDeviceInput *)input darling_videoMinFrameDurationOverride];
+		if (CMTIME_IS_NUMERIC(override) && (!CMTIME_IS_NUMERIC(minimum) || CMTimeCompare(override, minimum) > 0))
+			minimum = override;
+	}
+	const int64_t minimumNs = CMTIME_IS_NUMERIC(minimum) ? (int64_t) (CMTimeGetSeconds(minimum) * 1e9) : 0;
+	const int64_t slack = *durationNs / 2;
+
+	if (ptsNs < 0 || minimumNs <= *durationNs + *durationNs / 100)
+	{
+		m_nextPtsNs = -1;
+		return NO;
+	}
+	if (m_nextPtsNs < 0 || ptsNs > m_nextPtsNs + minimumNs || ptsNs < m_nextPtsNs - 2 * minimumNs)
+		m_nextPtsNs = ptsNs;
+	if (ptsNs < m_nextPtsNs - slack)
+		return YES;
+	m_nextPtsNs += minimumNs;
+	*durationNs = minimumNs;
+	return NO;
+}
+
 - (void)deliverFrames
 {
 	while (atomic_load(&m_running))
 	{
 		@autoreleasepool
 		{
-			struct darling_pw_buffer buffer;
+			struct darling_pw_lent_buffer buffer;
 			struct darling_pw_format format;
-			void *cookie = NULL;
 			uint32_t width, height, rateNum, rateDenom;
 			uint8_t *planes[4] = { NULL, NULL, NULL, NULL };
 			uint32_t strides[4] = { 0, 0, 0, 0 };
@@ -708,7 +719,7 @@ static CMSampleBufferRef DarlingCameraCreateSampleBuffer(
 
 			if (darling_pw_stream_lock(m_stream) != 0)
 				break;
-			count = darling_pw_stream_dequeue(m_stream, &buffer, &cookie);
+			count = darling_pw_stream_lend(m_stream, &buffer);
 			if (count <= 0)
 			{
 				darling_pw_stream_unlock(m_stream);
@@ -730,7 +741,7 @@ static CMSampleBufferRef DarlingCameraCreateSampleBuffer(
 			layout = DarlingCameraLayoutForFormat(format.video_format);
 			if (!DarlingCameraBufferHasCompleteFrame(&buffer, layout, width, height))
 			{
-				darling_pw_stream_queue(m_stream, cookie, buffer.filled);
+				darling_pw_stream_lent_queue(m_stream, NULL, 0);
 				darling_pw_stream_unlock(m_stream);
 				continue;
 			}
@@ -739,14 +750,23 @@ static CMSampleBufferRef DarlingCameraCreateSampleBuffer(
 			droppedFrame = (buffer.flags & DARLING_PW_BUFFER_FLAG_CORRUPTED) != 0;
 			if (buffer.flags & DARLING_PW_BUFFER_FLAG_DISCONT)
 				m_lastPtsNs = -1;
+			/* A source can leave its timestamps unset, which shows as a time that stands still. */
+			if (m_lastPtsNs >= 0 && ptsNs <= m_lastPtsNs)
+				ptsNs = -1;
 			if (ptsNs < 0)
 				ptsNs = m_lastPtsNs >= 0 ? m_lastPtsNs + durationNs : -1;
 			if (ptsNs >= 0)
 				m_lastPtsNs = ptsNs;
+			if ([self darling_leavesOutFrameAt: ptsNs duration: &durationNs])
+			{
+				darling_pw_stream_lent_queue(m_stream, NULL, 0);
+				darling_pw_stream_unlock(m_stream);
+				continue;
+			}
 
-			if (DarlingCameraCopyPlanes(&buffer, planes, strides) == 0)
+			if (DarlingCameraCopyPlanes(m_stream, &buffer, planes, strides) == 0)
 				copyBlock = planes[0];
-			darling_pw_stream_queue(m_stream, cookie, buffer.filled);
+			darling_pw_stream_lent_queue(m_stream, NULL, 0);
 			darling_pw_stream_unlock(m_stream);
 
 			if (!copyBlock)
@@ -812,7 +832,7 @@ static CMSampleBufferRef DarlingCameraCreateSampleBuffer(
 	[self release];
 	return nil;
 }
-- (void)start {}
+- (AVError)start { return AVErrorUnknown; }
 - (void)stop {}
 @end
 

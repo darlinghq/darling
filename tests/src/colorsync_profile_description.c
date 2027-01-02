@@ -12,8 +12,14 @@
 // ColorSyncProfile.c): a record for English (United States) wins over the locale's record, the Unicode part of a
 // textDescriptionType wins over its ASCII part, and a profile without a readable 'desc' tag gives a fixed text, not NULL.
 // The current locale is taken to be CFLocaleCopyCurrent(); a NULL or non-profile argument gives NULL.
+// The fixed texts are also the values of kColorSyncMissingDescription and kColorSyncBadDescription; these and
+// kColorSyncDoNotValidateProfiles are looked up with dlsym so that a missing one is named.
+// The constants' values were printed by a program run in a Darling guest that loaded Apple's ColorSync from the
+// macOS 26.6.2 (25G83) shared cache; not checked on 27.0.1.
+// Marker: colorsync-description-constants.
 #include <ColorSync/ColorSync.h>
 #include <CoreFoundation/CoreFoundation.h>
+#include <dlfcn.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -95,6 +101,18 @@ static bool codeOf(CFLocaleRef locale, CFStringRef key, char out[3])
 	CFTypeRef value = CFLocaleGetValue(locale, key);
 	return value && CFGetTypeID(value) == CFStringGetTypeID() && CFStringGetLength(value) == 2 &&
 		CFStringGetCString(value, out, 3, kCFStringEncodingASCII);
+}
+
+// The exported constant of this name has this value.
+static bool constantIs(const char* name, const char* expected)
+{
+	const CFStringRef* constant = dlsym(RTLD_DEFAULT, name);
+	CFStringRef wanted = CFStringCreateWithCString(NULL, expected, kCFStringEncodingASCII);
+	const bool same = constant && *constant && CFEqual(*constant, wanted);
+	if (!same)
+		printf("FAIL %s\n", name);
+	CFRelease(wanted);
+	return same;
 }
 
 int main(void)
@@ -183,6 +201,10 @@ int main(void)
 	CHECK(odd != NULL && descriptionIs(odd, "This profile has a bad description tag"));
 	CFRelease(wrongType);
 
+	CHECK(constantIs("kColorSyncMissingDescription", "This profile has no description tag"));
+	CHECK(constantIs("kColorSyncBadDescription", "This profile has a bad description tag"));
+	CHECK(constantIs("kColorSyncDoNotValidateProfiles", "com.apple.ColorSync.DoNotValidateProfiles"));
+
 	CHECK(ColorSyncProfileCopyDescriptionString(NULL) == NULL);
 	CHECK(ColorSyncProfileCopyDescriptionString((ColorSyncProfileRef) CFSTR("not a profile")) == NULL);
 
@@ -193,6 +215,6 @@ int main(void)
 	CFRelease(odd);
 
 	if (g_failures == 0)
-		printf("PASS\n");
+		printf("PASS: colorsync-description-constants\n");
 	return g_failures != 0;
 }

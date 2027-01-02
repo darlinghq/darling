@@ -22,6 +22,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <CoreAudio/AudioHardware.h>
 #include <CoreFoundation/CFString.h>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <vector>
 #include "AudioHardwareStream.h"
@@ -52,8 +53,9 @@ public:
 	virtual OSStatus removePropertyListener(const AudioObjectPropertyAddress* inAddress,
 		AudioObjectPropertyListenerProc inListener, void* inClientData);
 	
+	// owner, if any, is released when the ID is destroyed and the last stream that uses it is gone.
 	OSStatus createIOProcID(AudioDeviceIOProc inProc, void* inClientData,
-		AudioDeviceIOProcID* outIOProcID);
+		AudioDeviceIOProcID* outIOProcID, std::shared_ptr<void> owner = nullptr);
 	OSStatus destroyIOProcID(AudioDeviceIOProcID inIOProcID);
 	
 	virtual OSStatus start(AudioDeviceIOProcID inProcID,
@@ -67,8 +69,9 @@ public:
 	
 	virtual OSStatus getNearestStartTime(AudioTimeStamp* ioRequestedStartTime,
 		UInt32 inFlags);
-	virtual OSStatus setBufferSize(uint32_t bufferSize);
-	uint32_t bufferSize() const { return m_bufferSize; }
+	// The IO size is a number of frames; the bytes follow from the device's current format.
+	uint32_t bufferFrames() const { return m_bufferFrames; }
+	uint32_t bufferSize() const { return m_bufferFrames * m_asbd.mBytesPerFrame; }
 
 	AudioObjectID id() const { return m_myId; }
 	virtual bool isInputDevice() const { return false; }
@@ -96,16 +99,26 @@ protected:
 protected:
 	AudioObjectID m_myId;
 	std::mutex m_procMutex;
-	std::map<AudioDeviceIOProcID, std::pair<AudioDeviceIOProc, void*>> m_proc;
+	struct IOProc
+	{
+		AudioDeviceIOProc proc;
+		void* clientData;
+		std::shared_ptr<void> owner;
+	};
+	std::map<AudioDeviceIOProcID, IOProc> m_proc;
 	int m_nextProcId = 1;
 	
-	std::map<AudioDeviceIOProcID, std::unique_ptr<AudioHardwareStream>> m_streams;
-	uint32_t m_bufferSize = 8192;
+	// Shared: a stop that waits for its IOProc holds the stream without holding m_procMutex.
+	std::map<AudioDeviceIOProcID, std::shared_ptr<AudioHardwareStream>> m_streams;
+	uint32_t m_bufferFrames = 1024;
 
 	CFStringRef m_name = CFSTR("unknown"), m_uid = CFSTR("unknown"), m_manufacturer = CFSTR("unknown"), m_modelUid = CFSTR("unknown");
 	AudioStreamBasicDescription m_asbd = {};
 	AudioHardwareListenerRegistry m_listeners;
 };
+
+// The object with the ID, or null. A stream has no object of its own.
+__attribute__((visibility("hidden"))) AudioHardwareImpl* GetObject(AudioObjectID objID);
 
 #endif /* AUDIOHARDWAREIMPL_H */
 

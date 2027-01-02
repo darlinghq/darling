@@ -61,5 +61,33 @@ add_framework(ImageCaptureCore
     DEPENDENCIES
         system
         objc
+        CoreFoundation
+        CoreServices
         Foundation
+        CoreGraphics
+        ImageIO
+        DarlingScanner
 )
+
+# The headers of the scanner backend (ScannerSupport), with the host adapter's types.
+target_include_directories(ImageCaptureCore PRIVATE
+    ${CMAKE_SOURCE_DIR}/src/startup/mldr/elfcalls
+    ${CMAKE_SOURCE_DIR}/src/startup/mldr/host-sane
+    ${CMAKE_CURRENT_SOURCE_DIR}/../ScannerSupport
+)
+
+if (ENABLE_TESTS)
+	set(DARLING_TEST_RUNNER "darling;exec" CACHE STRING
+		"Command list used to execute Darwin regression programs")
+	foreach (arch IN ITEMS x86_64 i386)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif ()
+		set(test imagecapturecore_constants_${arch})
+		add_darling_executable(${test} ARCHS ${arch} SOURCES ${CMAKE_SOURCE_DIR}/tests/src/imagecapturecore_constants.m)
+		target_compile_options(${test} PRIVATE -fobjc-arc)
+		target_link_libraries(${test} objc Foundation ImageCaptureCore)
+		add_test(NAME ${test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${test}>)
+		set_tests_properties(${test} PROPERTIES TIMEOUT 90)
+	endforeach ()
+endif ()

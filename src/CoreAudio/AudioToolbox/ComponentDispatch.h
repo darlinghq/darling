@@ -38,9 +38,13 @@ void assignParams(ComponentParameters* cp, size_t totalArgs, size_t argumentInde
 template <typename ...Args>
 OSStatus dispatchCall(AudioComponentInstance inUnit, SInt16 sel, Args... args)
 {
+    if (!inUnit)
+        return paramErr;
     if (AudioComponentManager::isOurInstance(inUnit))
     {
         AudioComponentPlugInInterface* iface = AudioComponentManager::instance()->instanceInterface(inUnit);
+        if (!iface || !iface->Lookup)
+            return badComponentInstance;
         AudioComponentMethod method = iface->Lookup(sel);
         if (method != nullptr)
             {
@@ -62,7 +66,8 @@ OSStatus dispatchCall(AudioComponentInstance inUnit, SInt16 sel, Args... args)
         if constexpr (totalArgs > 1)
             assignParams(cp, totalArgs, 1, args...);
 
-        cp->paramSize = totalArgs * sizeof(long);
+        // the size of the arguments without the instance (Inside Macintosh: More Macintosh Toolbox, chapter 6)
+        cp->paramSize = sizeof...(Args) * sizeof(long);
         cp->what = sel;
         cp->flags = 0;
 

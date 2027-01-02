@@ -44,6 +44,7 @@
 #import <UserNotifications/UNPushNotificationTrigger.h>
 #import <UserNotifications/UNTimeIntervalNotificationTrigger.h>
 #import <UserNotifications/_UNNotificationServiceExtensionRemoteContext.h>
+#import <UserNotifications/UNNotificationActionIcon.h>
 #import <UserNotifications/UNNotificationAction.h>
 #import <UserNotifications/UNTextInputNotificationAction.h>
 #import <UserNotifications/UNNotificationSettings.h>

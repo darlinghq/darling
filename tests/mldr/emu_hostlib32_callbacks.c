@@ -44,20 +44,39 @@ enum { T_VOID, T_INT, T_LL, T_DOUBLE, T_FLOAT, T_SHORT, T_INT_PTR, T_CB_MIXED, T
 #define FUNC(res, first_param, n, nm) { .kind = EMU_HL_FUNCTION, .ref = (res), .first = (first_param), .count = (n), \
 	.name = (nm) }
 
+// The names of the description, each in a slot of its own; a name is the offset of its slot
+#define NAME_SIZE 32
+#define NAME(slot) ((slot) * NAME_SIZE)
+static const char g_names[][NAME_SIZE] = {
+	[T_VOID] = "void",
+	[T_INT] = "int",
+	[T_LL] = "long long",
+	[T_DOUBLE] = "double",
+	[T_FLOAT] = "float",
+	[T_SHORT] = "short",
+	[T_INT_PTR] = "int *",
+	[T_CB_MIXED] = "cb_mixed",
+	[T_CB_MANY] = "cb_many",
+	[T_CB_DOUBLE] = "cb_double",
+	[T_CB_FLOAT] = "cb_float",
+	[T_CB_LL] = "cb_ll",
+	[T_CB_PTR] = "cb_ptr",
+};
+
 static const struct emu_hl_type g_types[T_COUNT] = {
-	[T_VOID] = { .kind = EMU_HL_VOID, .name = "void" },
-	[T_INT] = SCALAR(EMU_HL_SINT, 4, "int"),
-	[T_LL] = SCALAR(EMU_HL_SINT, 8, "long long"),
-	[T_DOUBLE] = SCALAR(EMU_HL_FLOAT, 8, "double"),
-	[T_FLOAT] = SCALAR(EMU_HL_FLOAT, 4, "float"),
-	[T_SHORT] = SCALAR(EMU_HL_SINT, 2, "short"),
-	[T_INT_PTR] = { .kind = EMU_HL_POINTER, .ref = T_INT, .size = SZ(4, 8, 4), .align = SZ(4, 8, 4), .name = "int *" },
-	[T_CB_MIXED] = FUNC(T_INT, 0, 6, "cb_mixed"),
-	[T_CB_MANY] = FUNC(T_INT, 6, 20, "cb_many"),
-	[T_CB_DOUBLE] = FUNC(T_DOUBLE, 26, 2, "cb_double"),
-	[T_CB_FLOAT] = FUNC(T_FLOAT, 28, 1, "cb_float"),
-	[T_CB_LL] = FUNC(T_LL, 29, 1, "cb_ll"),
-	[T_CB_PTR] = FUNC(T_INT, 30, 1, "cb_ptr"),
+	[T_VOID] = { .kind = EMU_HL_VOID, .name = NAME(T_VOID) },
+	[T_INT] = SCALAR(EMU_HL_SINT, 4, NAME(T_INT)),
+	[T_LL] = SCALAR(EMU_HL_SINT, 8, NAME(T_LL)),
+	[T_DOUBLE] = SCALAR(EMU_HL_FLOAT, 8, NAME(T_DOUBLE)),
+	[T_FLOAT] = SCALAR(EMU_HL_FLOAT, 4, NAME(T_FLOAT)),
+	[T_SHORT] = SCALAR(EMU_HL_SINT, 2, NAME(T_SHORT)),
+	[T_INT_PTR] = { .kind = EMU_HL_POINTER, .ref = T_INT, .size = SZ(4, 8, 4), .align = SZ(4, 8, 4), .name = NAME(T_INT_PTR) },
+	[T_CB_MIXED] = FUNC(T_INT, 0, 6, NAME(T_CB_MIXED)),
+	[T_CB_MANY] = FUNC(T_INT, 6, 20, NAME(T_CB_MANY)),
+	[T_CB_DOUBLE] = FUNC(T_DOUBLE, 26, 2, NAME(T_CB_DOUBLE)),
+	[T_CB_FLOAT] = FUNC(T_FLOAT, 28, 1, NAME(T_CB_FLOAT)),
+	[T_CB_LL] = FUNC(T_LL, 29, 1, NAME(T_CB_LL)),
+	[T_CB_PTR] = FUNC(T_INT, 30, 1, NAME(T_CB_PTR)),
 };
 
 #define MIXED_PARAMS T_INT, T_INT_PTR, T_DOUBLE, T_LL, T_FLOAT, T_SHORT
@@ -72,7 +91,7 @@ static const uint16_t g_params[] = {
 };
 
 static const struct emu_hl_library g_lib = {
-	.name = "callbacks_test", .soname = "libtest.so", .types = g_types, .ntypes = T_COUNT, .params = g_params,
+	.name = "callbacks_test", .soname = "libtest.so", .strings = g_names[0], .types = g_types, .ntypes = T_COUNT, .params = g_params,
 };
 
 enum { FN_MIXED = 0x1000, FN_MANY = 0x1010, FN_DOUBLE = 0x1020, FN_FLOAT = 0x1030, FN_LL = 0x1040, FN_PTR = 0x1050,

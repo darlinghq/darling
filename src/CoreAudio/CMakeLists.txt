@@ -31,9 +31,11 @@ set(FRAMEWORK_COREAUDIO_VERSION "A")
 
 add_subdirectory(CoreAudio)
 add_subdirectory(AudioToolbox)
+add_subdirectory(FluidSynth)
 add_subdirectory(CoreAudioComponent)
 add_subdirectory(AFAVFormatComponent)
 add_subdirectory(AudioFileTools)
+add_subdirectory(coreaudiod)
 
 generate_sdk_framework(AudioToolbox
     VERSION ${FRAMEWORK_AUDIOTOOLBOX_VERSION}

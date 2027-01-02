@@ -17,7 +17,37 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <Foundation/NSObject.h>
+#import <Foundation/Foundation.h>
 
-@interface WebDataSource : NSObject
+@class WebDataSourcePrivate;
+@class WebFrame;
+@class WebArchive;
+@class WebResource;
+
+@protocol WebDocumentRepresentation
+- (NSString *)title;
+- (NSString *)documentSource;
+- (BOOL)canProvideDocumentSource;
+@end
+
+@interface WebDataSource : NSObject {
+@private
+    WebDataSourcePrivate *_private;
+}
+- (instancetype)initWithRequest:(NSURLRequest *)request;
+- (NSData *)data;
+- (id<WebDocumentRepresentation>)representation;
+- (WebFrame *)webFrame;
+- (NSURLRequest *)initialRequest;
+- (NSMutableURLRequest *)request;
+- (NSURLResponse *)response;
+- (NSString *)textEncodingName;
+- (BOOL)isLoading;
+- (NSString *)pageTitle;
+- (NSURL *)unreachableURL;
+- (WebArchive *)webArchive;
+- (WebResource *)mainResource;
+- (NSArray *)subresources;
+- (WebResource *)subresourceForURL:(NSURL *)URL;
+- (void)addSubresource:(WebResource *)subresource;
 @end

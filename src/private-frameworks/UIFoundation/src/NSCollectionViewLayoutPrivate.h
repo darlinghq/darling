@@ -41,3 +41,8 @@
 - (void) _collectionViewLayout: (NSCollectionViewLayout *) layout
       didInvalidateWithContext: (NSCollectionViewLayoutInvalidationContext *) context;
 @end
+
+@interface NSCollectionViewUpdateItem (UIFoundationPrivate)
+- (instancetype) _initWithAction: (NSCollectionUpdateAction) action
+                          before: (NSIndexPath *) before after: (NSIndexPath *) after;
+@end

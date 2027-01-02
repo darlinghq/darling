@@ -20,6 +20,9 @@
 	.set _GetMainDevice, 0xAA2A
 	.set _GetGDevice, 0xAA32
 	.set _TestDeviceAttribute, 0xAA2C
+	.set _NewRgn, 0xA8D8
+	.set _DisposeRgn, 0xA8D9
+	.set _DeviceLoop, 0xABCA
 	.set GD_FLAGS, 20		| GDevice: gdFlags
 	.set GD_PMAP, 22		| gdPMap
 	.set GD_RECT, 34		| gdRect (top, left, bottom, right)
@@ -33,8 +36,8 @@
 	.set JT_LENGTH, 8
 | The A5 world. Below A5: the QuickDraw globals InitGraf fills (130 bytes, ending with thePort at -4(A5)), then the application's.
 	.set G_QD_THEPORT, -4
-	.set G_RECORD, -176		| the result record, RECORD_SIZE bytes
-	.set G_WINDOW, -180		| long: the window
+	.set G_RECORD, -192		| the result record, RECORD_SIZE bytes
+	.set G_WINDOW, -196		| long: the window
 	.set G_PB, -328			| an HFS parameter block, 128 bytes
 	.set BELOW_A5, 336
 	.set ABOVE_A5, JT_OFFSET + JT_LENGTH
@@ -55,8 +58,16 @@
 	.set R_CTPTR, 36			| long: its master pointer, the ColorTable record's address
 	.set R_CTSIZE, 40		| word: ctSize read through it
 	.set R_PAD, 42
-	.set RECORD_SIZE, 44
+	.set R_LOOP_CALLS, 44		| word: calls of DeviceLoop's drawing procedure
+	.set R_LOOP_DEPTH, 46		| word: screen depth passed to the procedure
+	.set R_LOOP_FLAGS, 48		| word: device attribute flags passed to the procedure
+	.set R_LOOP_PAD, 50
+	.set R_LOOP_DEVICE, 52		| long: target device passed to the procedure
+	.set R_LOOP_DATA, 56		| long: unchanged userData passed to the procedure
+	.set RECORD_SIZE, 60
 	.set RECORD_MAGIC, 0x47445631
+	.set CALLBACK_DATA, 0x13572468
+	.set ALL_DEVICES, 4
 	.set PB_SIZE, 128
 	.set IO_NAMEPTR, 18
 	.set IO_PERMSSN, 27

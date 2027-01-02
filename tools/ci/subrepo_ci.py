@@ -40,7 +40,7 @@ FIXED_SLICES = ("host", "native")  # slices of units that do not depend on the s
 TRIPLES = {"x86_64": "x86_64-apple-darwin20", "arm64": "aarch64-apple-darwin20", "i386": "i386-apple-darwin20"}
 # the files of a host-tools-build directory (src/CMakeLists.txt copies them into the build tree)
 HOST_TOOLS = ["ld64/{t}-ld", "ar/{t}-ar", "ar/{t}-ranlib", "misc/lipo", "misc/{t}-install_name_tool",
-              "buildtools/elfdep", "buildtools/getuuid", "buildtools/adhoc-sign", "buildtools/iconset2icns",
+              "buildtools/elfdep", "buildtools/getuuid", "buildtools/adhoc-sign", "buildtools/iconset2icns", "buildtools/macho-interface",
               "wrapgen/wrapgen", "rtsig"]
 FAT_MAGICS = {b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca", b"\xca\xfe\xba\xbf", b"\xbf\xba\xfe\xca"}
 MACHO_MAGICS = {b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xcf\xfa\xed\xfe",
@@ -104,10 +104,40 @@ def expand_unit(name, u):
 
 def expand_dirs_unit(name, e):
     """A unit of directories added with darling_add_unit(<name> <dir>): its build tree and its install are packed, so
-    that later units import it instead of building it. e: dirs, and deps (the units that its dirs link against)."""
-    return {"mode": "unit", "cmake_unit": name, "dirs": e["dirs"], "paths": e["dirs"], "group": e.get("group", "fw"),
+    that later units import it instead of building it. e: dirs, deps (the units that its dirs link against), and
+    extra_paths (sources outside dirs that its dirs compile, which its key covers too)."""
+    return {"mode": "unit", "cmake_unit": name, "dirs": e["dirs"], "paths": e["dirs"] + e.get("extra_paths", []), "group": e.get("group", "fw"),
             "arches": e.get("arches", ["x86_64", "arm64", "i386"]),
             "hard": ["sysroot", "toolchain"] + e.get("deps", [])}
+
+
+UNIT_LISTS = ("src/CMakeLists.txt", "src/frameworks/CMakeLists.txt", "src/private-frameworks/CMakeLists.txt")
+
+
+def added_units(root):
+    """unit -> directories, from the darling_add_unit() calls of the tree; "" -> those of plain add_subdirectory()"""
+    added = {}
+    for rel in UNIT_LISTS:
+        with open(os.path.join(root, rel)) as f:
+            calls = re.findall(r"^\s*(?:darling_add_unit\(([\w.+-]+)\s+|add_subdirectory\()(\$\{CMAKE_SOURCE_DIR\}/)?([\w./+-]+)", f.read(), re.M)
+        for name, top, d in calls:
+            added.setdefault(name, set()).add(os.path.normpath(d if top else os.path.join(os.path.dirname(rel), d)))
+    return added
+
+
+def inside(path, others):
+    return any((path + "/").startswith(o + "/") for o in others)
+
+
+def key_unlisted_dirs(units, added):
+    """The rest of the tree builds the directories that are in no unit, or in one that is not in the tables yet, so
+    they belong in its key: without them a change there would find the old pack in the store. Not a directory that
+    holds those of units (src/frameworks): the rest would be built again for a change in any of them."""
+    known = {u.get("cmake_unit", n) for n, u in units.items()}
+    keyed = {p for u in units.values() if u.get("darwin", True) for p in u.get("paths", [])}
+    unlisted = {d for name, dirs in added.items() if name not in known for d in dirs}
+    units["rest"]["paths"] = sorted(set(units["rest"]["paths"]).union(UNIT_LISTS, (
+        d for d in unlisted if not inside(d, keyed) and not any(inside(p, [d]) for p in keyed))))
 
 
 def load_units(path):
@@ -126,6 +156,7 @@ def load_units(path):
                 units[n]["hard"] = sorted(set(units[n]["hard"]) | set(e["deps"]))
             else:
                 units[n] = expand_dirs_unit(n, e)
+        key_unlisted_dirs(units, added_units(os.path.join(os.path.dirname(extra), "..", "..")))
     cfg["units"] = units
     cfg.setdefault("pipeline_arches", ["x86_64", "arm64", "i386"])
     return cfg
@@ -248,41 +279,80 @@ def release_assets(repo, tag):
     return None if assets is None else {x["name"] for x in assets}
 
 
+def base_units(cfg):
+    """The units that one job of a slice builds for all the later ones: those that "base" in units.json names and the
+    units of directories that they depend on. frameworks.json does not list foundation for the frameworks outside the
+    base that link it, so their `hard` does not bring it."""
+    if not cfg.get("base"):
+        return set()
+    if "base_units" not in cfg:
+        bad = [n for n in cfg["base"] if cfg["units"].get(n, {}).get("mode") != "unit"]
+        if bad:
+            sys.exit('units.json: "base" names %s: not a unit of mode "unit"' % ", ".join(bad))
+        seen, todo = set(), list(cfg["base"])
+        while todo:
+            d = todo.pop()
+            if d not in seen:
+                seen.add(d)
+                todo += cfg["units"][d].get("hard", [])
+        cfg["base_units"] = {d for d in seen if cfg["units"][d].get("mode") == "unit"}
+    return cfg["base_units"]
+
+
+def job_group(cfg, unit):
+    """The group of the job that builds a unit; the store keeps the unit in the release of its own group."""
+    return "base" if unit in base_units(cfg) else cfg["units"][unit].get("group", unit)
+
+
 def layer_of(cfg, unit, memo=None):
     """The job layer of a unit: after its dependencies, at most MAX_LAYERS - 2 (the units deeper than that build
     what they link against that is not restored, as every unit that it depends on may be at the same layer); the
-    rest of the tree and leaf units are last."""
+    rest of the tree and leaf units are last. The base is at layer 2 and the other frameworks come after it."""
     memo = {} if memo is None else memo
     if unit not in memo:
-        deps = [d for d in cfg["units"][unit].get("hard", []) if not cfg["units"][d].get("pseudo")]
+        u, base = cfg["units"][unit], base_units(cfg)
+        deps = [d for d in u.get("hard", []) if not cfg["units"][d].get("pseudo")]
         natural = 1 + max((layer_of(cfg, d, memo) for d in deps), default=-1)
-        memo[unit] = MAX_LAYERS - 1 if (unit == "rest" or cfg["units"][unit].get("leaf")) else min(natural, MAX_LAYERS - 2)
+        if base and u.get("group") == "fw":
+            natural = max(natural, 3)
+        if unit == "rest" or u.get("leaf"):
+            memo[unit] = MAX_LAYERS - 1
+        else:
+            memo[unit] = 2 if unit in base else min(natural, MAX_LAYERS - 2)
     return memo[unit]
 
 
 def imported_closure(cfg, units, arch=None):
     """Every unit that the jobs of these units restore: all that they depend on, directly or through others, that is at
-    an earlier layer (those at the layer of the unit, which only the cap makes, are built in the job)."""
-    memo, out = {}, set()
+    an earlier layer (those at the layer of the unit, which only the cap makes, are built in the job). A framework,
+    a unit of the base, or one that depends on a unit of the base, restores the whole base. The given units are never
+    among the restored ones."""
+    memo, out, base = {}, set(), base_units(cfg)
     for u in units:
         mine, seen, todo = layer_of(cfg, u, memo), set(), list(cfg["units"][u].get("hard", []))
         if cfg["units"][u].get("imports_all"):
             # the rest of the tree builds and installs what is not a unit, so every unit is imported, though its key
             # depends on the ones it links against only
             todo += [n for n, x in cfg["units"].items() if x.get("mode") in IMPORTED_MODES]
+        if u in base or cfg["units"][u].get("group") == "fw":
+            todo += base
         while todo:
             d = todo.pop()
             if d in seen or cfg["units"][d].get("pseudo") or (arch and not has_slice(cfg, d, arch)):
                 continue
             seen.add(d)
             todo += cfg["units"][d].get("hard", [])
-        out |= {d for d in seen if layer_of(cfg, d, memo) < mine}
-    return out
+            if d in base:
+                todo += base - seen
+        out |= {d for d in seen if layer_of(cfg, d, memo) < mine or {u, d} <= base}
+    return out - set(units)
 
 
 def check_plan(cfg, entries, layers):
     """What the jobs rely on: every dependency of a unit that has to be built is in the store or built by a job of
-    an earlier layer, every unit it restores has an entry for its slice, and no two jobs name their artifact alike (the second would replace the first)."""
+    an earlier layer (or, in the base, by the same job), every unit it restores has an entry for its slice, what a job
+    restores from its own layer is in the store, and no two jobs name their artifact alike (the second would replace
+    the first)."""
     by = {(e["unit"], e["arch"]): e for e in entries}
     problems = []
     for e in entries:
@@ -299,13 +369,20 @@ def check_plan(cfg, entries, layers):
                 problems.append("%s %s needs %s, which has no entry for its slice" % (e["unit"], e["arch"], d))
             elif cfg["units"][d].get("leaf"):
                 problems.append("%s %s depends on leaf unit %s, which cannot be imported" % (e["unit"], e["arch"], d))
-            elif dep["layer"] > e["layer"] or (dep["layer"] == e["layer"] and e["layer"] != MAX_LAYERS - 2):
+            elif dep["layer"] > e["layer"] or (dep["layer"] == e["layer"] and e["layer"] != MAX_LAYERS - 2
+                                               and not {d, e["unit"]} <= base_units(cfg)):
                 problems.append("%s %s (layer %d) needs %s (layer %d), which is not built before it"
                                 % (e["unit"], e["arch"], e["layer"], d, dep["layer"]))
         # what the job restores (cmd_restore_deps), which for `rest` is every unit that has the slice
         for d in sorted(imported_closure(cfg, [e["unit"]], e["arch"])):
             if cfg["units"][d].get("mode", "install") != "install" and (d, slice_of(cfg, d, e["arch"])) not in by:
                 problems.append("%s %s restores %s, which has no entry for its slice" % (e["unit"], e["arch"], d))
+    for j in (j for layer in layers for j in layer):
+        for d in sorted(imported_closure(cfg, json.loads(j["units"]), j["arch"])):
+            dep = by.get((d, slice_of(cfg, d, j["arch"])))
+            if dep and dep["layer"] == j["layer"] and not dep["hit"]:
+                problems.append("the %s job of %s restores %s of its own layer, which is not in the store"
+                                % (j["group"], j["arch"], d))
     names = collections.Counter((j["arch"], j["layer"], j["group"], j["shard"]) for layer in layers for j in layer)
     problems += ["two jobs would upload the artifact %s" % (k,) for k, n in names.items() if n > 1]
     if problems:
@@ -341,7 +418,7 @@ def cmd_plan(a):
                                         "runs_on": "ubuntu-24.04-arm" if arch == "arm64" else "ubuntu-latest"})
                 else:
                     build_arch = u.get("built_with", arch) if arch in FIXED_SLICES else arch
-                    groups.setdefault((layer, u.get("group", unit), build_arch), []).append(unit)
+                    groups.setdefault((layer, job_group(cfg, unit), build_arch), []).append(unit)
     # A unit is built after the units it depends on: one list of jobs per layer, and one such list of layers per
     # slice, which are separate pipelines (no unit imports a unit of another slice). A group of units of one layer
     # is cut into shards of about the same cost, one job each.
@@ -351,7 +428,7 @@ def cmd_plan(a):
         if ly >= MAX_LAYERS:
             sys.exit("more than %d layers of units" % MAX_LAYERS)
         pipeline = pipelines.setdefault(ar, [[] for _ in range(MAX_LAYERS)])
-        for k, shard in shards_of(cfg, g, sorted(set(us)), table):
+        for k, shard in shards_of(cfg, g, ly, sorted(set(us)), table):
             pipeline[ly].append({"group": g, "arch": ar, "layer": ly, "shard": k, "units": json.dumps(shard)})
     for ar in cfg["pipeline_arches"]:
         pipelines.setdefault(ar, [[] for _ in range(MAX_LAYERS)])
@@ -374,33 +451,39 @@ def lpt(units, costs, n):
     return [sorted(b[1]) for b in bins]
 
 
+def shard_count(cfg, group, layer):
+    """How many shards the units of a group are cut into at a layer: "<group>/<layer>" of units.json, else "<group>"."""
+    shards = cfg.get("shards", {})
+    return shards.get("%s/%d" % (group, layer), shards.get(group, 1))
+
+
 def make_shard_table(cfg, costs):
     """The shard of every unit, from all the units of its group and layer (not from the ones that happen to be
     missing): written to shards.json and committed, so that the shard of a unit does not change when others are
     added, removed or rebuilt. A unit that is not in the table has a shard from a hash of its name."""
     table = {}
-    for group, n in sorted(cfg.get("shards", {}).items()):
+    for group in sorted({key.split("/")[0] for key in cfg.get("shards", {})}):
         by_layer = collections.defaultdict(list)
         for name, u in cfg["units"].items():
-            if u.get("group", name) == group and not u.get("pseudo"):
+            if not u.get("pseudo") and job_group(cfg, name) == group:
                 by_layer[layer_of(cfg, name)].append(name)
         for layer, units in sorted(by_layer.items()):
-            for k, shard in enumerate(lpt(units, costs, n)):
+            for k, shard in enumerate(lpt(units, costs, shard_count(cfg, group, layer))):
                 table.update({u: k for u in shard})
     return table
 
 
-def shard_of(cfg, group, unit, table):
-    n = max(1, cfg.get("shards", {}).get(group, 1))
+def shard_of(cfg, group, layer, unit, table):
+    n = shard_count(cfg, group, layer)
     return table.get(unit, zlib.crc32(unit.encode()) % n) % n
 
 
-def shards_of(cfg, group, units, table):
+def shards_of(cfg, group, layer, units, table):
     """The jobs of the units that have to be built: the units of one shard make one job. A shard with no unit to
     build makes no job, and the shard of a unit is its own (shards.json), whatever else is built."""
     by_shard = collections.defaultdict(list)
     for u in units:
-        by_shard[shard_of(cfg, group, u, table)].append(u)
+        by_shard[shard_of(cfg, group, layer, u, table)].append(u)
     return sorted(by_shard.items())
 
 
@@ -642,12 +725,16 @@ PACK_EXCLUDE = ["*.o", "*.d", "*.dSYM", "*.dSYM/*", "*/CMakeFiles/*", "*/cmake_i
 def unit_buildtree_names(build, description, dirs, u):
     """What a unit puts in its pack of the build tree: its description, the files of its directories, and the
     "build_paths" of its definition, which its targets write outside their directories (the certificate bundle
-    of openssl_certificates is made in <build>/certs and installed by the hostcerts directory of `rest`)."""
+    of openssl_certificates is made in <build>/certs and installed by the hostcerts directory of `rest`).
+    A build path is a directory or a single file."""
     names = [description]
     for d in dirs:
         names += buildtree_names(build, PACK_EXCLUDE, [], os.path.join(build, d))
     for p in u.get("build_paths", []):
-        names += buildtree_names(build, [], [], os.path.join(build, p))
+        path = os.path.join(build, p)
+        if not os.path.exists(path):
+            print("%s: no build path %s" % (description, p))
+        names += [p] if os.path.isfile(path) else buildtree_names(build, [], [], path)
     return names
 
 

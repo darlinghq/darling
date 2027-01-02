@@ -57,8 +57,14 @@ const CFStringRef _kLSExecutableFormatMachOKey = CFSTR("LSExecutableMachOFormat"
 const CFStringRef _kLSExecutableFormatCFMKey = CFSTR("LSExecutableCFMFormat");
 
 const CFStringRef _kLSASNKey = CFSTR("LSASN");
+// Value read from the macOS 26.6.2 (25G83) shared cache by a program run in a Darling guest.
+// Only the key: no item is returned for it.
+const CFStringRef _kLSParentASNKey = CFSTR("LSParentASN");
 
 const CFStringRef kLSItemContentType = CFSTR("LSItemContentType");
+// Value observed via clean-room black-box probe (in6-probe7-20261226, p-contactsui-cs) on macOS 26.
+// Only the key string is provided; no behavior is claimed.
+const CFStringRef LSReferrerURLKey = CFSTR("ReferrerURL");
 
 const CFStringRef kLSSharedFileListFavoriteItems = CFSTR("com.apple.LSSharedFileList.FavoriteItems");
 const CFStringRef kLSSharedFileListFavoriteVolumes = CFSTR("com.apple.LSSharedFileList.FavoriteVolumes");
@@ -255,3 +261,11 @@ const CFStringRef kUTTypeX509Certificate = CFSTR("public.x509-certificate");
 const CFStringRef kUTTypeElectronicPublication = CFSTR("org.idpf.epub-container");
 const CFStringRef kUTTypeLog = CFSTR("public.log");
 const CFStringRef kUTTypeDevice = CFSTR("public.device");
+
+// Key of a private LaunchServices dictionary. The string was read from the exported constant on macOS 26.7.3
+// (black-box observation).
+const CFStringRef _kLSExecutableFilenameLowerCaseKey = CFSTR("LSExecutableFilenameLowerCaseKey");
+const CFStringRef _kLSLaunchBeforeTranslocationLaunchBundlePathKey = CFSTR("LSLaunchBeforeTranslocationLaunchBundlePathKey");
+const CFStringRef _kLSOpenOptionAddToRecentsKey = CFSTR("_kLSOpenOptionAddToRecentsKey");
+const CFStringRef _kLSOpenOptionHideKey = CFSTR("_kLSOpenOptionHideKey");
+const CFStringRef _kLSApplicationTypeToRestoreKey = CFSTR("LSApplicationTypeToRestore");

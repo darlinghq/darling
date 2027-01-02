@@ -27,6 +27,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <functional>
 #include <memory>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 class PADispatchMainLoop;
@@ -60,6 +61,7 @@ public:
 	// Runs the block on the PulseAudio queue and waits for it (directly, if already on that queue).
 	void syncPA(const std::function<void()>& block);
 	bool onPAQueue() const { auto l = loop(); return l && l->onQueue(); }
+	std::shared_ptr<PADispatchMainLoop> paLoop() const { return loop(); }
 	// The PulseAudio sink/source streams connect to; nullptr selects the server default.
 	virtual const char* paDeviceName() const { return nullptr; }
 	OSStatus start(AudioDeviceIOProcID inProcID, AudioTimeStamp* ioRequestedStartTime, UInt32 inFlags) override;
@@ -68,11 +70,26 @@ public:
 	// Set by output streams: frames queued ahead of the block being rendered, 0 if not measured yet.
 	void setMeasuredOutputLatency(uint32_t frames) { m_measuredOutputLatency.store(frames, std::memory_order_relaxed); }
 
-	// Synchronously (re)enumerates PulseAudio sinks/sources, creating/removing
-	// AudioHardwareImplPADevice entries in PAGetObjectMap() as needed. Safe to
-	// call repeatedly (e.g. on every kAudioHardwarePropertyDevices query, or
-	// whenever PulseAudio reports a sink/source change).
-	void refreshDeviceList();
+	OSStatus addPropertyListener(const AudioObjectPropertyAddress* inAddress,
+		AudioObjectPropertyListenerProc inListener, void* inClientData) override;
+
+	// Synchronously (re)enumerates PulseAudio sinks/sources, adding
+	// AudioHardwareImplPADevice entries to PAGetObjectMap() and marking the ones that are
+	// gone as dead, and tells the listeners what changed. Safe to call repeatedly (e.g. on
+	// every kAudioHardwarePropertyDevices query, or whenever PulseAudio reports a sink/source
+	// change). When the server does not answer, the list stays as it was and false is
+	// returned. On the PulseAudio queue, which can't wait for the server, the refresh is
+	// only scheduled.
+	bool refreshDeviceList();
+
+	// False once the sink or source behind the object has gone away.
+	bool isAlive() const { return m_alive.load(); }
+
+	// Called by a stream on the PulseAudio queue when the server has ended it. All IO of the
+	// device in this process stops, and the listeners are told.
+	void streamFailed(uint32_t serial);
+	// Called by a stream when the server ran out of, or could not take, data.
+	void streamOverloaded();
 
 	// All currently-known dynamically-discovered device AudioObjectIDs
 	// (does not include the 3 fixed role IDs +1/+2/+3).
@@ -94,8 +111,26 @@ private:
 	// Seeded so dynamically discovered device IDs never collide with the 4
 	// fixed IDs (0..3: system object, default-output, default-input, event-output).
 	static PADeviceRegistry& registry();
+	// Refreshes the list and tells the listeners about default devices that changed.
+	void handleServerChange();
+	void announceDefaults();
+	void reconnect();
+	static void contextStateChanged(pa_context* c, void* self);
 private:
+	// Changed only on the loop once the loop is published, so code on the loop reads it without a lock.
 	pa_context* m_context = nullptr;
+	std::atomic<bool> m_contextDead{false};
+	std::atomic<bool> m_reconnecting{false};
+	// The connection that reports changes of the server (guarded by the refresh mutex).
+	pa_context* m_subscribed = nullptr;
+	// Guards the default device state below.
+	std::mutex m_defaultsMutex;
+	// The default output [0] and input [1] last looked up, and last told to the listeners.
+	AudioObjectID m_lastDefault[2] = {};
+	AudioObjectID m_announcedDefault[2] = {};
+	bool m_haveAnnounced[2] = {};
+	// Whether a device list has been read from the server (guarded by the refresh mutex).
+	bool m_listKnown = false;
 	// Set, with m_context, once the connection has worked and never replaced: syncPA runs blocks on the loop from any
 	// thread, so a loop that is still being set up (or one that failed) must not be visible to them. loop() is for
 	// those threads.
@@ -108,6 +143,9 @@ private:
 	bool m_connectFailed = false;
 	std::chrono::steady_clock::time_point m_connectFailedAt;
 	std::atomic<uint32_t> m_measuredOutputLatency{0};
+protected:
+	std::atomic<bool> m_alive{true};
+	void markDead() { m_alive = false; }
 };
 
 #endif

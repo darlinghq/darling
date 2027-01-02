@@ -22,6 +22,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <stdlib.h>
 #include <HIServices/Processes.h>
 #include <LaunchServices/LaunchServicesPriv.h>
+#include <LaunchServices/LSOpen.h>
 #include <atomic>
 #include <CarbonCore/MacErrors.h>
 #include <unistd.h>
@@ -109,6 +110,13 @@ void ExitToShell()
 {
 	exit(0);
 }
+
+#if !__LP64__
+OSErr MacGetCurrentProcess(ProcessSerialNumber* PSN)
+{
+	return GetCurrentProcess(PSN);
+}
+#endif
 
 OSErr GetCurrentProcess(ProcessSerialNumber* psn)
 {
@@ -200,13 +208,6 @@ OSErr GetNextProcess(ProcessSerialNumber* psn)
 	return result;
 }
 
-OSStatus GetProcessBundleLocation(const ProcessSerialNumber* psn, FSRef* location)
-{
-	STUB();
-	memset(location, 0, sizeof(*location));
-	return noErr;
-}
-
 OSStatus GetProcessForPID(pid_t pid, ProcessSerialNumber* psn)
 {
 	if (!psn)
@@ -260,6 +261,33 @@ extern "C" __attribute__((visibility("default"))) void _HIProcessSetApplicationF
 
 	free(g_applicationFile);
 	g_applicationFile = copy;
+}
+
+// The application bundle of the process, or its executable file if it is not in a bundle.
+OSStatus GetProcessBundleLocation(const ProcessSerialNumber* psn, FSRef* location)
+{
+	pid_t pid;
+	OSErr err;
+
+	if (!location)
+		return paramErr;
+	err = resolvePID(psn, &pid);
+	if (err != noErr)
+		return err;
+
+	if (pid == getpid() && g_applicationFile != nullptr)
+		return FSPathMakeRef((const UInt8*) g_applicationFile, location, nullptr);
+
+	CFStringRef path = (CFStringRef) copyInfoItem(pid, _kLSBundlePathKey);
+	if (!path)
+		path = (CFStringRef) copyInfoItem(pid, _kLSExecutablePathKey);
+	if (!path)
+		return procNotFound;
+
+	char buf[PATH_MAX];
+	bool ok = CFStringGetFileSystemRepresentation(path, buf, sizeof(buf));
+	CFRelease(path);
+	return ok ? FSPathMakeRef((const UInt8*) buf, location, nullptr) : fnfErr;
 }
 
 OSErr GetProcessInformation(const ProcessSerialNumber* psn, ProcessInfoRec* pi)
@@ -366,11 +394,55 @@ OSErr KillProcess(const ProcessSerialNumber* psn)
 	return noErr;
 }
 
+// LaunchApplication() starts the application of launchAppSpec the way LaunchServices starts one (LSOpenApplication) and reports the new
+// process in launchProcessSN (Inside Macintosh: Processes, "LaunchApplication"). The launchContinue flag says whether the calling
+// application goes on; it is for the caller to act on (a Carbon program goes on, which is what the call does here, and the classic
+// layer ends its own program when the flag is clear). FSSpec is a 32-bit type, so only the 32-bit interface has the call.
+#if __LP64__
 OSErr LaunchApplication(LaunchParamBlockRec* launch)
 {
-	STUB();
 	return unimpErr;
 }
+#else
+OSErr LaunchApplication(LaunchParamBlockRec* launch)
+{
+	FSRef application;
+	LSApplicationParameters parameters;
+	ProcessSerialNumber psn;
+	OSErr error;
+	OSStatus status;
+
+	if (!launch || launch->launchBlockID != extendedBlock || launch->launchEPBLength != extendedBlockLen || !launch->launchAppSpec)
+		return paramErr;
+	error = FSpMakeFSRef(launch->launchAppSpec, &application);
+	if (error == fnfErr)
+	{
+		// An application that has only a resource fork, unpacked as its "._name" sidecar, is a file with an empty data fork. Opening
+		// a fork of it makes the data file (the File Manager's rule for such a file), which a launch needs.
+		SInt16 fork;
+		if (FSpOpenRF(launch->launchAppSpec, fsRdPerm, &fork) == noErr)
+		{
+			FSClose(fork);
+			error = FSpMakeFSRef(launch->launchAppSpec, &application);
+		}
+	}
+	if (error != noErr)
+		return error;
+
+	memset(&parameters, 0, sizeof(parameters));
+	parameters.version = 0;
+	parameters.flags = kLSLaunchDefaults | ((launch->launchControlFlags & launchDontSwitch) ? kLSLaunchDontSwitch : 0);
+	parameters.application = &application;
+	// A file with classic code is a program of the Process Manager whatever its Finder type is (LaunchServices takes applications of type 'APPL' only)
+	status = _LSOpenClassicProgram(&application, &psn);
+	if (status == kLSNoExecutableErr)
+		status = LSOpenApplication(&parameters, &psn);
+	if (status != noErr)
+		return (status >= -32768 && status <= 32767) ? (OSErr) status : (OSErr) procNotFound;
+	launch->launchProcessSN = psn;
+	return noErr;
+}
+#endif
 
 CFDictionaryRef ProcessInformationCopyDictionary(const ProcessSerialNumber *PSN, UInt32 infoToReturn)
 {
@@ -536,6 +608,10 @@ OSStatus TransformProcessType(const ProcessSerialNumber* psn, UInt32 type)
 	CFTypeRef asn = _LSASNCreateWithPid(nullptr, pid);
 	OSStatus status = _LSSetApplicationInformationItem(kLSDefaultSessionID, asn, _kLSApplicationTypeKey, newType, nullptr);
 	CFRelease(asn);
+
+	// The window system is told when the program stops being a foreground one: it then asks for no keyboard focus
+	if (status == noErr && type != kProcessTransformToForegroundApplication && pid == getpid())
+		_CGSSetProcessActivationPolicy(type == kProcessTransformToUIElementApplication ? 1 /* accessory */ : 2 /* prohibited */);
 
 	// Becoming a foreground application concerns the window system too: it goes through
 	// CPSEnableForegroundOperation (as on macOS), which publishes the process as a regular

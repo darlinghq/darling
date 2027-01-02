@@ -27,6 +27,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #import <Foundation/NSBundle.h>
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSSet.h>
+#include <limits.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #import <Foundation/NSAutoreleasePool.h>
 #import "LSDatabase.h"
@@ -417,8 +419,12 @@ static NSArray<NSString*>* tagValuesLocked(FMDatabase* db, NSString* uti, NSStri
 static NSArray<NSString*>* identifiersForTagLocked(FMDatabase* db, NSString* tagClass, NSString* tag, NSString* conformingTo)
 {
 	NSMutableArray* result = [NSMutableArray array];
-	FMResultSet* rs = [db executeQuery: @"select uti.type_identifier from uti inner join uti_tag UT on UT.uti=uti.id "
-		@"where UT.tag = ? and UT.value = ? order by uti.id", tagClass, tag];
+	// Extensions and MIME types match in any case (the column's collation); HFS type codes do not: on macOS 10.14.4
+	// 'dImg' is Disk Copy 4.2's and 'dimg' the NDIF image's (tests/src/uti_conformance.c).
+	NSString* match = [tagClass isEqualToString: (NSString*) kUTTagClassOSType]
+		? @"UT.value = ? COLLATE BINARY" : @"UT.value = ?";
+	FMResultSet* rs = [db executeQuery: [NSString stringWithFormat: @"select uti.type_identifier from uti "
+		@"inner join uti_tag UT on UT.uti=uti.id where UT.tag = ? and %@ order by uti.id", match], tagClass, tag];
 
 	while ([rs next])
 	{
@@ -668,6 +674,23 @@ static BOOL mainBundleTypeConformsTo(NSString* uti, NSString* target)
 		&& typeConformsToAny(name, [NSArray arrayWithObject: target], declared, [NSMutableSet set]);
 }
 
+// Whether the registry may have changed since the last call. SQLite's data_version is another number after every commit
+// of another connection, and this one only reads. Reading it costs a small part of a query.
+static BOOL registryChangedLocked(FMDatabase* db)
+{
+	static int known = -1;
+	int version = -1;
+
+	FMResultSet* rs = [db executeQuery: @"pragma data_version"];
+	if ([rs next])
+		version = [rs intForColumnIndex: 0];
+	[rs close];
+
+	BOOL changed = version == -1 || version != known;
+	known = version;
+	return changed;
+}
+
 // Whether a directory is a package by its type, for kCFURLIsPackageKey (CoreFoundation checks the
 // Finder's bundle bit itself): a type declared for its name extension conforms to com.apple.package,
 // or an application declares a document type with that extension, or of such a type, with
@@ -675,7 +698,7 @@ static BOOL mainBundleTypeConformsTo(NSString* uti, NSString* target)
 // standard package extensions answer for what it does not know.
 // Whether the registry has the name extension as one of a package: of a type that conforms to com.apple.package, or
 // of an application's document type with LSTypeIsPackage (by the extension or by a type declared for it).
-static Boolean extensionIsPackageLocked(FMDatabase* db, NSString* extension)
+static Boolean queryExtensionIsPackageLocked(FMDatabase* db, NSString* extension)
 {
 	NSMutableArray<NSString*>* declared = [NSMutableArray array];
 	for (NSString* identifier in identifiersForTagLocked(db, (NSString*) kUTTagClassFilenameExtension, extension, nil))
@@ -704,8 +727,44 @@ static Boolean extensionIsPackageLocked(FMDatabase* db, NSString* extension)
 	return result;
 }
 
-__attribute__((visibility("hidden")))
-Boolean _LSDirectoryIsPackage(CFURLRef url)
+// The same, with the answers kept until the registry changes: a program that walks a tree of directories asks for each
+// of them, and they share a few extensions.
+static Boolean extensionIsPackageLocked(FMDatabase* db, NSString* extension)
+{
+	static NSMutableDictionary<NSString*, NSNumber*>* answers = nil;
+	const NSUInteger kMaxAnswers = 1000;
+
+	if (answers == nil)
+		answers = [[NSMutableDictionary alloc] init];
+	if (registryChangedLocked(db) || [answers count] >= kMaxAnswers)
+		[answers removeAllObjects];
+
+	NSNumber* known = [answers objectForKey: extension];
+	if (known == nil)
+	{
+		known = [NSNumber numberWithBool: queryExtensionIsPackageLocked(db, extension)];
+		[answers setObject: known forKey: extension];
+	}
+	return [known boolValue];
+}
+
+// QUIRK: a directory whose name has an extension is a package when it holds Contents/PkgInfo, a file of at least 8
+// bytes (its size is that of a type and a creator code). The extension need not be known, and the bytes do not matter.
+// Without an extension, with a shorter file, or with PkgInfo in another place it is not one.
+// Not documented. Evidence: black-box observation on Mac OS X 10.14.4 (tier 2).
+// Test: launchservices_item_info_package (the *.vdunk entries).
+static Boolean directoryHasPkgInfo(NSString* path)
+{
+	char file[PATH_MAX];
+	struct stat st;
+
+	if (![[path stringByAppendingPathComponent: @"Contents/PkgInfo"] getFileSystemRepresentation: file maxLength: sizeof(file)])
+		return false;
+	return stat(file, &st) == 0 && S_ISREG(st.st_mode) && st.st_size >= 8;
+}
+
+// Without lookInside the name decides alone, and the directory is not touched.
+static Boolean directoryIsPackage(CFURLRef url, Boolean lookInside)
 {
 	__block Boolean result = false;
 	NSAutoreleasePool* pool = [[NSAutoreleasePool alloc] init];
@@ -729,15 +788,30 @@ Boolean _LSDirectoryIsPackage(CFURLRef url)
 		// Outside the database block: the type queries below take the database themselves.
 		if (!result)
 			result = [mainBundlePackageExtensions() containsObject: [extension lowercaseString]];
+		if (!result && lookInside)
+			result = directoryHasPkgInfo(path);
 	}
 	[pool drain];
 	return result;
+}
+
+__attribute__((visibility("hidden")))
+Boolean _LSDirectoryIsPackage(CFURLRef url)
+{
+	return directoryIsPackage(url, true);
+}
+
+static Boolean directoryNameIsPackage(CFURLRef url)
+{
+	return directoryIsPackage(url, false);
 }
 
 // Darling's CoreFoundation answers kCFURLIsPackageKey through LaunchServices once it is loaded.
 // A CoreFoundation taken from macOS has no such hook, so this library must still load over it, and
 // LSCopyItemInfoForURL then asks _LSDirectoryIsPackage itself (_LSPackageProviderInstalled is NO).
 extern void _CFURLSetPackageProvider(_CFURLPackageProvider provider) __attribute__((weak_import));
+// Newer than the one above, and missing in an older CoreFoundation, which asks only that one.
+extern void _CFURLSetPackageTypeProvider(_CFURLPackageProvider provider) __attribute__((weak_import));
 
 __attribute__((visibility("hidden")))
 BOOL _LSPackageProviderInstalled;
@@ -750,6 +824,8 @@ static void registerPackageProvider(void)
 		_CFURLSetPackageProvider(_LSDirectoryIsPackage);
 		_LSPackageProviderInstalled = YES;
 	}
+	if (_CFURLSetPackageTypeProvider != NULL)
+		_CFURLSetPackageTypeProvider(directoryNameIsPackage);
 }
 
 _Nullable CFArrayRef
@@ -1003,6 +1079,64 @@ UTTypeCopyDeclaration(CFStringRef inUTI)
 	} LS_END_DATABASE;
 
 	return retval;
+}
+
+// The identifiers _UTTypeGetStatus accepts: two or more components separated by single dots, each starting with an ASCII
+// letter or digit and continuing with letters, digits and hyphens.
+static BOOL hasStatusIdentifierSyntax(NSString* uti)
+{
+	NSUInteger length = [uti length];
+	BOOL componentStart = YES;
+	NSUInteger components = 1;
+
+	if (length == 0)
+		return NO;
+	for (NSUInteger i = 0; i < length; i++)
+	{
+		unichar c = [uti characterAtIndex: i];
+		BOOL alnum = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+
+		if (c == '.')
+		{
+			if (componentStart)
+				return NO;
+			componentStart = YES;
+			components++;
+		}
+		else if (alnum || (c == '-' && !componentStart))
+			componentStart = NO;
+		else
+			return NO;
+	}
+	return !componentStart && components >= 2;
+}
+
+// QUIRK: _UTTypeGetStatus answers -1 for NULL and for any string that is not a valid identifier ("public", "dyn.",
+// "a_b.c", "public.jpeg "), 2 for a valid identifier whose first component is "dyn" (any case), 1 for a declared type
+// (compared without regard to case) and 0 for a valid identifier nobody declared. Not documented (private function).
+// Evidence: black-box observation on macOS 26.7.3 (tier 2, probes lsdetail, ls2 and ls3 of round r12b).
+// Test: launchservices_lspriv_symbols (test_quirk_uttype_status)
+long _UTTypeGetStatus(CFStringRef inUTI)
+{
+	if (inUTI == NULL || !hasStatusIdentifierSyntax((NSString*) inUTI))
+		return -1;
+
+	NSString* uti = (NSString*) inUTI;
+	if ([uti length] > [kDynamicPrefix length] && [uti compare: kDynamicPrefix options: NSCaseInsensitiveSearch
+		range: NSMakeRange(0, [kDynamicPrefix length])] == NSOrderedSame)
+		return 2;
+
+	LSDatabaseRef dq = getDatabaseQueue();
+	if (!dq)
+		return 0;
+
+	__block BOOL declared = NO;
+	LS_IN_DATABASE(dq, db) {
+		FMResultSet* rs = [db executeQuery: @"select 1 from uti where type_identifier = ? collate nocase", uti];
+		declared = [rs next];
+		[rs close];
+	} LS_END_DATABASE;
+	return declared ? 1 : 0;
 }
 
 _Nullable CFURLRef

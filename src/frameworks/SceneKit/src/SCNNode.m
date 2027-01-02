@@ -18,6 +18,7 @@
 */
 
 #import <SceneKit/SCNNode.h>
+#import <SceneKit/SCNGeometry.h>
 #import <darling-stub-forwarding.h>
 #include <math.h>
 
@@ -274,6 +275,72 @@ static void SCNEnumerateDescendants(SCNNode *node, void (^block)(SCNNode *, BOOL
 {
     SCNVector3 world = node ? SCNTransformPoint([node worldTransform], position) : position;
     return SCNTransformPoint(SCNMatrix4Invert([self worldTransform]), world);
+}
+
+// The geometry's box and the boxes of the child nodes, in this node's space. A rotated child contributes the
+// axis-aligned box around its transformed corners.
+// https://developer.apple.com/documentation/scenekit/scnboundingvolume
+- (BOOL)getBoundingBoxMin:(SCNVector3 *)min max:(SCNVector3 *)max
+{
+    SCNVector3 low = _boundingBoxMin, high = _boundingBoxMax;
+    BOOL found = _hasBoundingBoxOverride;
+    if (!found) {
+        low = high = SCNVector3Zero;
+        // SCNBox, SCNSphere and the other class stubs are not SCNGeometry subclasses here and have no volume;
+        // SCNPlane and SCNCapsule are, and are measured from their dimensions.
+        if ([_geometry respondsToSelector:@selector(getBoundingBoxMin:max:)])
+            found = [_geometry getBoundingBoxMin:&low max:&high];
+        for (SCNNode *child in _childNodes) {
+            SCNVector3 childLow, childHigh;
+            if (![child getBoundingBoxMin:&childLow max:&childHigh])
+                continue;
+            SCNMatrix4 transform = [child transform];
+            for (int corner = 0; corner < 8; corner++) {
+                SCNVector3 p = SCNTransformPoint(transform, (SCNVector3){
+                    corner & 1 ? childHigh.x : childLow.x,
+                    corner & 2 ? childHigh.y : childLow.y,
+                    corner & 4 ? childHigh.z : childLow.z });
+                if (!found) {
+                    low = high = p;
+                    found = YES;
+                }
+                low = (SCNVector3){ fmin(low.x, p.x), fmin(low.y, p.y), fmin(low.z, p.z) };
+                high = (SCNVector3){ fmax(high.x, p.x), fmax(high.y, p.y), fmax(high.z, p.z) };
+            }
+        }
+    }
+    if (min)
+        *min = found ? low : SCNVector3Zero;
+    if (max)
+        *max = found ? high : SCNVector3Zero;
+    return found;
+}
+
+// A node with nothing but a geometry has the geometry's sphere. GUESS: otherwise the sphere around the box.
+- (BOOL)getBoundingSphereCenter:(SCNVector3 *)center radius:(CGFloat *)radius
+{
+    if (!_hasBoundingBoxOverride && [_childNodes count] == 0
+        && [_geometry respondsToSelector:@selector(getBoundingSphereCenter:radius:)])
+        return [_geometry getBoundingSphereCenter:center radius:radius];
+
+    SCNVector3 low, high;
+    BOOL found = [self getBoundingBoxMin:&low max:&high];
+    if (center)
+        *center = (SCNVector3){ (low.x + high.x) / 2, (low.y + high.y) / 2, (low.z + high.z) / 2 };
+    if (radius) {
+        CGFloat x = high.x - low.x, y = high.y - low.y, z = high.z - low.z;
+        *radius = sqrt(x * x + y * y + z * z) / 2;
+    }
+    return found;
+}
+
+- (void)setBoundingBoxMin:(SCNVector3 *)min max:(SCNVector3 *)max
+{
+    _hasBoundingBoxOverride = min && max;
+    if (_hasBoundingBoxOverride) {
+        _boundingBoxMin = *min;
+        _boundingBoxMax = *max;
+    }
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector

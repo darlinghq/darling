@@ -26,6 +26,9 @@ from xml.parsers.expat import ExpatError
 
 NAMESPACE = "org.darlinghq.Darling"
 STEM = NAMESPACE + ".App.h"
+# The launcher's directory relative to the prefix and back; the build writes CMAKE_INSTALL_BINDIR here
+BINDIR = "bin"
+PREFIX_FROM_BINDIR = ".."
 BRIDGE = "libexec/darling/usr/libexec/darling/desktop-apps"
 MAX_SNAPSHOT_BYTES = 1024 * 1024
 MAX_APPS = 4096
@@ -48,8 +51,9 @@ def xdg_home(key, fallback):
 
 
 def default_installation():
-    prefix = Path(__file__).resolve().parent.parent
-    return prefix if (prefix / "bin/darling").is_file() else None
+    bindir = Path(__file__).resolve().parent
+    prefix = Path(os.path.normpath(bindir / PREFIX_FROM_BINDIR))
+    return prefix if (bindir / "darling").is_file() else None
 
 
 def default_guest_environment():
@@ -60,7 +64,7 @@ def default_guest_environment():
 
 
 def guest_command(prefix, *arguments):
-    return [str(prefix / "bin/darling"), "exec", str(prefix / BRIDGE), *arguments]
+    return [str(prefix / BINDIR / "darling"), "exec", str(prefix / BRIDGE), *arguments]
 
 
 def is_guest_path(path):
@@ -232,7 +236,7 @@ def save_state(path, state):
 
 def reconcile(prefix, output_dir, scope, state_path, records):
     previous = read_state(state_path)
-    helper = quote_exec_path(str(prefix / "bin/darling-desktop"))
+    helper = quote_exec_path(str(prefix / BINDIR / "darling-desktop"))
     final = {}
     changes = []
     for app in records.values():

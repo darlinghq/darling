@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2026 Darling Developers
+ Copyright (C) 2026 Lubos Dolezel
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -18,6 +18,22 @@
 */
 
 #import <AppKit/NSView.h>
+#import <WebKit/WebDocument.h>
 
-@interface WebFrameView : NSView
+@class NSPrintInfo;
+@class NSPrintOperation;
+@class WebFrame;
+@class WebFrameViewPrivate;
+
+// The view of a frame. Its document view shows the content.
+@interface WebFrameView : NSView {
+@package
+    WebFrameViewPrivate *_private;
+}
+- (WebFrame *)webFrame;
+- (NSView<WebDocumentView> *)documentView;
+- (BOOL)canPrintHeadersAndFooters;
+- (NSPrintOperation *)printOperationWithPrintInfo:(NSPrintInfo *)printInfo;
+- (BOOL)documentViewShouldHandlePrint;
+- (void)printDocumentView;
 @end

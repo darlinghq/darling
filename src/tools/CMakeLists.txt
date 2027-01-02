@@ -27,7 +27,7 @@ if (COMPONENT_cli)
 	install(TARGETS softwareupdate spctl system_profiler DESTINATION libexec/darling/usr/sbin)
 
 	target_link_libraries(sw_vers CoreFoundation)
-	target_link_libraries(system_profiler CoreFoundation)
+	target_link_libraries(system_profiler CoreFoundation IOKit)
 	target_link_libraries(derq CoreFoundation)
 	target_link_libraries(codesign CoreFoundation Security)
 endif()
@@ -36,6 +36,13 @@ if (COMPONENT_gui)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "gui")
 
 	add_darling_executable(open open.m)
+	# darling/commpage_caps.h, for LSUnsupportedReason.h
+	target_include_directories(open PRIVATE ${CMAKE_SOURCE_DIR}/src/external/xnu/darling/include)
 	target_link_libraries(open CoreServices Foundation AppKit)
 	install(TARGETS open DESTINATION libexec/darling/usr/bin)
+
+	# libdarlinguidebug and darling-uidebug: an inspector for AppKit applications, for developers
+	if (DARLING_BUILD_UIDEBUG)
+		add_subdirectory(darling-uidebug)
+	endif()
 endif()

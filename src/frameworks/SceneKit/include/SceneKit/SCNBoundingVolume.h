@@ -18,7 +18,17 @@
 */
 
 #include <Foundation/Foundation.h>
+#import <SceneKit/SceneKitTypes.h>
 
-@protocol SCNBoundingVolume
+// https://developer.apple.com/documentation/scenekit/scnboundingvolume
+@protocol SCNBoundingVolume <NSObject>
+
+// Refined: the SceneKit Swift overlay calls them as __getBoundingBoxMin and so on.
+// Both getters return NO, with zeroes, for an object with nothing to measure. Either pointer may be NULL.
+- (BOOL)getBoundingBoxMin:(nullable SCNVector3 *)min max:(nullable SCNVector3 *)max NS_REFINED_FOR_SWIFT;
+- (BOOL)getBoundingSphereCenter:(nullable SCNVector3 *)center radius:(nullable CGFloat *)radius NS_REFINED_FOR_SWIFT;
+// Overrides the computed volume.
+// GUESS: a NULL min or max, or both, removes the override; the documentation does not say.
+- (void)setBoundingBoxMin:(nullable SCNVector3 *)min max:(nullable SCNVector3 *)max NS_REFINED_FOR_SWIFT;
 
 @end

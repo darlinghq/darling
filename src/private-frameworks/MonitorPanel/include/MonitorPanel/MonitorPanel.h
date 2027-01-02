@@ -25,4 +25,8 @@
 @interface MPDisplay : NSObject
 @end
 
+@interface MPDisplayMgr : NSObject
++ (instancetype)sharedMgr;
+@end
+
 #endif

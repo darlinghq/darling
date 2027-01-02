@@ -20,6 +20,83 @@ set(DYLIB_CURRENT_VERSION "605.1.33")
 
 set(FRAMEWORK_VERSION "A")
 
+set(webkit_modern_sources
+    src/WKMailMessages.m
+    src/NSAttributedString.m
+    src/WKBackForwardList.m
+    src/WKBackForwardListItem.m
+    src/WKContentRuleList.m
+    src/WKContentRuleListStore.m
+    src/WKError.m
+    src/WKFindConfiguration.m
+    src/WKDownload.m
+    src/WKFrameInfo.m
+    src/WKHTTPCookieStore.m
+    src/WKNavigation.m
+    src/WKNavigationAction.m
+    src/WKNavigationResponse.m
+    src/WKOpenPanelParameters.m
+    src/WKPDFConfiguration.m
+    src/WKPreferences.m
+    src/WKWebpagePreferences.m
+    src/WKProcessPool.m
+    src/WKScriptMessage.m
+    src/WKSecurityOrigin.m
+    src/WKSnapshotConfiguration.m
+    src/WKURLSchemeTaskImpl.m
+    src/WKUserContentController.m
+    src/WKUserScript.m
+    src/WKWebsiteDataRecord.m
+    src/WKWebsiteDataStore.m
+    src/WKUnavailableWebViewBackend.m
+    src/WKWebView.m
+    src/WKWebExtensionMatchPattern.m
+    src/WKWebExtension.m
+    src/WKWebExtensionController.m
+    src/WKWebExtensionContext.m
+    src/WKWebExtensionValues.m
+    src/WKWebViewConfiguration.m
+    src/WKWindowFeatures.m
+)
+set(webkit_arc_sources
+    src/WKMailMessages.m
+    src/WKURLSchemeTaskImpl.m
+    src/WKFrameInfo.m
+    src/WKNavigationAction.m
+    src/WKNavigationResponse.m
+    src/WKOpenPanelParameters.m
+    src/WKWindowFeatures.m
+    src/WKDownload.m
+    src/WKContentRuleListStore.m
+    src/WKHTTPCookieStore.m
+    src/WKNavigation.m
+    src/WKPDFConfiguration.m
+    src/WKPreferences.m
+    src/WKScriptMessage.m
+    src/WKSnapshotConfiguration.m
+    src/WKUnavailableWebViewBackend.m
+    src/WKUserContentController.m
+    src/WKUserScript.m
+    src/WKWebView.m
+    src/WKWebExtensionMatchPattern.m
+    src/WKWebExtension.m
+    src/WKWebExtensionController.m
+    src/WKWebExtensionContext.m
+    src/WKWebExtensionValues.m
+    src/WKWebViewConfiguration.m
+    src/WKWebsiteDataStore.m
+)
+
+# UIKitCore is supplied by the GUI component. The twin has its own output directory.
+if (COMPONENT_gui AND DARLING_ARCHS_64BIT)
+    add_subdirectory(WebKitLegacy) # re-exported by the twin
+    add_subdirectory(iOSSupport)
+endif ()
+
+if (WEBKIT_STUB_SLICE_ONLY AND NOT "i386" IN_LIST DARLING_ARCHS)
+    return ()
+endif ()
+
 if (WEBKIT_STUB_SLICE_ONLY)
     set(WEBKIT_STUB_FRAMEWORK_ARGS NO_INSTALL TARGET_NAME ${WEBKIT_STUB_TARGET} VERSION ${FRAMEWORK_VERSION})
     set(DARLING_LIB_ARCHS i386)
@@ -28,14 +105,17 @@ else ()
         VERSION ${FRAMEWORK_VERSION}
         HEADER "include/WebKit"
     )
-    set(WEBKIT_STUB_FRAMEWORK_ARGS IOSSUPPORT_ALIAS FAT CURRENT_VERSION VERSION ${FRAMEWORK_VERSION})
+    set(WEBKIT_STUB_FRAMEWORK_ARGS FAT CURRENT_VERSION VERSION ${FRAMEWORK_VERSION})
 endif ()
 
 add_framework(WebKit
     ${WEBKIT_STUB_FRAMEWORK_ARGS}
 
     SOURCES
+        ${webkit_modern_sources}
         src/WebKit.m
+        src/WebPreferences.m
+        src/WebViewConstants.m
         src/_WKActivatedElementInfo.m
         src/_WKApplicationManifest.m
         src/_WKAttachmentDisplayOptions.m
@@ -64,25 +144,18 @@ add_framework(WebKit
         src/_WKWebsiteDataStore.m
         src/_WKWebsiteDataStoreConfiguration.m
         src/_WKWebsitePolicies.m
-        src/DOMCharacterData.m
-        src/DOMComment.m
-        src/DOMElement.m
-        src/DOMHTMLAnchorElement.m
-        src/DOMHTMLAreaElement.m
-        src/DOMHTMLElement.m
-        src/DOMHTMLHeadingElement.m
-        src/DOMHTMLImageElement.m
-        src/DOMHTMLInputElement.m
-        src/DOMHTMLLinkElement.m
-        src/DOMHTMLMetaElement.m
-        src/DOMHTMLOptionElement.m
-        src/DOMHTMLScriptElement.m
-        src/DOMHTMLTextAreaElement.m
-        src/DOMNode.m
-        src/DOMObject.m
-        src/DOMRange.m
+        src/DOMCore.m
+        src/DOMStylesheets.m
+        src/DOMCSS.m
+        src/DOMEvents.m
+        src/DOMHTML.m
+        src/DOMRanges.m
+        src/DOMTraversal.m
+        src/DOMViews.m
+        src/DOMXPath.m
         src/WebView.m
         src/WebArchive.m
+        src/WebAppStringConstants.m
         src/WebBackForwardList.m
         src/WebDataSource.m
         src/WebDownload.m
@@ -90,7 +163,10 @@ add_framework(WebKit
         src/WebFrameView.m
         src/WebHistory.m
         src/WebHistoryItem.m
+        src/WebIconDatabase.m
         src/WebPolicyDelegate.m
+        src/WebPrivateClasses.m
+        src/WebEnginelessClasses.m
         src/WebResource.m
         src/WebScriptObject.m
         src/WKCustomProtocolLoader.m
@@ -119,34 +195,23 @@ add_framework(WebKit
         src/WKTextTouchBarItemController.m
         src/WKAccessibilityWebPageObjectBase.m
         src/WKAccessibilityWebPageObject.m
-        src/WKBackForwardList.m
-        src/WKBackForwardListItem.m
         src/WKBrowsingContextController.m
         src/WKBrowsingContextGroup.m
         src/WKBrowsingContextHandle.m
         src/WKConnection.m
-        src/WKContentRuleList.m
-        src/WKContentRuleListStore.m
         src/WKDOMDocument.m
         src/WKDOMElement.m
         src/WKDOMNode.m
         src/WKDOMRange.m
         src/WKDOMText.m
         src/WKDOMTextIterator.m
-        src/WKError.m
-        src/WKFindConfiguration.m
-        src/WKFrameInfo.m
         src/WKFullKeyboardAccessWatcher.m
         src/WKFullScreenWindowController.m
-        src/WKHTTPCookieStore.m
         src/WKAnimationController.m
         src/WKImmediateActionController.m
         src/WKInspectorViewController.m
         src/WKInspectorWKWebView.m
-        src/WKNavigation.m
-        src/WKNavigationAction.m
         src/WKNavigationData.m
-        src/WKNavigationResponse.m
         src/WKNSArray.m
         src/WKNSData.m
         src/WKNSDictionary.m
@@ -158,29 +223,20 @@ add_framework(WebKit
         src/WKNSURLAuthenticationChallengeSender.m
         src/WKNSURLRequest.m
         src/WKObject.m
-        src/WKOpenPanelParameters.m
         src/WKObservablePageState.m
-        src/WKPreferences.m
         src/WKPrintingView.m
         src/WKProcessGroup.m
-        src/WKProcessPool.m
         src/WKReloadFrameErrorRecoveryAttempter.m
         src/WKRemoteObject.m
         src/WKRemoteObjectEncoder.m
         src/WKRemoteObjectDecoder.m
-        src/WKScriptMessage.m
-        src/WKSecurityOrigin.m
         src/WKSharingServicePickerDelegate.m
-        src/WKSnapshotConfiguration.m
         src/WKTextFinderMatch.m
         src/WKTextFinderClient.m
         src/WKTextInputView.m
         src/WKTextInputPanel.m
         src/WKTextInputWindowController.m
         src/WKTypeRefWrapper.m
-        src/WKURLSchemeTaskImpl.m
-        src/WKUserContentController.m
-        src/WKUserScript.m
         src/WKViewData.m
         src/WKView.m
         src/WKViewLayoutStrategy.m
@@ -197,21 +253,42 @@ add_framework(WebKit
         src/WKWebProcessPlugInPageGroup.m
         src/WKWebProcessPlugInRangeHandle.m
         src/WKWebProcessPlugInScriptWorld.m
-        src/WKWebsiteDataRecord.m
-        src/WKWebsiteDataStore.m
-        src/WKUnavailableWebViewBackend.m
-        src/WKWebView.m
-        src/WKWebViewConfiguration.m
-        src/WKWindowFeatures.m
+        src/proxy/WKRClient.m
+        src/proxy/WKRRemoteView.m
+        src/proxy/WKRInput.m
+        RunnerProtocol/WKRInputWire.c
+        src/proxy/WKRLegacyCoding.m
+        src/proxy/WKRLegacyDelegates.m
+        src/proxy/WKRLegacyLoading.m
+        src/proxy/WKRDownload.m
+        RunnerProtocol/WKRCookies.m
+        src/proxy/WKRWebViewBackend.m
+        src/proxy/WKRWebViewValue.m
+        RunnerProtocol/WKRLegacyWire.c
+        src/proxy/WKRScript.m
+        src/proxy/WKRDOM.m
+        src/HIWebView.m
+        src/CarbonUtils.m
+        RunnerProtocol/WKRChannel.c
+        RunnerProtocol/WKRWire.c
+        RunnerProtocol/WKRValue.c
 
     DEPENDENCIES
         system
         objc
+        CoreFoundation
+        CoreGraphics
         Foundation
         CFNetwork
         AppKit
+        Carbon
 )
 unset(DARLING_LIB_ARCHS)
+
+# macOS's WebKit re-exports libobjc (and WebKitLegacy), so a binary linked only against WebKit binds
+# _OBJC_EHTYPE_id and the other libobjc symbols through it (WebKitLegacy has no library here to
+# re-export). The stub is the framework binary of the slices it builds.
+reexport(${WEBKIT_STUB_TARGET} objc ${CMAKE_BINARY_DIR}/src/external/objc4/runtime/libobjc.A.dylib)
 
 # The SDK's WebKit headers belong to the real WebKit (src/external/WebKit), which does not carry
 # the stub's private _WK* headers. Let <WebKit/...> resolve to the stub's own headers first when
@@ -221,16 +298,73 @@ file(MAKE_DIRECTORY "${WEBKIT_STUB_INCLUDE}")
 file(CREATE_LINK "${CMAKE_CURRENT_SOURCE_DIR}/include/WebKit" "${WEBKIT_STUB_INCLUDE}/WebKit" SYMBOLIC)
 target_include_directories(${WEBKIT_STUB_TARGET} BEFORE PRIVATE "${WEBKIT_STUB_INCLUDE}")
 
-# The web view classes are written with ARC.
-set_source_files_properties(
-    src/WKNavigation.m
-    src/WKPreferences.m
-    src/WKScriptMessage.m
-    src/WKUnavailableWebViewBackend.m
-    src/WKUserContentController.m
-    src/WKUserScript.m
-    src/WKWebView.m
-    src/WKWebViewConfiguration.m
-    src/WKWebsiteDataStore.m
-    PROPERTIES COMPILE_FLAGS "-fobjc-arc"
-)
+# The proxy of the slices the real WebKit is not built for: its views show pages that the WebKit
+# runner (Runner/, 64-bit, only with the webkit component) renders. Without a runner installed the
+# classes behave as the stub always did.
+target_include_directories(${WEBKIT_STUB_TARGET} PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/RunnerProtocol"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/proxy")
+
+# The web view classes are written with ARC in the 64-bit slices. Their 32-bit branches use manual
+# reference counting.
+darling_xarch_flags(webkit_arc ARCHS ${DARLING_ARCHS_64BIT} OPTIONS -fobjc-arc)
+set_source_files_properties(${webkit_arc_sources} PROPERTIES COMPILE_FLAGS "${webkit_arc}")
+
+# The ppc slice (opt-in, see cmake/darling_ppc.cmake): the proxy only, from a copy of this directory
+# without the annotations GCC does not parse: the WebKit 1 API over the runner (which is 64-bit) --
+# WebPreferences, WebView, WebFrame, data sources, history, policy, input, WebScriptObject and the
+# DOM classes --, the HIWebView of Carbon applications, and the channel to the runner. The
+# other classes of the stub (WKWebView is 10.10 and later) are not part of it. With the webkit
+# component, the slice is merged into the stub's i386 file, which the real WebKit's build joins to
+# its own slices.
+if (DARLING_PPC)
+	set(wk_ppc_mirror "${CMAKE_CURRENT_BINARY_DIR}/ppc-mirror/webkit")
+	set(cocoa_ppc_cocotron "${CMAKE_BINARY_DIR}/src/external/cocotron/AppKit/ppc-mirror/cocotron")
+	set(cocoa_ppc_mirrors "${CMAKE_BINARY_DIR}/src/external/cocotron")
+	set(cf_ppc_mirror_dir "${CMAKE_BINARY_DIR}/src/external/corefoundation/ppc-mirror")
+	set(fnd_ppc_mirror "${CMAKE_BINARY_DIR}/src/external/foundation/ppc-mirror/foundation")
+	set(webkit_ppc_sources "")
+	foreach (source IN ITEMS src/WebKit.m src/WebPreferences.m src/WebViewConstants.m src/WebView.m src/WebFrame.m src/HIWebView.m src/CarbonUtils.m
+			src/WebDataSource.m src/WebBackForwardList.m src/WebHistoryItem.m src/WebResource.m src/WebPolicyDelegate.m
+			src/WebArchive.m src/WebDownload.m src/WebIconDatabase.m src/WebFrameView.m
+			src/WebScriptObject.m src/DOMCore.m src/DOMStylesheets.m src/DOMCSS.m src/DOMEvents.m
+			src/DOMHTML.m src/DOMRanges.m src/DOMTraversal.m src/DOMViews.m src/DOMXPath.m src/proxy/WKRDOM.m
+			src/proxy/WKRClient.m src/proxy/WKRRemoteView.m src/proxy/WKRLegacyCoding.m src/proxy/WKRLegacyDelegates.m
+			src/proxy/WKRInput.m src/proxy/WKRScript.m src/proxy/WKRLegacyLoading.m src/proxy/WKRDownload.m
+			RunnerProtocol/WKRCookies.m
+			RunnerProtocol/WKRChannel.c RunnerProtocol/WKRWire.c RunnerProtocol/WKRLegacyWire.c RunnerProtocol/WKRInputWire.c
+			RunnerProtocol/WKRValue.c)
+		list(APPEND webkit_ppc_sources "${wk_ppc_mirror}/${source}")
+	endforeach ()
+	darling_ppc_mirror(webkit_ppc_mirror_target "${CMAKE_CURRENT_SOURCE_DIR}" "${wk_ppc_mirror}"
+		BYPRODUCTS ${webkit_ppc_sources})
+	darling_ppc_library(WebKit
+		SOURCES ${webkit_ppc_sources}
+		COMPILE_DEPENDS "${wk_ppc_mirror}.stamp" "${cocoa_ppc_cocotron}.stamp" "${cf_ppc_mirror_dir}/corefoundation.stamp"
+			"${fnd_ppc_mirror}.stamp"
+		DEFINITIONS -DDEPLOYMENT_TARGET_MACOSX=1 -D__CONSTANT_CFSTRINGS__=1 -D__CONSTANT_STRINGS__=1
+			-DOBJC_OLD_DISPATCH_PROTOTYPES=1
+		INCLUDE_DIRECTORIES
+			"${wk_ppc_mirror}/include" "${wk_ppc_mirror}/src" "${wk_ppc_mirror}/src/proxy" "${wk_ppc_mirror}/RunnerProtocol"
+			"${cocoa_ppc_cocotron}/Cocoa/include" "${cocoa_ppc_cocotron}/AppKit/include"
+			"${CMAKE_BINARY_DIR}/src/private-frameworks/UIFoundation/ppc-mirror/uifoundation/include"
+			"${cocoa_ppc_mirrors}/QuartzCore/ppc-mirror/quartzcore/include"
+			"${cocoa_ppc_mirrors}/AppKit/ppc-mirror/coreimage-include" "${cocoa_ppc_mirrors}/AppKit/ppc-mirror/corevideo-include"
+			"${cocoa_ppc_mirrors}/CoreData/ppc-mirror/coredata/include" "${cocoa_ppc_mirrors}/CoreText/ppc-mirror/coretext/include"
+			"${cocoa_ppc_mirrors}/CoreGraphics/ppc-mirror/coregraphics/include"
+			"${cocoa_ppc_mirrors}/Onyx2D/ppc-mirror/onyx2d/include"
+			"${cf_ppc_mirror_dir}/corefoundation" "${cf_ppc_mirror_dir}/corefoundation/include"
+			"${fnd_ppc_mirror}/include" "${fnd_ppc_mirror}/include/Foundation"
+		COMPILE_OPTIONS
+			-fnext-runtime -fobjc-exceptions -fconstant-cfstrings
+		OUTPUT_NAME WebKit
+		INSTALL_NAME /System/Library/Frameworks/WebKit.framework/Versions/A/WebKit
+		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
+		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
+		LIBRARIES system objc Foundation CoreFoundation CoreGraphics AppKit HIToolbox
+		# the proxy's internal functions (WKRChannel*, WKRWrite*, ...) are not WebKit's API
+		LINK_OPTIONS -unexported_symbol "_WKR*"
+		STATIC_LIBGCC)
+	add_dependencies(WebKit_ppc webkit_ppc_mirror_target AppKit_ppc cf_ppc_mirror foundation_ppc_mirror_target)
+	darling_ppc_merge(${WEBKIT_STUB_TARGET} WebKit)
+endif ()

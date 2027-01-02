@@ -2,7 +2,8 @@
 //
 // QuickDraw version 2 pictures with a QuickTime image (opcode 0x8200, CompressedQuickTime; 32-bit only): the image
 // of a format that ImageIO reads (here TIFF and PNG, written by the test with ImageIO) is drawn at the source rectangle
-// of the record; an unknown codec or a record that is cut short makes the picture unsupported (pictureDataErr).
+// of the record, and nothing that follows the record is drawn; an unknown codec or a record that is cut short makes the
+// picture unsupported (pictureDataErr).
 // Every check reads back real pixels of a GWorld.
 #include <QD/QD.h>
 #include <CarbonCore/MacMemory.h>
@@ -87,6 +88,9 @@ static Handle makePicture(const unsigned char *image, size_t imageSize, const ch
 	put32(&p, (unsigned) imageSize);
 	p = description + kDescriptionSize;
 	memcpy(p, image, imageSize); p += imageSize;
+	if ((p - bytes) & 1) p++;                                                          // opcodes are word aligned
+	// what follows the record (pictures made with QuickTime have a warning text there): a rectangle at (v 8, h 8)
+	put16(&p, 0x0031); put16(&p, 8); put16(&p, 8); put16(&p, 10); put16(&p, 10);      // paintRect
 	put16(&p, 0x00FF);
 	size_t size = (size_t) (p - bytes) - (size_t) cut;
 	Handle h = NewHandle((Size) size);
@@ -119,6 +123,8 @@ int main(void)
 		CHECK(QDError() == noErr);
 		CHECK(same(20, 20, red) && same(21, 20, blue));
 		CHECK(same(19, 20, white) && same(22, 20, white) && same(20, 21, white));
+		// QUIRK (Mac OS X 10.14.4): what follows the record is not drawn (the rectangle would be at (28, 28) here)
+		CHECK(same(28, 28, white) && same(29, 29, white));
 		// the picture is scaled to the destination rectangle
 		EraseRect(&b);
 		SetRect(&r, 10, 10, 14, 12);

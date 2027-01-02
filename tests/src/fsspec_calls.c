@@ -70,6 +70,19 @@ int main(void)
 	CHECK(FSpDelete(&spec) == noErr);
 	CHECK(FSpGetFInfo(&spec, &info) == fnfErr);
 
+	// A name with a slash is one item: the BSD side of the File Manager has a colon there
+	CHECK(FSMakeFSSpec(-100, catalog.nodeID, "\pa/b", &other) == fnfErr);
+	CHECK(other.parID == (SInt32) catalog.nodeID && other.name[0] == 3 && memcmp(other.name + 1, "a/b", 3) == 0);
+	CHECK(FSpCreate(&other, 'ttxt', 'TEXT', 0) == noErr);
+	snprintf(path, sizeof(path), "%s/a:b", dir);
+	CHECK(access(path, F_OK) == 0);
+	CHECK(FSPathMakeRef((const UInt8*) path, &fileRef, NULL) == noErr);
+	CHECK(FSGetCatalogInfo(&fileRef, kFSCatInfoNone, NULL, NULL, &dirSpec, NULL) == noErr);
+	CHECK(dirSpec.name[0] == 3 && memcmp(dirSpec.name + 1, "a/b", 3) == 0);
+	CHECK(FSpMakeFSRef(&dirSpec, &fileRef) == noErr);
+	CHECK(FSpDelete(&other) == noErr);
+	CHECK(access(path, F_OK) != 0);
+
 	// A directory that is not empty is busy
 	CHECK(FSMakeFSSpec(-100, catalog.nodeID, "\psub", &dirSpec) == fnfErr);
 	snprintf(path, sizeof(path), "%s/sub", dir);

@@ -1,7 +1,7 @@
 /*
 This file is part of Darling.
 
-Copyright (C) 2017 Lubos Dolezel
+Copyright (C) 2026 Lubos Dolezel
 
 Darling is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -21,6 +21,34 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #import <darling-stub-forwarding.h>
 
 @implementation PKPackageSpecifier
+
+@synthesize package = _package;
+@synthesize prefixPath = _prefixPath;
+
+- (instancetype)initWithPackage:(id)package
+{
+    if ((self = [super init])) {
+        _package = package;
+    }
+    return self;
+}
+
+- (NSString *)packagePath
+{
+    id package = _package;
+
+    if ([package isKindOfClass:[NSString class]]) {
+        return package;
+    }
+    if ([package isKindOfClass:[NSURL class]]) {
+        return [package isFileURL] ? [package path] : nil;
+    }
+    if ([package isKindOfClass:[PKPackage class]]) {
+        NSURL *url = [package url];
+        return [url isFileURL] ? [url path] : nil;
+    }
+    return nil;
+}
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);

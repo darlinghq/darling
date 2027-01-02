@@ -22,7 +22,9 @@ on:
     - 'src/external/dolphin-ppc'
     - '.gitmodules'
     - 'src/external/moira'
+    - 'src/external/sljit'
     - 'src/external/multiversal'
+    - 'src/external/darling-dmg'
     - 'tools/classic-gen/**'
     - 'tools/classic-dispatch/**'
     - 'tests/m68k-classic/**'
@@ -50,7 +52,9 @@ on:
     - 'src/external/dolphin-ppc'
     - '.gitmodules'
     - 'src/external/moira'
+    - 'src/external/sljit'
     - 'src/external/multiversal'
+    - 'src/external/darling-dmg'
     - 'tools/classic-gen/**'
     - 'tools/classic-dispatch/**'
     - 'tests/m68k-classic/**'
@@ -64,6 +68,7 @@ on:
     - 'CMakeLists.txt'
     - 'cmake/**'
     - '.github/workflows/ppc-interp.yaml'
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -73,7 +78,18 @@ permissions:
   contents: read
 
 jobs:
+  # Same gate as actions.yaml: pull requests wait for a maintainer's approval in the
+  # ci-approval environment; every other run goes without it.
+  approval:
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    environment: ci-approval
+    steps:
+    - run: echo "Approved"
+
   ppc-interp:
+    needs: approval
+    if: ${{ !cancelled() && (needs.approval.result == 'success' || needs.approval.result == 'skipped') }}
     name: ppc-interp (${{ matrix.arch }})
     runs-on: ${{ matrix.runs-on }}
     timeout-minutes: 30
@@ -96,8 +112,10 @@ jobs:
 
     # Only the submodules the configure reads: darlingserver, and the mig (bootstrap_cmds) and ld64/ar/lipo
     # (cctools-port) sources that src/CMakeLists.txt adds before its Mach-O return, the interpreter (dolphin-ppc), the
-    # 68k interpreter (moira, served from darlinghq/darling-moira by its relative URL) and the Multiversal definitions
-    # that classic_gen reads. The top-level SDK header check is skipped without the Mach-O part.
+    # 68k interpreter (moira, served from darlinghq/darling-moira by its relative URL), the code generator of its JIT
+    # (sljit, from upstream), the Multiversal definitions that classic_gen reads and darling-dmg, whose floppy track
+    # layout the classic disk driver and its tests include. The top-level SDK header check is skipped without the Mach-O
+    # part.
     - name: Checkout the submodules the configure reads
       run: >-
         git submodule update --init --depth 1
@@ -106,7 +124,9 @@ jobs:
         src/external/bootstrap_cmds
         src/external/dolphin-ppc
         src/external/moira
+        src/external/sljit
         src/external/multiversal
+        src/external/darling-dmg
 
     # dolphin-ppc is C++23 (std::byteswap, libstdc++ 12 or later) and includes <fmt/format.h>. g++-14 is installed
     # explicitly so the standalone interpreter tests use the compiler the interpreter's own CI uses on both hosts;
@@ -123,7 +143,7 @@ jobs:
       run: cmake -S . -B build -DDARLING_BUILD_MACHO=OFF -DDARLING_EMU_GUESTS="${{ matrix.guests }}"
 
     - name: Build the PowerPC tests
-      run: cmake --build build --parallel "$(nproc)" --target mldr_ppc_backend_test mldr_ppc_align_test mldr_ppc_power_test mldr_ppc_commpage_test mldr_ppc_lowmem_test
+      run: cmake --build build --parallel "$(nproc)" --target mldr_ppc_tests
 
     - name: Run the PowerPC tests
       run: ctest --test-dir build -R mldr_ppc --no-tests=error --output-on-failure
@@ -134,14 +154,30 @@ jobs:
       run: |
         set -euo pipefail
         cmake --build build --parallel "$(nproc)" --target mldr_m68k_tests classic_host_tests test_classic_tb test_cfm_m68k_launch test_cfm_resolve test_cfm_fragments test_cfm_memfrag
-        ctest --test-dir build -R '^(mldr_m68k_|classic_|cfm_m68k_|cfm_resolve$|cfm_fragments$|cfm_memfrag$)' -E '^classic_gen(_cfm68k)?$' --no-tests=error --output-on-failure 2>&1 | tee "$RUNNER_TEMP/ctest-m68k.log"
+        ctest --test-dir build -R '^(mldr_m68k_|classic_|cfm_m68k_|cfm_mixedmode68k_|cfm_resolve$|cfm_fragments$|cfm_memfrag$)' -E '^classic_gen(_cfm68k)?$' --no-tests=error --output-on-failure 2>&1 | tee "$RUNNER_TEMP/ctest-m68k.log"
         if grep -qE 'No tests were found|did not run|Skipped|Not Run' "$RUNNER_TEMP/ctest-m68k.log"; then
           echo "::error::a 68k or classic layer test did not run"
           exit 1
         fi
-        for t in mldr_m68k_engine cfm_m68k_launch cfm_m68k_call cfm_m68k_imports classic_dispatch classic_segload classic_mm classic_run classic_dispatch_array classic_gestalt classic_appearance101 classic_navigation10 classic_cfm68k_prebuilt classic_cfm68k_noimports classic_cfm68k_run_check classic_cfm68k_app classic_cfm68k_load classic_cfm68k_run classic_cfm68k_start classic_launch cfm_resolve cfm_fragments cfm_memfrag classic_cfm classic_cfm_run classic_time classic_callable classic_tm1_check classic_nm1_check; do
+        for t in mldr_m68k_engine cfm_m68k_launch cfm_m68k_call cfm_m68k_imports classic_dispatch classic_segload classic_mm classic_run classic_dispatch_array classic_gestalt classic_appearance101 classic_navigation10 classic_cfm68k_prebuilt classic_cfm68k_noimports classic_cfm68k_run_check classic_cfm68k_app classic_cfm68k_load classic_cfm68k_run classic_cfm68k_start classic_launch cfm_resolve cfm_fragments cfm_memfrag classic_cfm classic_cfm_run classic_time classic_callable classic_tm1_check classic_nm1_check mldr_m68k_engine_eager cfm_mixedmode68k_jit_eager mldr_m68k_engine_off mldr_m68k_sane_off mldr_m68k_sane_pack_off cfm_m68k_call_off cfm_m68k_imports_off classic_run_off classic_cfm_run_off cfm_mixedmode68k_jit_off; do
           grep -qE "Start +[0-9]+: ${t}$" "$RUNNER_TEMP/ctest-m68k.log"
         done
+
+    # A million random programs per host on the JIT and the interpreter; a mismatch or a missing JIT fails.
+    - name: Compare the 68k JIT with the interpreter on random blocks
+      if: ${{ !cancelled() && steps.configure.outcome == 'success' }}
+      run: |
+        set -euo pipefail
+        dir=$PWD/build/src/startup/mldr/emu/m68k
+        pids=()
+        for seed in 101 102 103 104; do
+          LD_LIBRARY_PATH=$dir "$dir/mldr_m68k_jit_diff_test" -n 250000 blocks "$seed" > "$RUNNER_TEMP/jit-diff-$seed.log" 2>&1 &
+          pids+=($!)
+        done
+        failed=0
+        for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+        tail -n 20 "$RUNNER_TEMP"/jit-diff-*.log
+        exit "$failed"
 
     - name: Build and run the classic Mac OS host tests
       if: ${{ !cancelled() && steps.configure.outcome == 'success' }}
@@ -179,3 +215,17 @@ jobs:
           grep -qE 'pef_run \.+ +Passed' "$RUNNER_TEMP/ctest-pef-$core.log"
           echo "::endgroup::"
         done
+
+    # Guards emu_engine.cpp referencing emu_linux_syscall_dispatch, which emu_syscall.c defines only under
+    # DARLING_EMU_GUEST_X86_64. mldr_emu_backend_paths_test links that same pair (emu_engine.cpp with
+    # emu_syscall.c) and is the smallest target that does, so it reproduces the link failure; the mldr target
+    # itself cannot be built here, because mldr.c includes kern/cs_blobs.h, a symlink into the xnu submodule
+    # this job does not check out. The aarch64 job is the one that can fail: x86_64 hosts set
+    # DARLING_EMU_COMPAT32, which drops emu_engine.cpp from the build entirely. This watches the test target's
+    # source list, so an emu source added only to mldr's own non-compat32 branch is not covered by it.
+    - name: Link and run the emu engine without the x86_64 guest
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' && matrix.arch == 'aarch64' }}
+      run: |
+        cmake -S . -B build-no-x86_64-guest -DDARLING_BUILD_MACHO=OFF -DDARLING_EMU_GUESTS="i386;ppc"
+        cmake --build build-no-x86_64-guest --parallel "$(nproc)" --target mldr_emu_backend_paths_test
+        ctest --test-dir build-no-x86_64-guest -R '^mldr_emu_backend_paths$' --no-tests=error --output-on-failure

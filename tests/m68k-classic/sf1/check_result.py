@@ -82,10 +82,10 @@ if u32(144) != u32(44) or s16(148) != -s16(42):
 # 5 SFPutFile with a hook that reads the name item: the first call (-1), the name the application proposed, Save (1) and the last call (-2)
 if u16(160) & 0xf != 0xf:
     bad.append("the dialog hook of SFPutFile saw 0x%x, not 0xf (the first call, -1, the text of the name item, the Save item, 1, and the last call, -2)" % u16(160))
-if pstr(162) != b"hooked":
-    bad.append("the hook of SFPutFile read the name item %r, not 'hooked' (the name the application proposed)" % pstr(162))
-if u16(194) != 1 or pstr(196) != b"hooked":
-    bad.append("SFPutFile with a hook: good %d, fName %r (the user accepted the proposed name hooked)" % (u16(194), pstr(196)))
+if pstr(162) != b"hooked1":
+    bad.append("the hook of SFPutFile read the name item %r, not 'hooked1' (the name the application proposed; its length is odd, so the item list pads it)" % pstr(162))
+if u16(194) != 1 or pstr(196) != b"hooked1":
+    bad.append("SFPutFile with a hook: good %d, fName %r (the user accepted the proposed name hooked1)" % (u16(194), pstr(196)))
 if bad:
     print("FAIL: sf1")
     for b in bad:

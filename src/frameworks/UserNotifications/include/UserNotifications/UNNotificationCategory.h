@@ -36,6 +36,8 @@ typedef NS_OPTIONS(NSUInteger, UNNotificationCategoryOptions) {
     NSArray<UNNotificationAction *> *_actions;
     NSArray<NSString *> *_intentIdentifiers;
     UNNotificationCategoryOptions _options;
+    NSString *_hiddenPreviewsBodyPlaceholder;
+    NSString *_categorySummaryFormat;
 }
 
 + (instancetype) categoryWithIdentifier: (NSString *) identifier
@@ -43,10 +45,25 @@ typedef NS_OPTIONS(NSUInteger, UNNotificationCategoryOptions) {
                       intentIdentifiers: (NSArray<NSString *> *) intentIdentifiers
                                 options: (UNNotificationCategoryOptions) options;
 
++ (instancetype) categoryWithIdentifier: (NSString *) identifier
+                                actions: (NSArray<UNNotificationAction *> *) actions
+                      intentIdentifiers: (NSArray<NSString *> *) intentIdentifiers
+          hiddenPreviewsBodyPlaceholder: (NSString *) hiddenPreviewsBodyPlaceholder
+                                options: (UNNotificationCategoryOptions) options;
+
++ (instancetype) categoryWithIdentifier: (NSString *) identifier
+                                actions: (NSArray<UNNotificationAction *> *) actions
+                      intentIdentifiers: (NSArray<NSString *> *) intentIdentifiers
+          hiddenPreviewsBodyPlaceholder: (NSString *) hiddenPreviewsBodyPlaceholder
+                  categorySummaryFormat: (NSString *) categorySummaryFormat
+                                options: (UNNotificationCategoryOptions) options;
+
 @property(readonly, copy) NSString *identifier;
 @property(readonly, copy) NSArray<UNNotificationAction *> *actions;
 @property(readonly, copy) NSArray<NSString *> *intentIdentifiers;
 @property(readonly) UNNotificationCategoryOptions options;
+@property(readonly, copy) NSString *hiddenPreviewsBodyPlaceholder;
+@property(readonly, copy) NSString *categorySummaryFormat;
 
 @end
 

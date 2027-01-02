@@ -30,3 +30,21 @@ NSString * const CNContactUrlAddressesKey = @"urlAddresses";
 NSString * const CNContactRelationsKey = @"contactRelations";
 NSString * const CNContactSocialProfilesKey = @"socialProfiles";
 NSString * const CNContactInstantMessageAddressesKey = @"instantMessageAddresses";
+
+// Imported by Mac apps. The values were read by calling dlsym on each constant of
+// macOS; nothing here posts the notification yet.
+// Test: tests/src/contacts_constants.m
+NSString * const CNContactIdentifierKey = @"identifier";
+NSString * const CNContactCropRectKey = @"cropRect";
+NSString * const CNContactStoreDidChangeNotification = @"CNContactStoreDidChangeNotification";
+
+// Private names that Mac apps import. Test: tests/src/contacts_private_symbols.m
+NSString * const CNActionTypeAudioCall = @"AudioCallActionType";
+NSString * const CNActionTypeMail = @"MailActionType";
+NSString * const CNActionTypeMessage = @"MessageActionType";
+NSString * const CNActionTypeTTYCall = @"TTYCallActionType";
+NSString * const CNActionTypeTTYRelayCall = @"TTYRelayCallActionType";
+NSString * const CNActionTypeVideoCall = @"VideoCallActionType";
+NSString * const CNContactMapsDataKey = @"mapsData";
+NSString * const CNContactStoreMeContactDidChangeNotification = @"CNContactStoreMeContactDidChangeNotification";
+const int32_t CNContactIOSLegacyIdentifierInvalid = -1;

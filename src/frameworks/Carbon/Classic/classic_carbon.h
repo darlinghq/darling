@@ -50,6 +50,9 @@ struct classic_carbon {
 	/* optional (NULL: the trap says unimpErr): ReallocateHandle and EmptyHandle of CarbonCore */
 	void (*reallocate_handle)(void *ctx, void *h, int32_t size);
 	void (*empty_handle)(void *ctx, void *h);
+	/* optional (NULL: the trap says unimpErr): SetPtrSize and NewEmptyHandle of CarbonCore */
+	void (*set_ptr_size)(void *ctx, void *p, int32_t size);
+	void *(*new_empty_handle)(void *ctx);
 };
 
 #endif

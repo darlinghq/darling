@@ -16,7 +16,8 @@ enum { MEM_ERROR, SET_MEM_ERROR, RES_ERROR, SET_RES_ERROR, CUR_RES_FILE, USE_RES
 	/* from here on the routines of the resource handles of a 24-bit application, all optional */
 	GET_RESOURCE, GET_NAMED_RESOURCE, GET_1_NAMED_RESOURCE, GET_IND_RESOURCE, GET_1_IND_RESOURCE, GET_STRING, GET_CURSOR, GET_PICTURE,
 	GET_ICON, GET_PATTERN, CHANGED_RESOURCE, WRITE_RESOURCE, DETACH_RESOURCE, LOAD_RESOURCE, ADD_RESOURCE, REMOVE_RESOURCE,
-	GET_RES_INFO, SET_RES_INFO, GET_RES_ATTRS, SET_RES_ATTRS, HOME_RES_FILE, GET_RESOURCE_SIZE_ON_DISK, ROUTINE_COUNT };
+	GET_RES_INFO, SET_RES_INFO, GET_RES_ATTRS, SET_RES_ATTRS, HOME_RES_FILE, GET_RESOURCE_SIZE_ON_DISK, SET_PTR_SIZE, NEW_EMPTY_HANDLE, RSRC_MAP_ENTRY,
+	COUNT_1_TYPES, GET_1_IND_TYPE, COUNT_1_RESOURCES, RESOURCES_LOCK, RESOURCES_UNLOCK, ROUTINE_COUNT };
 
 #define OPTIONAL_FROM LM_GET_RES_LOAD
 
@@ -34,7 +35,10 @@ static const char *const names[] = {
 	[WRITE_RESOURCE] = "WriteResource", [DETACH_RESOURCE] = "DetachResource", [LOAD_RESOURCE] = "LoadResource",
 	[ADD_RESOURCE] = "AddResource", [REMOVE_RESOURCE] = "RemoveResource", [GET_RES_INFO] = "GetResInfo", [SET_RES_INFO] = "SetResInfo",
 	[GET_RES_ATTRS] = "GetResAttrs", [SET_RES_ATTRS] = "SetResAttrs", [HOME_RES_FILE] = "HomeResFile",
-	[GET_RESOURCE_SIZE_ON_DISK] = "GetResourceSizeOnDisk",
+	[GET_RESOURCE_SIZE_ON_DISK] = "GetResourceSizeOnDisk", [SET_PTR_SIZE] = "SetPtrSize", [NEW_EMPTY_HANDLE] = "NewEmptyHandle",
+	[RSRC_MAP_ENTRY] = "RsrcMapEntry", [COUNT_1_TYPES] = "Count1Types", [GET_1_IND_TYPE] = "Get1IndType",
+	[COUNT_1_RESOURCES] = "Count1Resources",
+	[RESOURCES_LOCK] = "_ResourceManagerLock", [RESOURCES_UNLOCK] = "_ResourceManagerUnlock",
 };
 _Static_assert(sizeof names / sizeof names[0] == ROUTINE_COUNT, "a name for every routine");
 _Static_assert(ROUTINE_COUNT <= CLASSIC_CARBON_ROUTINES, "room for every routine");
@@ -68,6 +72,8 @@ static int8_t c_h_get_state(void *ctx, void *h) { return FN(self(ctx), H_GET_STA
 static void c_h_set_state(void *ctx, void *h, int8_t flags) { FN(self(ctx), H_SET_STATE, void (*)(void *, int8_t))(h, flags); }
 static void c_reallocate_handle(void *ctx, void *h, int32_t size) { FN(self(ctx), REALLOCATE_HANDLE, void (*)(void *, int32_t))(h, size); }
 static void c_empty_handle(void *ctx, void *h) { FN(self(ctx), EMPTY_HANDLE, void (*)(void *))(h); }
+static void c_set_ptr_size(void *ctx, void *p, int32_t size) { FN(self(ctx), SET_PTR_SIZE, void (*)(void *, int32_t))(p, size); }
+static void *c_new_empty_handle(void *ctx) { return FN(self(ctx), NEW_EMPTY_HANDLE, void *(*)(void))(); }
 
 static void *c_new_handle(void *ctx, int32_t size, int clear)
 {
@@ -99,6 +105,13 @@ static void *c_new_ptr(void *ctx, int32_t size, int clear)
 }
 
 /* ---- the Resource Manager on Carbon handles (classic_res_ops) ---- */
+
+static void *r_new_handle(void *ctx, int32_t size)
+{
+	struct classic_carbon_host *c = self(ctx);
+
+	return FN(c, NEW_HANDLE, void *(*)(int32_t))(size);
+}
 
 static void *r_get(void *ctx, enum classic_res_get which, uint32_t type, int32_t arg, const uint8_t *name)
 {
@@ -162,9 +175,16 @@ static int16_t r_home_file(void *ctx, void *h)
 {
 	return self(ctx)->fn[HOME_RES_FILE] ? FN(self(ctx), HOME_RES_FILE, int16_t (*)(void *))(h) : -1;
 }
+static void r_lock(void *ctx) { FN(self(ctx), RESOURCES_LOCK, void (*)(void))(); }
+static void r_unlock(void *ctx) { FN(self(ctx), RESOURCES_UNLOCK, void (*)(void))(); }
 static int32_t r_size_on_disk(void *ctx, void *h)
 {
 	return self(ctx)->fn[GET_RESOURCE_SIZE_ON_DISK] ? FN(self(ctx), GET_RESOURCE_SIZE_ON_DISK, int32_t (*)(void *))(h) : -1;
+}
+
+static int32_t r_map_entry(void *ctx, void *h)
+{
+	return self(ctx)->fn[RSRC_MAP_ENTRY] ? FN(self(ctx), RSRC_MAP_ENTRY, int32_t (*)(void *))(h) : 0;
 }
 
 enum classic_status classic_carbon_host_bind(struct classic_carbon_host *c, const struct cfm_host *host, struct classic_error *err)
@@ -174,7 +194,8 @@ enum classic_status classic_carbon_host_bind(struct classic_carbon_host *c, cons
 	*c = (struct classic_carbon_host){
 		.carbon = { .ctx = c, c_mem_error, c_set_mem_error, c_res_error, c_set_res_error, c_cur_res_file, c_use_res_file,
 			c_res_load, c_set_res_load, c_new_handle, c_new_ptr, c_dispose_handle, c_dispose_ptr, c_set_handle_size,
-			c_handle_size, c_release_resource, c_h_get_state, c_h_set_state, c_reallocate_handle, c_empty_handle },
+			c_handle_size, c_release_resource, c_h_get_state, c_h_set_state, c_reallocate_handle, c_empty_handle, c_set_ptr_size,
+			c_new_empty_handle },
 		.address_limit = DEFAULT_ADDRESS_LIMIT,
 	};
 	if (!host->find_routine)
@@ -190,9 +211,33 @@ enum classic_status classic_carbon_host_bind(struct classic_carbon_host *c, cons
 		c->carbon.reallocate_handle = NULL;
 	if (!c->fn[EMPTY_HANDLE])
 		c->carbon.empty_handle = NULL;
+	if (!c->fn[SET_PTR_SIZE])
+		c->carbon.set_ptr_size = NULL;
+	if (!c->fn[NEW_EMPTY_HANDLE])
+		c->carbon.new_empty_handle = NULL;
 	c->res = (struct classic_res_ops){ .ctx = c, r_get, r_changed, r_write, r_detach, r_load, r_add, r_remove, r_get_info, r_set_info,
-		r_get_attrs, r_set_attrs, r_home_file, r_size_on_disk };
+		r_get_attrs, r_set_attrs, r_home_file, r_size_on_disk, r_new_handle, r_map_entry,
+		c->fn[RESOURCES_LOCK] ? r_lock : NULL, c->fn[RESOURCES_UNLOCK] ? r_unlock : NULL };
 	return CLASSIC_OK;
+}
+
+int16_t classic_carbon_host_count1_types(struct classic_carbon_host *c)
+{
+	return c->fn[COUNT_1_TYPES] ? FN(c, COUNT_1_TYPES, int16_t (*)(void))() : 0;
+}
+
+uint32_t classic_carbon_host_get1_ind_type(struct classic_carbon_host *c, int16_t index)
+{
+	uint32_t type = 0;
+
+	if (c->fn[GET_1_IND_TYPE])
+		FN(c, GET_1_IND_TYPE, void (*)(uint32_t *, int16_t))(&type, index);
+	return type;
+}
+
+int16_t classic_carbon_host_count1_resources(struct classic_carbon_host *c, uint32_t type)
+{
+	return c->fn[COUNT_1_RESOURCES] ? FN(c, COUNT_1_RESOURCES, int16_t (*)(uint32_t))(type) : 0;
 }
 
 void classic_carbon_host_close_res_file(struct classic_carbon_host *c, int16_t ref)
@@ -216,9 +261,9 @@ int classic_carbon_host_get_resource(struct classic_carbon_host *c, uint32_t typ
 	return 1;
 }
 
-/* The CODE resource of the application's own resource file, whichever file is current: the Segment Manager loads a segment from the
-   application's file (Inside Macintosh: Processes, Segment Manager; the file of CurApRefNum), and a program that opened another resource
-   file has made that one current. */
+/* The CODE resource of a segment. The application's own resource file comes first, whichever file is current: a program that opened another
+   resource file has made that one current. A segment that the application's file does not have is looked up with GetResource, from the
+   current file down, as an application that keeps segments in a second file it has opened relies on. */
 static void **get_app_code(struct classic_carbon_host *c, int16_t id)
 {
 	int16_t current = c->app_ref != 0 && c->fn[CUR_RES_FILE] && c->fn[USE_RES_FILE] ? FN(c, CUR_RES_FILE, int16_t (*)(void))() : 0;
@@ -231,6 +276,8 @@ static void **get_app_code(struct classic_carbon_host *c, int16_t id)
 	h = FN(c, GET_1_RESOURCE, void **(*)(uint32_t, int16_t))(CLASSIC_RES_CODE, id);
 	if (current != 0)
 		FN(c, USE_RES_FILE, void (*)(int16_t))(current);
+	if (!h && c->fn[GET_RESOURCE])
+		h = FN(c, GET_RESOURCE, void **(*)(uint32_t, int16_t))(CLASSIC_RES_CODE, id);
 	return h;
 }
 

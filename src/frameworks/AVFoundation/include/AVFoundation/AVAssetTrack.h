@@ -30,6 +30,16 @@
 @class AVAsset;
 @class AVAssetTrackInternal;
 
+typedef NSString * AVTrackAssociationType;
+
+extern AVTrackAssociationType const AVTrackAssociationTypeAudioFallback API_AVAILABLE(macos(10.9));
+extern AVTrackAssociationType const AVTrackAssociationTypeChapterList API_AVAILABLE(macos(10.9));
+extern AVTrackAssociationType const AVTrackAssociationTypeForcedSubtitlesOnly API_AVAILABLE(macos(10.9));
+extern AVTrackAssociationType const AVTrackAssociationTypeMetadataReferent API_AVAILABLE(macos(10.10));
+extern AVTrackAssociationType const AVTrackAssociationTypeRenderMetadataSource API_AVAILABLE(macos(26.0));
+extern AVTrackAssociationType const AVTrackAssociationTypeSelectionFollower API_AVAILABLE(macos(10.9));
+extern AVTrackAssociationType const AVTrackAssociationTypeTimecode API_AVAILABLE(macos(10.9));
+
 @interface AVAssetTrack : NSObject <AVAsynchronousKeyValueLoading> {
 @private
     AVAssetTrackInternal *_assetTrack;

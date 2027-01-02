@@ -19,6 +19,9 @@
 
 #import <PDFKit/PDFKitExport.h>
 #import <Foundation/Foundation.h>
+#import <CoreGraphics/CoreGraphics.h>
+
+@class PDFDocumentReader, PDFPage, PDFSelection;
 
 typedef NSString *PDFDocumentAttribute;
 typedef NSString *PDFDocumentWriteOption;
@@ -41,7 +44,120 @@ PDFKIT_EXPORT NSNotificationName const PDFDocumentDidBeginPageFindNotification;
 PDFKIT_EXPORT NSNotificationName const PDFDocumentDidEndFindNotification;
 PDFKIT_EXPORT NSNotificationName const PDFDocumentDidEndPageFindNotification;
 PDFKIT_EXPORT NSNotificationName const PDFDocumentDidUnlockNotification;
+PDFKIT_EXPORT PDFDocumentWriteOption const PDFDocumentAccessPermissionsOption API_AVAILABLE(macos(12.0));
+PDFKIT_EXPORT NSNotificationName const PDFDocumentDidBeginPageWriteNotification API_AVAILABLE(macos(10.4));
+PDFKIT_EXPORT NSNotificationName const PDFDocumentDidBeginWriteNotification API_AVAILABLE(macos(10.4));
+PDFKIT_EXPORT NSNotificationName const PDFDocumentDidEndPageWriteNotification API_AVAILABLE(macos(10.4));
+PDFKIT_EXPORT NSNotificationName const PDFDocumentDidEndWriteNotification API_AVAILABLE(macos(10.4));
+PDFKIT_EXPORT NSNotificationName const PDFDocumentDidFindMatchNotification API_AVAILABLE(macos(10.4));
+PDFKIT_EXPORT NSString * const PDFDocumentFoundSelectionKey API_AVAILABLE(macos(11.1));
+PDFKIT_EXPORT PDFDocumentWriteOption const PDFDocumentOwnerPasswordOption API_AVAILABLE(macos(10.4));
+PDFKIT_EXPORT NSString * const PDFDocumentPageIndexKey API_AVAILABLE(macos(11.1));
+PDFKIT_EXPORT PDFDocumentAttribute const PDFDocumentProducerAttribute API_AVAILABLE(macos(10.4));
+PDFKIT_EXPORT PDFDocumentWriteOption const PDFDocumentUserPasswordOption API_AVAILABLE(macos(10.4));
+PDFKIT_EXPORT PDFDocumentWriteOption const kPDFDocumentWriteOption_UseAppendMode;
+
+NS_ASSUME_NONNULL_BEGIN
+
+// None while locked, User once opened without the owner password (macOS 26.7.3, runs 53087713482 and 53088073816).
+typedef NS_ENUM(NSInteger, PDFDocumentPermissions) {
+    kPDFDocumentPermissionsNone = 0,
+    kPDFDocumentPermissionsUser = 1,
+    kPDFDocumentPermissionsOwner = 2
+};
+
+// The values are those of CGPDFAccessPermissions, measured on macOS 26.7.3 (run 53087713482).
+typedef NS_OPTIONS(NSUInteger, PDFAccessPermissions) {
+    PDFAllowsLowQualityPrinting = 1 << 0,
+    PDFAllowsHighQualityPrinting = 1 << 1,
+    PDFAllowsDocumentChanges = 1 << 2,
+    PDFAllowsDocumentAssembly = 1 << 3,
+    PDFAllowsContentCopying = 1 << 4,
+    PDFAllowsContentAccessibility = 1 << 5,
+    PDFAllowsCommenting = 1 << 6,
+    PDFAllowsFormFieldEntry = 1 << 7,
+};
+
+// What a search started with beginFindString: tells the delegate of its document.
+@protocol PDFDocumentDelegate <NSObject>
+@optional
+- (void)documentDidBeginDocumentFind:(NSNotification *)notification;
+- (void)documentDidEndDocumentFind:(NSNotification *)notification;
+- (void)documentDidBeginPageFind:(NSNotification *)notification;
+- (void)documentDidEndPageFind:(NSNotification *)notification;
+- (void)documentDidFindMatch:(NSNotification *)notification;
+- (void)didMatchString:(PDFSelection *)instance;
+@end
 
 @interface PDFDocument : NSObject
+{
+@private
+    CGPDFDocumentRef _Nullable _documentRef;
+    NSURL * _Nullable _documentURL;
+    NSMutableArray * _Nullable _pages;
+    NSMutableDictionary * _Nullable _attributes;
+    BOOL _attributesLoaded;
+    id _Nullable _delegate; // weak reference, see PDFDocument.m
+    PDFDocumentReader * _Nullable _reader;
+}
 
+- (instancetype)init;
+- (nullable instancetype)initWithURL:(NSURL *)url;
+- (nullable instancetype)initWithData:(NSData *)data;
+
+@property (nonatomic, readonly, nullable) NSURL *documentURL;
+@property (nonatomic, readonly, nullable) CGPDFDocumentRef documentRef;
+@property (nonatomic, copy, nullable) NSDictionary *documentAttributes;
+@property (nonatomic, readonly) NSInteger majorVersion;
+@property (nonatomic, readonly) NSInteger minorVersion;
+@property (nonatomic, readonly) BOOL isEncrypted;
+@property (nonatomic, readonly) BOOL isLocked;
+- (BOOL)unlockWithPassword:(NSString *)password;
+@property (nonatomic, readonly) BOOL allowsPrinting;
+@property (nonatomic, readonly) BOOL allowsCopying;
+@property (nonatomic, readonly) PDFDocumentPermissions permissionsStatus;
+@property (nonatomic, readonly) PDFAccessPermissions accessPermissions;
+@property (nonatomic, readonly) BOOL allowsDocumentChanges;
+@property (nonatomic, readonly) BOOL allowsDocumentAssembly;
+@property (nonatomic, readonly) BOOL allowsContentAccessibility;
+@property (nonatomic, readonly) BOOL allowsCommenting;
+@property (nonatomic, readonly) BOOL allowsFormFieldEntry;
+@property (nonatomic, readonly) NSUInteger pageCount;
+@property (nonatomic, readonly) Class pageClass;
+- (nullable PDFPage *)pageAtIndex:(NSUInteger)index;
+- (NSUInteger)indexForPage:(PDFPage *)page;
+
+// The text of all pages, joined by line feeds; nil for a locked document.
+@property (nonatomic, readonly, nullable) NSString *string;
+@property (nonatomic, readonly, nullable) PDFSelection *selectionForEntireDocument;
+// A match is within one page: one that crosses a page break is not found.
+- (NSArray<PDFSelection *> *)findString:(NSString *)string withOptions:(NSStringCompareOptions)options;
+- (nullable PDFSelection *)findString:(NSString *)string
+                        fromSelection:(nullable PDFSelection *)selection
+                          withOptions:(NSStringCompareOptions)options;
+- (nullable PDFSelection *)selectionFromPage:(PDFPage *)startPage atPoint:(CGPoint)startPoint
+                                      toPage:(PDFPage *)endPage atPoint:(CGPoint)endPoint;
+- (nullable PDFSelection *)selectionFromPage:(PDFPage *)startPage atCharacterIndex:(NSUInteger)startCharacter
+                                      toPage:(PDFPage *)endPage atCharacterIndex:(NSUInteger)endCharacter;
+// Weak reference in PDFKit's interface; clears to nil when the delegate is deallocated.
+@property (nonatomic, assign, nullable) id delegate;
+
+@end
+
+@interface PDFDocument (Find)
+// Searches a page at a time on the main queue, and keeps the document until it is over. A new
+// search cancels the one under way.
+- (void)beginFindString:(NSString *)string withOptions:(NSStringCompareOptions)options;
+- (void)beginFindStrings:(NSArray<NSString *> *)strings withOptions:(NSStringCompareOptions)options;
+- (void)cancelFindString;
+@property (nonatomic, readonly) BOOL isFinding;
+@end
+
+NS_ASSUME_NONNULL_END
+
+// Private, called by Preview. Test: tests/src/pdfkit_view_preview.m
+@interface PDFDocument (PreviewPrivate)
+- (NSIndexSet *)bookmarkedPages;
+// GUESS: the return type and both argument types; only the selector is known.
+- (BOOL)checkForPermissions:(NSUInteger)permissions windowForSheet:(nullable id)window;
 @end

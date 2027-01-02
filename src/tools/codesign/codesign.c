@@ -5,8 +5,8 @@
  *
  *   codesign [-f|--force] -s <identity> [--keychain <file>] [--entitlements <plist>] [-i <identifier>] [--timestamp[=none]]
  *            [--generate-entitlement-der] [--strip-disallowed-xattrs] [--preserve-metadata[=list]] [-o flags] <path>...
- *   codesign -v|--verify [-v...] [--strict] [--deep] <path>...
- *   codesign -d|--display [-v...] [--entitlements :-] <path>...
+ *   codesign -v|--verify [-v...] [--strict] [--deep] [-R=<requirement>|-R <file>] <path>|[+]<pid>...
+ *   codesign -d|--display [-v...] [--entitlements :-] <path>|[+]<pid>...
  *
  * Ad-hoc signing uses identity "-". Certificate signing uses an identity in a keychain. Entitlements include the XML and DER forms, which
  * is what the signing tool of the platform does by default. Any other option is an error rather than ignored.
@@ -17,6 +17,7 @@
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <Security/CSCommonPriv.h>
+#include <ctype.h>
 #include <errno.h>
 #include <fts.h>
 #include <limits.h>
@@ -47,6 +48,7 @@ struct options {
 	uint32_t code_flags;
 	uint32_t preserve_metadata;
 	bool preserve_all_metadata;
+	bool preserve_constraints;    /* launch-constraints or library-constraints was listed */
 	bool strip_disallowed_xattrs;
 	const char* identity;
 	const char* identifier;
@@ -55,13 +57,15 @@ struct options {
 	const char* entitlements;
 	const char* sign_only;        /* the first option given that only signing has */
 	const char* verify_only;      /* the first option given that only verifying has */
+	const char* requirement_source;
+	SecRequirementRef requirement;
 };
 
 static void usage(void) {
 	fprintf(stderr,
 	        "usage: codesign [-f] -s <identity> [--keychain <file>] [--entitlements <plist>] [-i <identifier>] [--timestamp[=none]] [--generate-entitlement-der] [--strip-disallowed-xattrs] [--preserve-metadata[=list]] [-o flags] <path>...\n"
-	        "       codesign -v [-v...] [--strict] [--deep] <path>...\n"
-	        "       codesign -d [-v...] [--entitlements :-] <path>...\n");
+	        "       codesign -v [-v...] [--strict] [--deep] [-R=<requirement>|-R <file>] <path>|[+]<pid>...\n"
+	        "       codesign -d [-v...] [--entitlements :-] <path>|[+]<pid>...\n");
 	exit(2);
 }
 
@@ -70,7 +74,10 @@ static void unsupported(const char* option) {
 	exit(2);
 }
 
-static uint32_t parse_preserved_metadata(const char* list) {
+/* stands for the launch and library constraints in the field table; the signer has no bit for them */
+#define PRESERVE_CONSTRAINTS 0x80000000u
+
+static uint32_t parse_preserved_metadata(const char* list, bool* constraints) {
 	static const struct {
 		const char* name;
 		uint32_t value;
@@ -81,12 +88,15 @@ static uint32_t parse_preserved_metadata(const char* list) {
 		{ "requirements", kSecCodeSignerPreserveRequirements },
 		{ "resource-rules", kSecCodeSignerPreserveResourceRules },
 		{ "runtime", kSecCodeSignerPreserveRuntime },
+		{ "launch-constraints", PRESERVE_CONSTRAINTS },
+		{ "library-constraints", PRESERVE_CONSTRAINTS },
 	};
+	*constraints = false;
 	if (!list) {
 		uint32_t bits = 0;
 		for (size_t i = 0; i < sizeof(fields) / sizeof(*fields); ++i)
 			bits |= fields[i].value;
-		return bits;
+		return bits & ~PRESERVE_CONSTRAINTS;
 	}
 	/* QUIRK: An explicit empty list preserves only the identifier. Observed
 	 * on macOS 26.7.3 by guest-preserve-metadata-test.sh. */
@@ -105,7 +115,8 @@ static uint32_t parse_preserved_metadata(const char* list) {
 		bits |= fields[index].value;
 		list = comma ? comma + 1 : NULL;
 	}
-	return bits;
+	*constraints = (bits & PRESERVE_CONSTRAINTS) != 0;
+	return bits & ~PRESERVE_CONSTRAINTS;
 }
 
 static void set_code_flags(struct options* options, const char* list) {
@@ -308,7 +319,7 @@ static int check_preserved_signature(const char* path, const struct adhoc_buffer
 }
 
 static int certificate_sign_path(const char* path, SecCodeSignerRef signer, const struct options* options) {
-	if (!options->force || options->preserve_all_metadata) {
+	if (!options->force || options->preserve_all_metadata || options->preserve_constraints) {
 		struct bundle bundle;
 		char error[BUNDLE_ERROR_SIZE];
 		int opened = bundle_open(path, &bundle, error);
@@ -324,7 +335,7 @@ static int certificate_sign_path(const char* path, SecCodeSignerRef signer, cons
 		if (!options->force && is_signed(&contents)) {
 			fprintf(stderr, "%s: is already signed\n", path);
 			result = -1;
-		} else if (options->preserve_all_metadata) {
+		} else if (options->preserve_all_metadata || options->preserve_constraints) {
 			result = check_preserved_signature(path, &contents);
 		}
 		free(contents.data);
@@ -396,13 +407,40 @@ static int sign_path(const char* path, const struct options* options, const stru
 	return result;
 }
 
+/* ---- running processes ---- */
+
+/*
+ * The process that @p argument stands for, or 0 if it is a path. What begins with a decimal digit, or with a '+' and a digit, is always a process,
+ * also if there is a file with that name; only 0 is not. Text after the number and numbers that are too large give a process that does not exist.
+ */
+static pid_t process_argument(const char* argument) {
+	const char* digits = argument + (*argument == '+');
+	char* end;
+	if (!isdigit((unsigned char)*digits))
+		return 0;
+	long number = strtol(digits, &end, 10);
+	return number && (*end || number > INT_MAX) ? INT_MAX : (pid_t)number;
+}
+
 /* ---- verifying ---- */
 
+#define REQUIREMENT_FAILED 3   /* the documented exit status when only the requirement of -R is not satisfied */
+
+/* 0, REQUIREMENT_FAILED, or -1; the last two after a message */
 static int verify_path(const char* path, const struct options* options) {
 	struct code_hashes hashes;
 	char error[BUNDLE_ERROR_SIZE];
 	struct stat st;
+	pid_t pid = process_argument(path);
 
+	if (pid) {
+		/*
+		 * On macOS a '+' leaves out the file and checks the signature in the memory of the process. The kernel layer does not
+		 * hand that out here, so the file is checked in both cases.
+		 */
+		int valid = certificate_verify_process(path, pid, options->verbosity > 0, options->requirement);
+		return valid == 0 ? REQUIREMENT_FAILED : valid < 0 ? -1 : 0;
+	}
 	if (stat(path, &st) != 0) {
 		fprintf(stderr, "%s: %s\n", path, strerror(errno));
 		return -1;
@@ -411,8 +449,19 @@ static int verify_path(const char* path, const struct options* options) {
 		fprintf(stderr, "%s\n", error);
 		return -1;
 	}
+	int satisfied = options->requirement ? certificate_test_requirement(path, options->requirement) : 1;
+	if (satisfied < 0) {
+		return -1;
+	}
 	if (options->verbosity) {
 		fprintf(stderr, "%s: valid on disk\n%s: satisfies its Designated Requirement\n", path, path);
+	}
+	if (!satisfied) {
+		fprintf(stderr, "test-requirement: code failed to satisfy specified code requirement(s)\n");
+		return REQUIREMENT_FAILED;
+	}
+	if (options->verbosity && options->requirement) {
+		fprintf(stderr, "%s: explicit requirement satisfied\n", path);
 	}
 	return 0;
 }
@@ -449,6 +498,18 @@ static void print_flags(uint32_t flags) {
 }
 
 static int display_path(const char* path, const struct options* options) {
+	char process_path[PATH_MAX];
+	pid_t pid = process_argument(path);
+
+	if (pid) {
+		/* a '+' asks for what is running, which the file only shows if it is still the same code */
+		if (*path == '+' && certificate_verify_process(path, pid, false, NULL) < 0)
+			return -1;
+		if (certificate_process_path(path, pid, process_path) != 0)
+			return -1;
+		path = process_path;
+	}
+
 	struct bundle bundle;
 	char error[BUNDLE_ERROR_SIZE];
 	int opened = bundle_open(path, &bundle, error);
@@ -572,7 +633,7 @@ int main(int argc, char** argv) {
 			           strncmp(arg, "--preserve-metadata=", sizeof("--preserve-metadata=") - 1) == 0) {
 				options.preserve_all_metadata = strcmp(arg, "--preserve-metadata") == 0;
 				options.preserve_metadata = parse_preserved_metadata(options.preserve_all_metadata ?
-					NULL : arg + sizeof("--preserve-metadata=") - 1);
+					NULL : arg + sizeof("--preserve-metadata=") - 1, &options.preserve_constraints);
 				options.sign_only = options.sign_only ? options.sign_only : "--preserve-metadata";
 			} else if (strcmp(arg, "--options") == 0) {
 				set_code_flags(&options, option_value(argc, argv, &i, arg));
@@ -592,6 +653,12 @@ int main(int argc, char** argv) {
 					++options.verbosity;
 			} else if (strncmp(arg, "--verbose=", sizeof("--verbose=") - 1) == 0) {
 				options.verbosity = strtol(arg + sizeof("--verbose=") - 1, NULL, 10);
+			} else if (strcmp(arg, "--test-requirement") == 0) {
+				options.requirement_source = option_value(argc, argv, &i, arg);
+				options.verify_only = options.verify_only ? options.verify_only : arg;
+			} else if (strncmp(arg, "--test-requirement=", sizeof("--test-requirement=") - 1) == 0) {
+				options.requirement_source = arg + sizeof("--test-requirement=") - 1;
+				options.verify_only = options.verify_only ? options.verify_only : "--test-requirement";
 			} else if (strcmp(arg, "--strict") == 0 || strcmp(arg, "--deep") == 0) {
 				/* what is checked is always the whole bundle, nested code included; signing does not go into nested code */
 				options.verify_only = options.verify_only ? options.verify_only : arg;
@@ -631,6 +698,11 @@ int main(int argc, char** argv) {
 					set_code_flags(&options, option_value(argc, argv, &i, "-o"));
 					options.sign_only = options.sign_only ? options.sign_only : "-o";
 					break;
+				case 'R':
+					options.requirement_source = c[1] ? c + 1 : option_value(argc, argv, &i, "-R");
+					options.verify_only = options.verify_only ? options.verify_only : "-R";
+					c += strlen(c) - 1;
+					break;
 				default:
 					unsupported(arg);
 			}
@@ -666,6 +738,12 @@ int main(int argc, char** argv) {
 			return 1;
 		}
 		have_entitlements = true;
+	}
+
+	if (options.mode == MODE_VERIFY && options.requirement_source) {
+		options.requirement = certificate_create_requirement(options.requirement_source);
+		if (!options.requirement)
+			return 1;
 	}
 
 	SecCodeSignerRef signer = NULL;
@@ -711,10 +789,14 @@ int main(int argc, char** argv) {
 				result = display_path(argv[i], &options);
 				break;
 		}
-		if (result != 0) {
+		if (result == REQUIREMENT_FAILED && status == 0) {
+			status = REQUIREMENT_FAILED;
+		} else if (result != 0 && result != REQUIREMENT_FAILED) {
 			status = 1;
 		}
 	}
+	if (options.requirement)
+		CFRelease(options.requirement);
 	if (signer)
 		CFRelease(signer);
 	if (have_entitlements) {

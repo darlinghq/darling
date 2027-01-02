@@ -22,6 +22,7 @@
 #define _QuickLook_H_
 
 #include <CoreFoundation/CoreFoundation.h>
+#include <CoreGraphics/CoreGraphics.h>
 
 #ifdef __OBJC__
 #import <Foundation/Foundation.h>
@@ -38,6 +39,17 @@ CF_EXTERN_C_BEGIN
 
 extern const CFStringRef QLSeamlessOpeningDisplayStateScreenFrameKey;
 extern const CFStringRef QLSeamlessOpeningDisplayStateScrollKey;
+extern const CFStringRef QLSeamlessOpeningDisplayStateContentsEDRStrengthKey;
+extern const CFStringRef QLSeamlessOpeningDisplayStatePageKey;
+extern const CFStringRef QLSeamlessOpeningDisplayStatePasswordKey;
+extern const CFStringRef QLSeamlessOpeningDisplayStateTimeKey;
+
+extern const CFStringRef kQLPreviewPropertyAttachmentDataKey;
+extern const CFStringRef kQLPreviewPropertyAttachmentsKey;
+extern const CFStringRef kQLPreviewPropertyHeightKey;
+extern const CFStringRef kQLPreviewPropertyMIMETypeKey;
+extern const CFStringRef kQLPreviewPropertyTextEncodingNameKey;
+extern const CFStringRef kQLPreviewPropertyWidthKey;
 
 CF_EXTERN_C_END
 
@@ -339,7 +351,9 @@ void* QLThumbnailGetContentRect(void);
 void* QLThumbnailGetMaximumSize(void);
 void* QLThumbnailGetRepresentedObject(void);
 void* QLThumbnailGetTypeID(void);
-void* QLThumbnailImageCreate(void);
+extern const CFStringRef kQLThumbnailOptionScaleFactorKey;
+extern const CFStringRef kQLThumbnailOptionIconModeKey;
+CGImageRef QLThumbnailImageCreate(CFAllocatorRef allocator, CFURLRef url, CGSize maxThumbnailSize, CFDictionaryRef options);
 void* QLThumbnailInvalidateCacheForURL(void);
 void* QLThumbnailInvalidateCacheForURLs(void);
 void* QLThumbnailIsCancelled(void);

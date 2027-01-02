@@ -33,14 +33,15 @@
 // by Apply.
 
 static const CGFloat kSidebarWidth = 160;
-static const CGFloat kContentWidth = 620;
+static const CGFloat kContentWidth = 660;
 static const CGFloat kPaneWidth = 10 + kSidebarWidth + 10 + kContentWidth;
 static const CGFloat kMargin = 16;
-static const CGFloat kLabelWidth = 220;
-static const CGFloat kControlX = 244;
+static const CGFloat kLabelWidth = 260;     // the longest title fits on its one line (tests/src/darling_prefpane.m)
+static const CGFloat kControlX = 284;
 static const CGFloat kControlWidth = 250;
 static const CGFloat kHelpWidth = 350;
 static const CGFloat kStatusHeight = 30;
+static const CGFloat kFooterHeight = 38;    // Apply and Revert below a section that scrolls
 
 @interface DPFlippedView : NSView
 @end
@@ -58,15 +59,37 @@ static const CGFloat kStatusHeight = 30;
 @implementation DPRow
 @end
 
+// The remembered depth of a classic program: what it is, and the button that forgets it
+@interface DPRememberedRow : NSObject
+@property (strong) DPSetting *setting;
+@property (strong) NSTextField *label;
+@property (strong) NSButton *button;
+@end
+@implementation DPRememberedRow
+@end
+
 @interface DarlingPreferencePane : NSPreferencePane <NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate> {
     NSTableView *_sidebar;            // the list of sections, on the left
     NSScrollView *_sidebarScroll;
     NSView *_content;                 // holds the view of the selected section
     NSMutableArray<NSView *> *_sectionViews;
     NSInteger _selectedSection;
+    CGFloat _maximumViewHeight;       // the room the host has for the pane, 0 without a limit
+    NSScrollView *_sectionScroll;     // around the selected section while it is taller than the room
+    NSButton *_footerApply, *_footerRevert;   // moved below the scroll view
+    CGFloat _footerButtonY;           // where they are in their section
+    NSWindow *_observedWindow;        // watched for the focus moving in a section that scrolls
     DPSoundController *_sound;        // the Sound section
     NSTextField *_status;
     NSMutableArray<DPRow *> *_rows;
+    // the Classic section: the programs started so far, and the rows of the one chosen
+    NSArray<NSArray<NSString *> *> *_classicPrograms;   // @[name, creator], by name
+    NSString *_classicCreator;        // the program chosen, nil without any
+    NSPopUpButton *_classicPopup;
+    DPRow *_classicDepth, *_classicSize, *_classicLook;
+    DPRememberedRow *_classicRemembered;
+    NSMutableArray<NSView *> *_classicViews;            // the chosen program's rows
+    CGFloat _classicBaseHeight, _classicRowsHeight;     // the section without them, and theirs
     NSMutableArray<NSNumber *> *_contentHeights;       // by section
     NSMutableDictionary<NSString *, NSMutableDictionary *> *_pending;   // section identifier -> key -> @[setting, value or NSNull]
     NSMutableDictionary<NSString *, NSButton *> *_applyButtons, *_revertButtons;
@@ -77,6 +100,7 @@ static const CGFloat kStatusHeight = 30;
     NSString *_applicationDomain;
 }
 - (void)handleSystemPreferencesAnchor:(NSString *)anchor;
+- (void)setSystemPreferencesMaximumViewHeight:(CGFloat)height;
 @end
 
 #pragma mark Section icons
@@ -171,6 +195,13 @@ static void DrawGlyph(NSString *identifier)
         [p setLineWidth:1.2];
         [p appendBezierPathWithArcWithCenter:NSMakePoint(10, 9) radius:5.2 startAngle:-45 endAngle:45];
         [p stroke];
+    } else if ([identifier isEqualToString:@"classic"]) {
+        // a compact computer: the case, its screen and the slot under it
+        p = RoundedRect(NSMakeRect(4.5, 2.5, 9, 13), 1.5);
+        [p setLineWidth:1.3];
+        [p stroke];
+        [[NSBezierPath bezierPathWithRect:NSMakeRect(6.3, 8.3, 5.4, 5)] fill];
+        [[NSBezierPath bezierPathWithRect:NSMakeRect(9.5, 4.8, 2.5, 1)] fill];
     } else if ([identifier isEqualToString:@"metal"]) {
         // bars of a chart
         [[NSBezierPath bezierPathWithRect:NSMakeRect(3.5, 4, 3, 5)] fill];
@@ -196,6 +227,7 @@ static NSImage *DrawIconForSection(NSString *identifier)
         @"security": [NSColor colorWithCalibratedRed:0.82 green:0.25 blue:0.25 alpha:1],
         @"sound": [NSColor colorWithCalibratedRed:0.86 green:0.33 blue:0.55 alpha:1],
         @"metal": [NSColor colorWithCalibratedRed:0.18 green:0.58 blue:0.66 alpha:1],
+        @"classic": [NSColor colorWithCalibratedRed:0.48 green:0.42 blue:0.36 alpha:1],
         @"applications": [NSColor colorWithCalibratedRed:0.90 green:0.42 blue:0.20 alpha:1],
     };
     NSImage *image = [[NSImage alloc] initWithSize:NSMakeSize(kIconSize, kIconSize)];
@@ -297,7 +329,7 @@ static CGFloat HeightOfText(NSString *text, NSFont *font, CGFloat width)
 
     NSFont *font = [NSFont systemFontOfSize:[NSFont systemFontSize]];
     [view addSubview:MakeLabel([setting.title stringByAppendingString:@":"], NSMakeRect(kMargin, y + 3, kLabelWidth, 17),
-                               font, [NSColor blackColor], NSTextAlignmentRight)];
+                               font, [NSColor controlTextColor], NSTextAlignmentRight)];
 
     CGFloat controlHeight = 22;
     if (setting.kind == DPKindBool || setting.kind == DPKindChoice) {
@@ -347,6 +379,8 @@ static CGFloat HeightOfText(NSString *text, NSFont *font, CGFloat width)
 
     if ([section.identifier isEqualToString:@"applications"])
         [self addApplicationControlsToView:view section:section y:&y];
+    if ([section.identifier isEqualToString:@"classic"])
+        [self addClassicProgramsToView:view section:section y:&y];
 
     if ([section.systemSettings count] != 0) {
         if ([section.userSettings count] != 0) {
@@ -438,7 +472,7 @@ static NSString *DisplayNameOfBundle(NSBundle *bundle, NSString *path)
                   toView:view x:kMargin y:y width:fullWidth] + 12;
 
     NSFont *font = [NSFont systemFontOfSize:[NSFont systemFontSize]];
-    [view addSubview:MakeLabel(NSLocalizedString(@"Application:", nil), NSMakeRect(kMargin, y + 3, kLabelWidth, 17), font, [NSColor blackColor], NSTextAlignmentRight)];
+    [view addSubview:MakeLabel(NSLocalizedString(@"Application:", nil), NSMakeRect(kMargin, y + 3, kLabelWidth, 17), font, [NSColor controlTextColor], NSTextAlignmentRight)];
     _applicationPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(kControlX, y, kControlWidth + 60, 22) pullsDown:NO];
     _installedApplications = [self scanInstalledApplications];
     [_applicationPopup addItemWithTitle:NSLocalizedString(@"Choose an application…", nil)];
@@ -449,7 +483,7 @@ static NSString *DisplayNameOfBundle(NSBundle *bundle, NSString *path)
     [view addSubview:_applicationPopup];
     y += 22 + 8;
 
-    [view addSubview:MakeLabel(NSLocalizedString(@"Bundle identifier:", nil), NSMakeRect(kMargin, y + 3, kLabelWidth, 17), font, [NSColor blackColor], NSTextAlignmentRight)];
+    [view addSubview:MakeLabel(NSLocalizedString(@"Bundle identifier:", nil), NSMakeRect(kMargin, y + 3, kLabelWidth, 17), font, [NSColor controlTextColor], NSTextAlignmentRight)];
     _applicationField = [[NSTextField alloc] initWithFrame:NSMakeRect(kControlX, y, kControlWidth + 60, 22)];
     [[_applicationField cell] setPlaceholderString:@"com.example.Application"];
     [_applicationField setDelegate:self];
@@ -462,6 +496,202 @@ static NSString *DisplayNameOfBundle(NSBundle *bundle, NSString *path)
         [row.control setEnabled:NO];
     }
     *yPointer = y;
+}
+
+#pragma mark Classic section
+
+// The classic programs started so far, as the classic launcher records them (ClassicKnownPrograms:
+// creator code -> the name of the program's file), by name.
+- (NSArray<NSArray<NSString *> *> *)knownClassicPrograms
+{
+    CFStringRef domain = CFSTR("org.darlinghq.classic");
+    CFPreferencesAppSynchronize(domain);
+    id list = CFBridgingRelease(CFPreferencesCopyAppValue(CFSTR("ClassicKnownPrograms"), domain));
+    NSMutableArray *programs = [NSMutableArray array];
+    if (![list isKindOfClass:[NSDictionary class]])
+        return programs;
+    for (id creator in list) {
+        id name = list[creator];
+        // a creator code is four printable characters, as the launcher makes keys of it
+        if (![creator isKindOfClass:[NSString class]] || [creator length] != 4 || ![name isKindOfClass:[NSString class]])
+            continue;
+        [programs addObject:@[ name, creator ]];
+    }
+    [programs sortUsingComparator:^NSComparisonResult(NSArray *a, NSArray *b) {
+        NSComparisonResult byName = [a[0] caseInsensitiveCompare:b[0]];
+        return byName != NSOrderedSame ? byName : [a[1] compare:b[1]];
+    }];
+    return programs;
+}
+
+- (void)addRememberedDepth:(DPSetting *)setting toView:(NSView *)view y:(CGFloat *)yPointer
+{
+    NSFont *font = [NSFont systemFontOfSize:[NSFont systemFontSize]];
+    CGFloat y = *yPointer;
+    DPRememberedRow *row = [[DPRememberedRow alloc] init];
+    row.setting = setting;
+    [view addSubview:MakeLabel([setting.title stringByAppendingString:@":"], NSMakeRect(kMargin, y + 3, kLabelWidth, 17),
+                               font, [NSColor grayColor], NSTextAlignmentRight)];
+    row.label = MakeLabel(nil, NSMakeRect(kControlX, y + 3, 160, 17), font, [NSColor controlTextColor], NSTextAlignmentLeft);
+    [view addSubview:row.label];
+    row.button = [[NSButton alloc] initWithFrame:NSMakeRect(kControlX + 164, y - 2, 86, 26)];
+    [row.button setTitle:NSLocalizedString(@"Forget", nil)];
+    [row.button setBezelStyle:NSBezelStyleRounded];
+    [row.button setFont:font];
+    [row.button setTarget:self];
+    [row.button setAction:@selector(forgetRememberedDepth:)];
+    [view addSubview:row.button];
+    _classicRemembered = row;
+    *yPointer = y + 22 + 3 + 12;
+}
+
+- (void)refreshRememberedRow:(DPRememberedRow *)row
+{
+    NSInteger index = [row.setting popupIndexForValue:[row.setting storedValueInDomain:row.setting.domain]];
+    [row.label setStringValue:[row.setting popupTitles][index]];
+    [row.button setEnabled:index != 0];
+}
+
+- (void)forgetRememberedDepth:(NSButton *)sender
+{
+    BOOL written = [_classicRemembered.setting writeUserValue:nil toDomain:_classicRemembered.setting.domain];
+    [self refreshRememberedRow:_classicRemembered];
+    [self say:written ? NSLocalizedString(@"The remembered colours are forgotten.", nil)
+                      : NSLocalizedString(@"The remembered colours could not be forgotten.", nil) error:!written];
+}
+
+// One popup of the programs, and below it the settings of the program chosen there.
+- (void)addClassicProgramsToView:(NSView *)view section:(DPSection *)section y:(CGFloat *)yPointer
+{
+    CGFloat y = *yPointer;
+    CGFloat fullWidth = kContentWidth - 2 * kMargin;
+    NSBox *line = [[NSBox alloc] initWithFrame:NSMakeRect(kMargin, y, fullWidth, 1)];
+    [line setBoxType:NSBoxSeparator];
+    [view addSubview:line];
+    y += 12;
+    y = [self addCaption:NSLocalizedString(@"A program's own depth, size and controls win over the settings for all programs. The popup lists the classic programs started so far, with their creator codes. A program that switches the colours of the screen itself starts with those colours the next time, unless a depth is set here; Forget makes it start as it did at first.", nil)
+                  toView:view x:kMargin y:y width:fullWidth] + 12;
+
+    NSFont *font = [NSFont systemFontOfSize:[NSFont systemFontSize]];
+    [view addSubview:MakeLabel(NSLocalizedString(@"Program:", nil), NSMakeRect(kMargin, y + 3, kLabelWidth, 17), font, [NSColor controlTextColor], NSTextAlignmentRight)];
+    _classicPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(kControlX, y, kControlWidth + 60, 22) pullsDown:NO];
+    [_classicPopup setTarget:self];
+    [_classicPopup setAction:@selector(classicProgramChosen:)];
+    [_classicPopup setToolTip:@"ClassicProgram"];
+    [view addSubview:_classicPopup];
+    y += 22 + 14;
+    _classicBaseHeight = y + 4;
+
+    // the rows are made for no program yet: -chooseClassicProgram gives them their settings
+    NSUInteger first = [[view subviews] count];
+    CGFloat top = y;
+    _classicDepth = [self addRowForSetting:[DPSection classicDepthSettingForCreator:@"????" title:NSLocalizedString(@"Screen depth", nil)]
+                                   section:section perApplication:NO toView:view y:&y];
+    [self addRememberedDepth:[DPSection classicRememberedDepthForCreator:@"????"] toView:view y:&y];
+    _classicSize = [self addRowForSetting:[DPSection classicSizeSettingForCreator:@"????" title:NSLocalizedString(@"Screen size", nil)]
+                                  section:section perApplication:NO toView:view y:&y];
+    _classicLook = [self addRowForSetting:[DPSection classicControlLookSettingForCreator:@"????" title:NSLocalizedString(@"Controls", nil)]
+                                  section:section perApplication:NO toView:view y:&y];
+    _classicViews = [[[view subviews] subarrayWithRange:NSMakeRange(first, [[view subviews] count] - first)] mutableCopy];
+    _classicRowsHeight = y - top;
+    *yPointer = y;
+    [self listClassicPrograms];
+}
+
+- (BOOL)classicProgramHasOwnSettings:(NSString *)creator
+{
+    DPSetting *depth = [DPSection classicDepthSettingForCreator:creator title:nil];
+    DPSetting *size = [DPSection classicSizeSettingForCreator:creator title:nil];
+    DPSetting *look = [DPSection classicControlLookSettingForCreator:creator title:nil];
+    return [depth storedValueInDomain:depth.domain] != nil || [size storedValueInDomain:size.domain] != nil ||
+        [look storedValueInDomain:look.domain] != nil;
+}
+
+- (NSString *)classicTitleForProgram:(NSArray<NSString *> *)program
+{
+    NSString *title = [NSString stringWithFormat:@"%@ (%@)", program[0], program[1]];
+    if ([self classicProgramHasOwnSettings:program[1]])
+        title = [NSString stringWithFormat:NSLocalizedString(@"%@ (own settings)", nil), title];
+    return title;
+}
+
+- (void)markClassicPrograms
+{
+    for (NSUInteger i = 0; i < [_classicPrograms count]; i++)
+        [[_classicPopup itemAtIndex:i] setTitle:[self classicTitleForProgram:_classicPrograms[i]]];
+    [_classicPopup synchronizeTitleAndSelectedItem];
+}
+
+// Reads the list of programs, keeping the chosen one; the first is chosen when there is none.
+- (void)listClassicPrograms
+{
+    _classicPrograms = [self knownClassicPrograms];
+    [_classicPopup removeAllItems];
+    NSInteger chosen = 0;
+    for (NSUInteger i = 0; i < [_classicPrograms count]; i++) {
+        // the creator codes make the titles differ, so no item replaces another
+        [_classicPopup addItemWithTitle:[self classicTitleForProgram:_classicPrograms[i]]];
+        if ([_classicPrograms[i][1] isEqualToString:_classicCreator])
+            chosen = (NSInteger)i;
+    }
+    BOOL any = [_classicPrograms count] != 0;
+    if (!any)
+        [_classicPopup addItemWithTitle:NSLocalizedString(@"No classic programs started yet", nil)];
+    [_classicPopup selectItemAtIndex:chosen];
+    [_classicPopup setEnabled:any];
+    for (NSView *view in _classicViews)
+        [view setHidden:!any];
+    [self chooseClassicProgram:any ? _classicPrograms[chosen] : nil];
+}
+
+- (void)chooseClassicProgram:(NSArray<NSString *> *)program
+{
+    _classicCreator = program[1];
+    if (program == nil)
+        return;
+    NSString *title = [NSString stringWithFormat:@"%@ (%@)", program[0], program[1]];
+    _classicDepth.setting = [DPSection classicDepthSettingForCreator:program[1] title:title];
+    _classicSize.setting = [DPSection classicSizeSettingForCreator:program[1]
+                                                             title:[NSString stringWithFormat:NSLocalizedString(@"%@ size", nil), title]];
+    _classicLook.setting = [DPSection classicControlLookSettingForCreator:program[1]
+        title:NSLocalizedString(@"Controls", nil)];
+    _classicRemembered.setting = [DPSection classicRememberedDepthForCreator:program[1]];
+    [_classicDepth.control setToolTip:_classicDepth.setting.key];
+    [_classicSize.control setToolTip:_classicSize.setting.key];
+    [_classicLook.control setToolTip:_classicLook.setting.key];
+    [_classicRemembered.label setToolTip:_classicRemembered.setting.key];
+    [_classicRemembered.button setToolTip:[_classicRemembered.setting.key stringByAppendingString:@" forget"]];
+    [self refreshRow:_classicDepth];
+    [self refreshRow:_classicSize];
+    [self refreshRow:_classicLook];
+    [self refreshRememberedRow:_classicRemembered];
+}
+
+- (void)classicProgramChosen:(id)sender
+{
+    NSInteger index = [_classicPopup indexOfSelectedItem];
+    if (index >= 0 && index < (NSInteger)[_classicPrograms count])
+        [self chooseClassicProgram:_classicPrograms[index]];
+    [self say:@"" error:NO];
+}
+
+// The Classic section is shorter while there is no program to show settings for.
+- (void)sizeClassicSection
+{
+    NSArray *sections = [DPSection allSections];
+    for (NSUInteger i = 0; i < [sections count] && i < [_contentHeights count]; i++) {
+        if (![[sections[i] identifier] isEqualToString:@"classic"])
+            continue;
+        CGFloat height = _classicBaseHeight + ([_classicPrograms count] != 0 ? _classicRowsHeight : 0);
+        if (height == [_contentHeights[i] doubleValue])
+            return;
+        if (_selectedSection == (NSInteger)i)
+            [self removeSectionView];
+        _contentHeights[i] = @(height);
+        [_sectionViews[i] setFrameSize:NSMakeSize(kContentWidth, height)];
+        if (_selectedSection == (NSInteger)i)
+            [self layoutSection];
+    }
 }
 
 - (NSString *)validBundleIdentifier:(NSString *)text
@@ -545,6 +775,10 @@ static NSString *DisplayNameOfBundle(NSBundle *bundle, NSString *path)
 {
     for (DPRow *row in _rows)
         [self refreshRow:row];
+    if (_classicCreator != nil) {
+        [self refreshRememberedRow:_classicRemembered];
+        [self markClassicPrograms];
+    }
     for (NSString *identifier in _applyButtons) {
         BOOL dirty = [_pending[identifier] count] != 0;
         [_applyButtons[identifier] setEnabled:dirty];
@@ -594,6 +828,8 @@ static BOOL ValuesEqual(id a, id b)
         written = [legacy writeUserValue:nil toDomain:domain] && written;
     }
     [self refreshRow:row];
+    if (row == _classicDepth || row == _classicSize || row == _classicLook)
+        [self markClassicPrograms];
     if (written)
         [self say:[NSString stringWithFormat:NSLocalizedString(@"%@ saved. It applies to applications started from now on.", nil), setting.title] error:NO];
     else
@@ -736,6 +972,7 @@ static BOOL ValuesEqual(id a, id b)
         [_sectionViews addObject:view];
         [_contentHeights addObject:@([view frame].size.height)];
     }
+    [self sizeClassicSection];
 
     // the list of sections on the left
     _sidebar = [[NSTableView alloc] initWithFrame:NSMakeRect(0, 0, kSidebarWidth, 200)];
@@ -777,11 +1014,13 @@ static BOOL ValuesEqual(id a, id b)
 
 - (void)willSelect
 {
+    // programs may have been started since the list was read
+    [self listClassicPrograms];
+    [self sizeClassicSection];
     [self refreshAll];
 }
 
-// Shows the section's view on the right. The pane is as tall as the section needs (but not
-// shorter than the list): the host follows when this changes.
+// Shows the section's view on the right.
 - (void)selectSectionAtIndex:(NSInteger)index
 {
     if (index < 0 || index >= (NSInteger)[_sectionViews count])
@@ -793,24 +1032,107 @@ static BOOL ValuesEqual(id a, id b)
     if (_selectedSection == index)
         return;
     if (_selectedSection >= 0)
-        [_sectionViews[_selectedSection] removeFromSuperview];
+        [self removeSectionView];
     [self sectionLeft:_selectedSection];
     _selectedSection = index;
     [self say:@"" error:NO];
     [self sectionEntered:index];
+    [self layoutSection];
+}
 
-    NSView *view = _sectionViews[index];
-    CGFloat contentHeight = [_contentHeights[index] doubleValue];
+// The host's convention (System Preferences): the main view is to be no taller than this.
+- (void)setSystemPreferencesMaximumViewHeight:(CGFloat)height
+{
+    if (height == _maximumViewHeight)
+        return;
+    _maximumViewHeight = height;
+    if (_selectedSection < 0)
+        return;
+    CGFloat offset = _sectionScroll != nil ? [[_sectionScroll contentView] bounds].origin.y : 0;
+    [self removeSectionView];
+    [self layoutSection];
+    if (_sectionScroll != nil && offset > 0)
+        [_sectionViews[_selectedSection] scrollPoint:NSMakePoint(0, offset)];
+}
+
+- (void)removeSectionView
+{
+    NSView *view = _sectionViews[_selectedSection];
+    [view removeFromSuperview];
+    [_sectionScroll removeFromSuperview];
+    _sectionScroll = nil;
+    [view setFrameSize:NSMakeSize(kContentWidth, [_contentHeights[_selectedSection] doubleValue])];
+    for (NSButton *button in @[ _footerApply ?: (id)[NSNull null], _footerRevert ?: (id)[NSNull null] ]) {
+        if ((id)button == [NSNull null])
+            continue;
+        [button setFrameOrigin:NSMakePoint([button frame].origin.x, _footerButtonY)];
+        [view addSubview:button];
+    }
+    _footerApply = _footerRevert = nil;
+}
+
+// The pane is as tall as the section needs (but not shorter than the list, and not taller than
+// the host has room for): the host follows when this changes. A section that does not fit
+// scrolls; its Apply and Revert stay below the scrolled part.
+- (void)layoutSection
+{
+    NSView *view = _sectionViews[_selectedSection];
+    CGFloat contentHeight = [_contentHeights[_selectedSection] doubleValue];
     CGFloat listHeight = [_sidebar rowHeight] * [_sectionViews count] + 20;
     CGFloat height = MAX(contentHeight, listHeight);
+    BOOL scrolls = NO;
+    if (_maximumViewHeight > 0) {
+        CGFloat room = MAX(_maximumViewHeight - kStatusHeight - 10, listHeight);
+        scrolls = contentHeight > room;
+        height = MIN(height, room);
+    }
     NSView *main = [self mainView];
     if (fabs([main frame].size.height - (height + kStatusHeight + 10)) > 0.5)
         [main setFrameSize:NSMakeSize(kPaneWidth, height + kStatusHeight + 10)];
     [_sidebarScroll setFrame:NSMakeRect(10, kStatusHeight, kSidebarWidth, height)];
     [_content setFrame:NSMakeRect(10 + kSidebarWidth + 10, kStatusHeight, kContentWidth, height)];
-    // the section hangs from the top of the area
-    [view setFrame:NSMakeRect(0, height - contentHeight, kContentWidth, contentHeight)];
-    [_content addSubview:view];
+    if (!scrolls) {
+        // the section hangs from the top of the area, also when the host makes the pane taller
+        [view setAutoresizingMask:NSViewMinYMargin];
+        [view setFrame:NSMakeRect(0, height - contentHeight, kContentWidth, contentHeight)];
+        [_content addSubview:view];
+        [self linkKeyViews];
+        return;
+    }
+
+    NSString *identifier = [[DPSection allSections][_selectedSection] identifier];
+    _footerApply = _applyButtons[identifier];
+    _footerRevert = _revertButtons[identifier];
+    CGFloat footer = _footerApply != nil ? kFooterHeight : 0;
+    if (_footerApply != nil) {
+        _footerButtonY = [_footerApply frame].origin.y;
+        for (NSButton *button in @[ _footerApply, _footerRevert ]) {
+            [button setFrameOrigin:NSMakePoint([button frame].origin.x, 6)];
+            [_content addSubview:button];
+        }
+    }
+
+    _sectionScroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, footer, kContentWidth, height - footer)];
+    [_sectionScroll setHasVerticalScroller:YES];
+    [_sectionScroll setAutohidesScrollers:YES];
+    [_sectionScroll setBorderType:NSNoBorder];
+    [_sectionScroll setDrawsBackground:NO];
+    CGFloat documentWidth = kContentWidth - [NSScroller scrollerWidth];
+    [_sectionScroll setAutoresizingMask:NSViewHeightSizable];
+    [view setAutoresizingMask:NSViewNotSizable];
+    [view setFrame:NSMakeRect(0, 0, documentWidth, contentHeight - footer)];
+    [_sectionScroll setDocumentView:view];
+    [_content addSubview:_sectionScroll];
+    [view scrollPoint:NSZeroPoint];
+    [self linkKeyViews];
+}
+
+// A window does not take views that are added while it is shown into its key view loop, so Tab
+// would not reach the controls of the section.
+- (void)linkKeyViews
+{
+    if ([self isSelected])
+        [[[self mainView] window] recalculateKeyViewLoop];
 }
 
 #pragma mark Sound
@@ -838,11 +1160,31 @@ static BOOL IsSoundSection(NSInteger index)
 {
     [super didSelect];
     [self sectionEntered:_selectedSection];
+    [[[self mainView] window] recalculateKeyViewLoop];
+    _observedWindow = [[self mainView] window];
+    [_observedWindow addObserver:self forKeyPath:@"firstResponder" options:0 context:NULL];
 }
 
 - (void)willUnselect
 {
+    [_observedWindow removeObserver:self forKeyPath:@"firstResponder"];
+    _observedWindow = nil;
     [self sectionLeft:_selectedSection];
+}
+
+// AppKit does not scroll to the control the focus moves to (with Tab), so the pane does.
+- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context
+{
+    if (object != _observedWindow) {
+        [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
+        return;
+    }
+    id responder = [_observedWindow firstResponder];
+    // a text field is edited through the window's field editor, whose delegate is the field
+    if ([responder isKindOfClass:[NSText class]] && [responder isFieldEditor])
+        responder = [responder delegate];
+    if (_sectionScroll != nil && [responder isKindOfClass:[NSView class]] && [responder isDescendantOf:_sectionViews[_selectedSection]])
+        [responder scrollRectToVisible:[responder bounds]];
 }
 
 #pragma mark Section list
@@ -887,6 +1229,7 @@ static BOOL IsSoundSection(NSInteger index)
     aliases[@"file dialogs"] = @"files";
     aliases[@"platform identity"] = @"identity";
     aliases[@"metal diagnostics"] = @"metal";
+    aliases[@"classic programs"] = @"classic";
     NSString *target = aliases[wanted];
     for (DPSection *section in [DPSection allSections]) {
         if ([[section.identifier lowercaseString] isEqualToString:wanted] || [[section.title lowercaseString] isEqualToString:wanted])

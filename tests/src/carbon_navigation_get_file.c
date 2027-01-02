@@ -2,7 +2,7 @@
 //
 // Navigation Services of the first API (32-bit only, as in the 32-bit Carbon): NavGetDefaultDialogOptions, the
 // type list, and NavChooseFile run to the end: a user who cancels the dialog gets userCanceledErr, a reply that is
-// not valid, and an event procedure that is called with kNavCBStart, kNavCBUserAction (with the user action
+// not valid, and an event procedure that is called with kNavCBCustomize, kNavCBStart, kNavCBUserAction (with the user action
 // kNavUserActionCancel) and kNavCBTerminate. A harness (carbon_dialog_user.py) acts as the user and cancels the
 // dialog. (Navigation Services Reference.)
 //
@@ -35,7 +35,7 @@ static void navEvent(NavEventCallbackMessage message, NavCBRecPtr parameters, vo
 		g_events[g_count++] = (int) message;
 	if (message == kNavCBStart)
 	{
-		// The dialog is the system's file panel: it has no area for the program's controls, and says so; a message
+		// An item list that is missing cannot be added; a message
 		// that is no message of the dialog is told apart from one that could not be carried out
 		g_addControlList = NavCustomControl(parameters->context, kNavCtlAddControlList, NULL);
 		g_badMessage = NavCustomControl(parameters->context, 99, NULL);
@@ -70,7 +70,8 @@ int main(void)
 	OSErr err = NavChooseFile(NULL, &reply, &options, NewNavEventUPP(navEvent), NULL, NULL, types, NULL);
 	CHECK(err == userCanceledErr);
 	CHECK(!reply.validRecord);
-	CHECK(g_count == 3 && g_events[0] == kNavCBStart && g_events[1] == kNavCBUserAction && g_events[2] == kNavCBTerminate);
+	CHECK(g_count == 4 && g_events[0] == kNavCBCustomize && g_events[1] == kNavCBStart && g_events[2] == kNavCBUserAction
+		&& g_events[3] == kNavCBTerminate);
 	CHECK(g_action == kNavUserActionCancel);
 	CHECK(g_addControlList == kNavCustomControlMessageFailedErr);
 	CHECK(g_badMessage == kNavInvalidCustomControlMessageErr);

@@ -51,12 +51,30 @@ public:
 	
 	// Bundle registration (automatic)
 	Component registerComponent(const ComponentDescription* cd, SInt16 flags, const char* path, const char* entryPoint,
-		const char* name, const char* info, void* icon);
+		const char* name, const char* info, void* icon, bool isBundle = true);
+
+	long registerResources(const char* path, bool isBundle, ResFileRefNum resFile, SInt16 flags,
+		const ComponentDescription* filter, UInt32 count);
+	ResFileRefNum openComponentLibrary(const FSRef* ref, const char* path, bool* isBundle);
 
 	void setDefault(Component c, SInt16 flags);
 	OSStatus unregisterComponent(Component c);
 
 	std::vector<Component> findMatching(const ComponentDescription* cd);
+
+	// Capture hides a component from findMatching and returns a second identifier of it
+	Component capture(Component c);
+	OSStatus uncapture(Component alias);
+	long listSeed();
+	long typeSeed(OSType type);
+	Component resolveAlias(Component component);
+
+	// Requests of one connection
+	ComponentResult setTarget(ComponentInstance ci, ComponentInstance target);
+	ComponentResult delegate(const ComponentParameters* cp, ComponentInstance delegate);
+	ComponentResult version(ComponentInstance ci);
+	OSErr takeError(ComponentInstance ci);
+	void setError(ComponentInstance ci, OSErr error);
 
 	// Extract ComponentInstance value based on current ABI
 	static ComponentInstance getComponentInstance(ComponentParameters* desc);
@@ -87,9 +105,13 @@ public:
 		
 		std::string bundlePath, entryPointName;
 		CFBundleRef loadedBundle = nullptr;
+		void* loadedImage = nullptr;
+		bool isBundle = true;
 
 		uint32_t instances;
 		long refcon = 0;
+		// the identifier CaptureComponent gave, or NULL
+		Component captureAlias = nullptr;
 	};
 
 	// The owner's value of a component (see GetComponentRefcon)
@@ -106,6 +128,9 @@ private:
 
 		// private data (context) of this instance
 		Handle storage;
+		OSErr lastError = 0;
+		// the close request has been sent
+		bool closing = false;
 	};
 	std::unordered_map<ComponentInstance, ComponentInstanceData> m_componentInstances;
 	uint32_t nextInstanceId = 0x2000;
@@ -115,6 +140,8 @@ private:
 	// Contains pointers into m_components
 	std::unordered_map<Component, ComponentData*> m_componentsMap;
 	uint32_t nextComponentId = 0x1000;
+	long m_listSeed = 0;
+	std::unordered_map<OSType, unsigned long> m_lastTypeSeeds;
 
 	std::recursive_mutex m_componentsMutex;
 };

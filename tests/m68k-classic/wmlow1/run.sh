@@ -5,7 +5,7 @@
 # The Window Manager low-level routines test: a pure 68k application (wmlow1, see code1.s) is launched by the classic launcher in
 # the guest of an installed Darling that has ppc in DARLING_EMU_GUESTS, with a SIZE resource that selects the classic screen (case
 # screen: no acceptSuspendResumeEvents) or the windows of the window system (case windows: acceptSuspendResumeEvents). Both are
-# 32-bit compatible. check_result.py checks CalcVis, CalcVisBehind, PaintOne and PaintBehind.
+# 32-bit compatible. check_result.py checks CheckUpdate, the BeginUpdate/EndUpdate cycle, CalcVis, CalcVisBehind, PaintOne and PaintBehind.
 # Needs a window system (DISPLAY, or WAYLAND_DISPLAY with DARLING_APPKIT_BACKEND=wayland, in the environment).
 #
 #   run.sh <scratch directory> screen|windows [model]   model is DARLING_M68K_MODEL: 68000 (default) ... 68040

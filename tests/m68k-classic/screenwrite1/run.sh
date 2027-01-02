@@ -16,6 +16,10 @@ WORK=$(realpath -m "${1:?usage: run.sh <scratch directory> [model] [x11|wayland]
 MODEL=${2:-68030}
 MODE=${3:-x11}
 mkdir -p "$WORK/app"
+# the program reads the screen as 1 bit a pixel: a 1-bit screen is set for the run (Automatic gives a program with a SIZE
+# resource 256 colours, classic_screen.h) and taken away at the end
+darling shell defaults write org.darlinghq.classic ClassicScreenDepth -int 1 > /dev/null 2>&1 || { echo "FAIL: screenwrite1: the setting cannot be written"; exit 1; }
+trap 'darling shell defaults delete org.darlinghq.classic ClassicScreenDepth > /dev/null 2>&1' EXIT
 "$HERE/build.sh" "$WORK/app" > /dev/null
 set +e
 python3 -B -I "$HERE/drive.py" "$MODE" "$WORK/app" "$MODEL" > "$WORK/drive.log" 2>&1

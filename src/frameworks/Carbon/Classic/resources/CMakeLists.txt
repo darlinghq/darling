@@ -24,6 +24,9 @@ set(CLASSIC_SYSTEM_SOURCES
 	Lists.r
 	SystemFont.r
 	Sounds.r
+	Windows.r
+	Controls.r
+	Packages.r
 )
 
 set(CLASSIC_SYSTEM_RSRC ${CMAKE_CURRENT_BINARY_DIR}/ClassicSystem.rsrc)

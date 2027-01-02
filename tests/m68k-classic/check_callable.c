@@ -104,7 +104,8 @@ int main(void)
 	void *bad;
 	const char *why;
 
-	classic_callable_install(&env);
+	classic_callable_install();
+	classic_callable_begin(&env);
 	CHECK("the launcher installs the hook", installs == 1 && hook.callable != NULL);
 
 	CHECK("NULL stays NULL", convert(0) == NULL);

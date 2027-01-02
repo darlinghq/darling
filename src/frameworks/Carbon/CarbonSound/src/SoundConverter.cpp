@@ -322,7 +322,7 @@ OSStatus feedPackets(AudioConverterRef, UInt32* packets, AudioBufferList* list, 
 		if (!feed->done)
 		{
 			SoundComponentDataPtr component = nullptr;
-			if (!feed->callback(&component, feed->refCon))
+			if (!InvokeSoundConverterFillBufferDataUPP(&component, feed->refCon, feed->callback))
 				feed->done = true;
 			if (component && component->buffer && component->sampleCount > 0)
 			{
@@ -677,8 +677,25 @@ OSErr SoundConverterGetInfo(SoundConverter sc, OSType selector, void* infoPtr)
 
 OSErr SoundConverterSetInfo(SoundConverter sc, OSType selector, void* infoPtr)
 {
-	if (!sc || !infoPtr)
+	if (!sc)
 		return paramErr;
+	if (selector == siDecompressionParams)
+		return setDecompressionParams(sc, infoPtr);
+	if (!infoPtr)
+	{
+		// an unknown selector is one with no information too
+		switch (selector)
+		{
+			case siSampleRate:
+			case siRateMultiplier:
+			case siVolume:
+			case siQuality:
+			case siRateConverterRollOffSlope:
+			case siSoundClock:
+				return paramErr;
+		}
+		return siUnknownInfoType;
+	}
 	switch (selector)
 	{
 		case siSampleRate:
@@ -699,8 +716,6 @@ OSErr SoundConverterSetInfo(SoundConverter sc, OSType selector, void* infoPtr)
 		case siSoundClock:
 			sc->clock = *(SInt32*) infoPtr;
 			return noErr;
-		case siDecompressionParams:
-			return setDecompressionParams(sc, infoPtr);
 	}
 	return siUnknownInfoType;
 }
@@ -745,7 +760,7 @@ OSErr SoundConverterFillBuffer(SoundConverter sc, SoundConverterFillBufferDataUP
 		while (out.size() < outputBufferByteSize && more)
 		{
 			SoundComponentDataPtr data = nullptr;
-			more = fillBufferDataUPP(&data, fillBufferDataRefCon);
+			more = InvokeSoundConverterFillBufferDataUPP(&data, fillBufferDataRefCon, fillBufferDataUPP);
 			if (!data || !data->buffer || data->sampleCount <= 0)
 				break;
 			convert(sc, data->buffer, data->sampleCount, out);

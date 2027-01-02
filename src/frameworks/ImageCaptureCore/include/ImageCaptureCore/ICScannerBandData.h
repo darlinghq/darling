@@ -17,8 +17,34 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#ifndef _ICScannerBandData_H_
+#define _ICScannerBandData_H_
 
-@interface ICScannerBandData : NSObject
+#import <Foundation/Foundation.h>
+#import <ImageCaptureCore/ICScannerFunctionalUnit.h>
+
+@interface ICScannerBandData : NSObject {
+@private
+	NSUInteger _fullImageWidth, _fullImageHeight, _bitsPerPixel, _bitsPerComponent, _numComponents;
+	NSUInteger _bytesPerRow, _dataStartRow, _dataNumRows;
+	ICScannerPixelDataType _pixelDataType;
+	NSData *_dataBuffer;
+}
+
+@property(readonly) NSUInteger fullImageWidth;
+@property(readonly) NSUInteger fullImageHeight;
+@property(readonly) NSUInteger bitsPerPixel;
+@property(readonly) NSUInteger bitsPerComponent;
+@property(readonly) NSUInteger numComponents;
+@property(readonly, getter=isBigEndian) BOOL bigEndian;
+@property(readonly) ICScannerPixelDataType pixelDataType;
+@property(readonly, copy) NSString *colorSyncProfilePath;
+@property(readonly) NSUInteger bytesPerRow;
+@property(readonly) NSUInteger dataStartRow;
+@property(readonly) NSUInteger dataNumRows;
+@property(readonly) NSUInteger dataSize;
+@property(readonly, copy) NSData *dataBuffer;
 
 @end
+
+#endif

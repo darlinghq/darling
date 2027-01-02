@@ -177,6 +177,14 @@ static NSString *FinderFolderKey(NSURL *url)
 
 - (void)openItem:(NSURL *)item inWindow:(FinderWindowController *)controller
 {
+    // An alias stands for its original
+    NSURL *original = [FinderItemActions originalOfItem:item error:NULL];
+    if (original == nil) {
+        [NSApp activateIgnoringOtherApps:YES];
+        [[FinderItemActions alertForMissingOriginalOf:item] runModal];
+        return;
+    }
+    item = original;
     if ([self opensAsFolder:item]) {
         FinderWindowController *existing = [self windowForFolder:item create:NO];
         if (existing != nil && existing != controller) {
@@ -190,7 +198,7 @@ static NSString *FinderFolderKey(NSURL *url)
         [self reportNoApplicationForItem:item];
         return;
     }
-    [[NSWorkspace sharedWorkspace] openURL:item];
+    [FinderItemActions openItem:item withApplicationAtURL:nil];
 }
 
 // What macOS does for an item no application is set to open: an alert, which offers a search in the App Store and
@@ -216,7 +224,7 @@ static NSString *FinderFolderKey(NSURL *url)
         panel.message = [NSString stringWithFormat:@"Choose an application to open \u201c%@\u201d.",
                                                    [FinderDirectory displayNameForURL:item]];
         if ([panel runModal] == NSModalResponseOK && panel.URL != nil)
-            [[NSWorkspace sharedWorkspace] openFile:[item path] withApplication:[panel.URL path]];
+            [FinderItemActions openItem:item withApplicationAtURL:panel.URL];
     }
 }
 
@@ -248,6 +256,15 @@ static NSString *FinderFolderKey(NSURL *url)
 
 - (void)application:(NSApplication *)application openURLs:(NSArray<NSURL *> *)urls
 {
+    [self openURLs:urls];
+}
+
+// Paths named on the command line come here and not to openURLs:, which gets the documents of Apple events only
+- (void)application:(NSApplication *)application openFiles:(NSArray<NSString *> *)filenames
+{
+    NSMutableArray<NSURL *> *urls = [NSMutableArray array];
+    for (NSString *filename in filenames)
+        [urls addObject:[NSURL fileURLWithPath:filename]];
     [self openURLs:urls];
 }
 
@@ -288,6 +305,10 @@ static NSString *FinderFolderKey(NSURL *url)
     [file addItem:[NSMenuItem separatorItem]];
     [file addItemWithTitle:@"Get Info" action:@selector(getInfo:) keyEquivalent:@"i"];
     [file addItemWithTitle:@"Rename" action:@selector(rename:) keyEquivalent:@""];
+    [file addItemWithTitle:@"Duplicate" action:@selector(duplicate:) keyEquivalent:@"d"];
+    [file addItemWithTitle:@"Compress" action:@selector(compress:) keyEquivalent:@""];
+    NSMenuItem *alias = [file addItemWithTitle:@"Make Alias" action:@selector(makeAlias:) keyEquivalent:@"a"];
+    alias.keyEquivalentModifierMask = NSEventModifierFlagControl | NSEventModifierFlagCommand;
     [file addItem:[NSMenuItem separatorItem]];
     [file addItemWithTitle:@"Move to Trash" action:@selector(moveToTrash:)
              keyEquivalent:[NSString stringWithFormat:@"%C", (unichar) NSBackspaceCharacter]];
@@ -324,6 +345,8 @@ static NSString *FinderFolderKey(NSURL *url)
     [go addItemWithTitle:@"Selected Item"
                   action:@selector(openSelection:)
            keyEquivalent:[NSString stringWithFormat:@"%C", (unichar) NSDownArrowFunctionKey]];
+    NSMenuItem *goToFolder = [go addItemWithTitle:@"Go to Folder…" action:@selector(goToFolder:) keyEquivalent:@"g"];
+    goToFolder.keyEquivalentModifierMask = NSEventModifierFlagShift | NSEventModifierFlagCommand;
     [[main addItemWithTitle:@"Go" action:NULL keyEquivalent:@""] setSubmenu:go];
 
     NSMenu *window = [[NSMenu alloc] initWithTitle:@"Window"];

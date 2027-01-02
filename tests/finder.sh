@@ -3,10 +3,17 @@
 # last one closes. See finder.md.
 # Needs DARLING_SKILLS (a darling-skills checkout), DARLING_ROOT (the installed tree), and a display of your own,
 # exported before the Darling container starts (it keeps the environment it started with; run `darling shutdown`
-# first): X11 with DISPLAY (and xdotool), or Wayland with WAYLAND_DISPLAY, XDG_RUNTIME_DIR, SWAYSOCK and
-# DARLING_APPKIT_BACKEND=wayland (and swaymsg, wtype). The test types keys into Finder's windows and drags its items
-# with the pointer: on Wayland, set VIRTUAL_POINTER to a build of src/external/cocotron/tests/wayland-virtual-pointer.c
-# (the drags are skipped without it).
+# first): X11 with DISPLAY (and xdotool), or Wayland with WAYLAND_DISPLAY, XDG_RUNTIME_DIR and
+# DARLING_APPKIT_BACKEND=wayland, on sway (SWAYSOCK; swaymsg, grim, wtype) or KWin (no SWAYSOCK; a private KWin started
+# with --no-lockscreen, KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 and KWIN_SCREENSHOT_NO_PERMISSION_CHECKS=1 on the bus of
+# DBUS_SESSION_BUS_ADDRESS; python3-dbus, dbus-monitor, gdbus). The test types keys into Finder's windows and clicks
+# and drags its items: set VIRTUAL_POINTER (sway) to a build of
+# src/external/cocotron/tests/wayland-virtual-pointer.c, or KWIN_INPUT (KWin) to a build of
+# src/external/cocotron/tests/kwin-keys.c. Without it the cases that need the pointer are skipped.
+# The Option drags need a window manager that leaves Alt drags to the window. xfwm4 takes them by default
+# (easy_click=Alt): the test sets easy_click to none while it runs, through xfconf-query, which needs the session bus
+# that xfwm4 is on (DBUS_SESSION_BUS_ADDRESS). Turn the like off yourself in other window managers. On sway the test
+# adds a rule that makes the windows of the application floating.
 # Prints PASS/FAIL lines and exits non-zero if anything failed.
 set -u
 
@@ -105,15 +112,15 @@ detach_all
 
 # eject button: the eject button of the volume in the sidebar (Locations' second row, 297 points above the bottom
 # of a new window) ejects it; the window closes, and Finder's other windows stay
-if [ $display = wayland ]; then
-	skip "eject button: a headless sway has no pointer to click with (Command-E covers ejecting on Wayland)"
+if [ $pointer_ok = 0 ]; then
+	skip "eject button: no pointer"
 else
 guest open-f4 "open '$gw/F'"
 window F 30
 guest open-dmg4 "open '$gw/unmount-test.dmg'"
 if window "Unmount Test" 60; then
 	sleep 2
-	click 176 297
+	if [ $display = x11 ]; then click 187 297; else press $(at 187 297); fi
 	if ! window_gone "Unmount Test" 15 || [ "$(mounted)" != 0 ]; then
 		fail "eject button: windows $(windows 'Unmount Test'), mounted $(mounted)"
 	elif sleep 2 && [ "$(windows F)" != 1 ]; then
@@ -337,7 +344,7 @@ quit_finder
 # File operations (see finder.md). Windows are opened at known places; an 800-point window's icons are found by the
 # order of their names.
 if [ $pointer_ok = 0 ]; then
-	skip "file operations by drag: no pointer (set VIRTUAL_POINTER to a built tests/wayland-virtual-pointer.c)"
+	skip "file operations by drag: no pointer (set VIRTUAL_POINTER or KWIN_INPUT, see the header)"
 else
 
 # option-drag copies within a volume: Option-dragging a onto F copies it, a plain drag of b.txt moves it
@@ -418,6 +425,23 @@ guest detach-styled3 "hdiutil detach -quiet '$styled'; true"
 # progress: copying a large file shows a Copy window; its Stop ends the copy and leaves no file. The file (4 GiB,
 # written past the page cache) is read from the disk, so the copy outlasts the window's delay (1 s); where the copy is
 # over before the window could show, the case is skipped
+# The Copy panel is a window of its own on X11 and on KWin. On sway it is not a window of the compositor's tree: it is
+# seen on the screen, grey over the white of the folder window placed at (60, 60)
+# (the compositor places it, so it is looked for under the toolbar of the folder window)
+panel_is_window() { [ $display = x11 ] || [ $compositor = kwin ]; }
+copy_panel() { # <seconds>: waits for the panel; where it is a window its id is in WID, else its corner in $panel
+	if panel_is_window; then window Copy "$1"; return; fi
+	local i
+	for ((i = 0; i < $1; i++)); do
+		screen panel
+		panel=$(find_copy_panel panel) && return 0
+		sleep 1
+	done
+	return 1
+}
+copy_panel_there() { # 0 if the panel is on the screen
+	if panel_is_window; then [ "$(windows Copy)" != 0 ]; else screen panel; find_copy_panel panel >/dev/null; fi
+}
 mkdir -p "$work/Big/T"
 dd if=/dev/zero of="$work/Big/huge" bs=8M count=512 oflag=direct status=none
 guest open-big "open '$gw/Big'"
@@ -426,14 +450,20 @@ if window Big 30; then
 	read -r sx sy <<<"$(at "$(item_x 0)" $item_up)"
 	read -r tx ty <<<"$(at "$(item_x 1)" $item_up)"
 	drag $sx $sy $tx $ty option
-	if window Copy 3; then
-		read -r bx by <<<"$(at 385 54)"
+	if copy_panel 3; then
+		# the panel's Stop button
+		if panel_is_window; then
+			read -r bx by <<<"$(at 385 54)"
+		else
+			read -r px py <<<"$panel"
+			bx=$((px + 390)) by=$((py + 78))
+		fi
 		press $bx $by
-		window_gone Copy 15
+		for ((i = 0; i < 15; i++)); do copy_panel_there || break; sleep 1; done
 		sleep 3
 		if [ -e "$work/Big/T/huge" ]; then
 			fail "progress: after Stop, T/huge is there ($(stat -c %s "$work/Big/T/huge") bytes)"
-		elif [ "$(windows Copy)" != 0 ]; then
+		elif copy_panel_there; then
 			fail "progress: the Copy window stays after Stop"
 		else
 			pass "progress"
@@ -491,6 +521,102 @@ elif window R 30; then
 	if [ "$(rc trash)" = 0 ]; then pass "trash"; else fail "trash: $(outputs trash)"; fi
 else
 	fail "trash: no window: $(outputs open-r)"
+fi
+quit_finder
+
+# archives, context menus and Get Info. Window C holds a.txt, an archive, b.txt and a folder, at the first four icon places
+# The item menu opens at the pointer, its rows about 19 points apart, the first 14 points below the pointer.
+mkdir -p "$work/C/dir"
+echo a >"$work/C/a.txt"
+echo b >"$work/C/b.txt"
+python3 -I -c 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[1], "w"); z.writestr("inside.txt", "inside\n"); z.close()' "$work/C/arch.zip"
+quit_finder
+guest open-c "open '$gw/C'"
+if [ $pointer_ok = 0 ]; then
+	skip "archives, Get Info and context menus: no pointer (set VIRTUAL_POINTER or KWIN_INPUT, see the header)"
+elif [ "$(rc open-c)" = 0 ] && window C 30; then
+	place 100 100
+	cwid=$WID
+	read -r ax ay <<<"$(at "$(item_x 0)" $item_up)"
+	# double click on an archive: Archive Utility expands it next to the archive
+	WID=$cwid
+	read -r bx by <<<"$(at "$(item_x 1)" $item_up)"
+	dpress "$bx" "$by"
+	if waitfor 60 "$work/C/inside.txt"; then pass "double click on an archive expands it"; else fail "double click on an archive: C has: $(ls "$work/C" | tr '\n' '|')"; fi
+	sleep 3
+	screen after-archive
+	keep after-archive
+
+	# Get Info: Command-I on the selected item opens a window titled with its name
+	WID=$cwid
+	press "$ax" "$ay"
+	if [ $display = x11 ]; then
+		key cmd+i
+		if window "a.txt Info" 15; then
+			shot get-info
+			keep get-info
+			pass "get info: the window opens"
+			key cmd+w
+			if window_gone "a.txt Info" 10; then pass "get info: the window closes"; else fail "get info: the window stays"; fi
+		else
+			fail "get info: no window titled a.txt Info"
+		fi
+	else
+		# the panel is not a window of the compositor's tree on Wayland: it is seen on the screen, and closed with the
+		# keys it gets directly (key would give the keyboard to the folder window)
+		screen before-info
+		key cmd+i
+		sleep 2
+		screen get-info
+		keep get-info
+		if differ before-info get-info; then pass "get info: the window opens"; else fail "get info: nothing opened"; fi
+		close_panel
+		sleep 2
+		screen after-info
+		if differ get-info after-info; then pass "get info: the window closes"; else fail "get info: the window stays"; fi
+	fi
+
+	# the item menu
+	WID=$cwid
+	screen before-menu
+	rpress "$ax" "$ay"
+	screen menu-item
+	keep menu-item
+	if differ before-menu menu-item; then pass "context menu: the item menu opens"; else fail "context menu: the screen is the same after the right click"; fi
+	# Open With, the second row, opens its submenu of applications
+	press $((ax + 40)) $((ay + 33))
+	screen menu-open-with
+	keep menu-open-with
+	if differ menu-item menu-open-with; then pass "context menu: Open With opens its submenu"; else fail "context menu: Open With shows no submenu"; fi
+	# Duplicate, the eighth row
+	press $((ax + 40)) $((ay + 152))
+	if waitfor 15 "$work/C/a copy.txt"; then pass "context menu: Duplicate"; else fail "context menu: Duplicate: C has: $(ls "$work/C" | tr '\n' '|')"; fi
+	sleep 3
+
+	# Compress, the seventh row
+	WID=$cwid
+	rpress "$ax" "$ay"
+	press $((ax + 40)) $((ay + 133))
+	if waitfor 60 "$work/C/a.txt.zip"; then pass "context menu: Compress makes a.txt.zip"; else fail "context menu: Compress: C has: $(ls "$work/C" | tr '\n' '|')"; fi
+	sleep 3
+
+	# Make Alias, the ninth row
+	WID=$cwid
+	rpress "$ax" "$ay"
+	press $((ax + 40)) $((ay + 171))
+	if waitfor 15 "$work/C/a.txt alias"; then pass "context menu: Make Alias"; else fail "context menu: Make Alias: C has: $(ls "$work/C" | tr '\n' '|')"; fi
+	sleep 2
+
+	# the window background: New Folder, the first row
+	WID=$cwid
+	rpress $((ax + 400)) $((ay + 250))
+	screen menu-background
+	keep menu-background
+	press $((ax + 440)) $((ay + 264))
+	if waitfor 15 "$work/C/untitled folder"; then pass "context menu: New Folder in the background menu"; else fail "context menu: New Folder: C has: $(ls "$work/C" | tr '\n' '|')"; fi
+	key Escape
+else
+	fail "context menu: no window C: $(outputs open-c)"
 fi
 quit_finder
 

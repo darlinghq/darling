@@ -63,13 +63,24 @@ void* _MGWriteCache(void);
 @class NSString;
 
 id MobileGestalt_get_current_device(void);
+NSString *MobileGestalt_copy_hardwarePlatform_obj(id device);
 NSString *MobileGestalt_copy_humanReadableProductVersionString_obj(id device);
+NSString *MobileGestalt_copy_marketingSOCNameString_obj(id device);
+NSString *MobileGestalt_copy_physicalHardwareNameString_obj(id device);
 NSString *MobileGestalt_copy_productType_obj(id device);
 NSString *MobileGestalt_copy_supplementalBuildVersion_obj(id device);
 NSString *MobileGestalt_copy_uniqueDeviceID_obj(id device);
 NSString *MobileGestalt_copy_userAssignedDeviceName_obj(id device);
 int MobileGestalt_get_cpuType(id device);
 int MobileGestalt_get_cpuSubType(id device);
+Boolean MobileGestalt_get_wapiCapability(id device);
+
+// Disk usage keys that Books imports.
+extern NSString *const kMGQDiskUsageTotalDataAvailable;
+extern NSString *const kMGQDiskUsageTotalDataCapacity;
+extern NSString *const kMGQDiskUsageTotalDiskCapacity;
+extern NSString *const kMGQDiskUsageTotalSystemAvailable;
+extern NSString *const kMGQDiskUsageTotalSystemCapacity;
 #endif
 
 #endif

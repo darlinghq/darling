@@ -26,13 +26,14 @@ static int guest_arg(const struct emu_i386_state* st, uint32_t* w)
 	return at + 4u > EMU_GUEST32_TOP ? -EFAULT : emu_copy_from_guest(w, (const void*)(uintptr_t)at, 4u) ? -EFAULT : 0;
 }
 
-// Frees the Screen shadow and the root Visual's token (get returns the live one: tokens are deduped by host pointer).
-static void screen_shadow_free(uint32_t screen32, const void* root_visual)
+// Frees the Screen shadow and the root Visual shadow it links.
+static void screen_shadow_free(uint32_t screen32)
 {
+	void* host;
+	uint32_t visual32;
+	if (emu_arena32_shadow_get(screen32, EMU_SHADOW_X11_SCREEN, &host, &visual32))
+		(void)emu_arena32_free(visual32, true);
 	(void)emu_arena32_free(screen32, true);
-	const uint32_t token = emu_handle32_get(root_visual);
-	if (token)
-		(void)emu_handle32_release(token);
 }
 
 // The host connection is left open: no host XCloseDisplay is reachable from here, and the guest aborts on NULL anyway.
@@ -67,17 +68,18 @@ static int thunk_open_display(struct emu_i386_state* st, void* host_open)
 		snprintf(why, sizeof(why), "default screen %d of %d screens, only screen 0 of 1 is supported", hs.default_screen, hs.nscreens);
 		return open_refused(st, why);
 	}
-	const uint32_t token = emu_handle32_get(hs.root_visual);
-	const uint32_t screen32 = token ? emu_arena32_alloc(EMU_X11_SCREEN_GUEST_SIZE, EMU_ARENA32_SHADOW) : 0;
+	const uint32_t visual32 = emu_arena32_alloc_shadow(EMU_X11_VISUAL_GUEST_SIZE, EMU_SHADOW_X11_VISUAL, (void*)hs.root_visual, 0);
+	const uint32_t screen32 = visual32 ? emu_arena32_alloc_shadow(EMU_X11_SCREEN_GUEST_SIZE, EMU_SHADOW_X11_SCREEN, (void*)hs.screen0, visual32) : 0;
 	const uint32_t display32 = screen32 ? emu_arena32_alloc_shadow(EMU_X11_DISPLAY_GUEST_SIZE, EMU_SHADOW_X11_DISPLAY, host, screen32) : 0;
-	if (!display32 || emu_x11_screen_to_guest(hs.screen0, (void*)(uintptr_t)screen32, token) != 0 ||
+	if (!display32 || emu_x11_visual_to_guest(hs.root_visual, (void*)(uintptr_t)visual32) != 0 ||
+	    emu_x11_screen_to_guest(hs.screen0, (void*)(uintptr_t)screen32, visual32) != 0 ||
 	    emu_x11_display_to_guest(host, (void*)(uintptr_t)display32, screen32) != 0) {
 		if (display32)
 			(void)emu_arena32_free(display32, true);
 		if (screen32)
-			screen_shadow_free(screen32, hs.root_visual);
-		else if (token)
-			(void)emu_handle32_release(token);
+			screen_shadow_free(screen32);
+		else if (visual32)
+			(void)emu_arena32_free(visual32, true);
 		return open_refused(st, "cannot build the guest Display shadow");
 	}
 	st->eax = display32;
@@ -88,7 +90,6 @@ static int thunk_close_display(struct emu_i386_state* st, void* host_close)
 {
 	uint32_t display32, screen32;
 	void* host;
-	struct emu_x11_host_screens hs;
 	if (guest_arg(st, &display32) != 0)
 		return -EFAULT;
 	// Taking the block is the one-close gate: a second close, or a racing one, finds it gone and never reaches the host.
@@ -97,11 +98,7 @@ static int thunk_close_display(struct emu_i386_state* st, void* host_close)
 		dprintf(2, "[mldr/emu32] XCloseDisplay: 0x%x is not a live guest Display\n", display32);
 		return -EFAULT;
 	}
-	if (emu_x11_host_screens(host, &hs) != 0) { // not reachable for a shadow XOpenDisplay built
-		dprintf(2, "[mldr/emu32] XCloseDisplay: the host display has no screen, its Visual token is not released\n");
-		hs.root_visual = NULL;
-	}
-	screen_shadow_free(screen32, hs.root_visual);
+	screen_shadow_free(screen32);
 	st->eax = (uint32_t)((xclose_display_fn)host_close)(host);
 	return 0;
 }

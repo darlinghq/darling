@@ -22,11 +22,18 @@ add_framework(QuickLookThumbnailing
         src/QLThumbnailGenerationRequest.m
         src/QLThumbnailRepresentation.m
         src/QLThumbnailError.m
+        src/QLThumbnailProvider.m
+        src/QLThumbnailReply.m
 
     DEPENDENCIES
         system
         objc
         Foundation
         CoreFoundation
+        CoreGraphics
+        ImageIO
+        QuickLook
         UniformTypeIdentifiers
 )
+# QuickLook draws the thumbnails.
+target_include_directories(QuickLookThumbnailing PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../QuickLook/src)

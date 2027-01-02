@@ -72,6 +72,18 @@ main:
 	move.w #15,-(sp)		| screenActive
 	.word _TestDeviceAttribute
 	move.w (sp)+,G_RECORD + R_ATTR_ACTIVE(a5)
+
+	| DeviceLoop calls the 68K drawing procedure once for the main screen. allDevices makes an empty region sufficient.
+	clr.l -(sp)
+	.word _NewRgn
+	move.l (sp)+,d4
+	move.l d4,-(sp)
+	pea device_drawing(pc)
+	move.l #CALLBACK_DATA,-(sp)
+	move.l #ALL_DEVICES,-(sp)
+	.word _DeviceLoop
+	move.l d4,-(sp)
+	.word _DisposeRgn
 9:
 
 	| the result file
@@ -113,6 +125,17 @@ set_name:
 	lea result_name(pc),a0
 	move.l a0,G_PB + IO_NAMEPTR(a5)
 	rts
+
+| PROCEDURE device_drawing(depth, deviceFlags, targetDevice, userData): the Pascal callee removes its 12 bytes of parameters.
+device_drawing:
+	addq.w #1,G_RECORD + R_LOOP_CALLS(a5)
+	move.w 14(sp),G_RECORD + R_LOOP_DEPTH(a5)
+	move.w 12(sp),G_RECORD + R_LOOP_FLAGS(a5)
+	move.l 8(sp),G_RECORD + R_LOOP_DEVICE(a5)
+	move.l 4(sp),G_RECORD + R_LOOP_DATA(a5)
+	move.l (sp)+,a0
+	lea 12(sp),sp
+	jmp (a0)
 
 	.even
 

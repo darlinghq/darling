@@ -64,12 +64,12 @@ OSErr RemoveTimeTask(QElemPtr tmTaskPtr);
 #ifdef __cplusplus
 inline TimerUPP NewTimerUPP(TimerProcPtr userRoutine) { return userRoutine; }
 inline void DisposeTimerUPP(TimerUPP) { }
-inline void InvokeTimerUPP(TMTaskPtr tmTaskPtr, TimerUPP userUPP) { (*userUPP)(tmTaskPtr); }
 #else
 #define NewTimerUPP(userRoutine) ((TimerUPP) userRoutine)
 #define DisposeTimerUPP(userUPP)
-#define InvokeTimerUPP(tmTaskPtr, userUPP) (*userUPP)(tmTaskPtr)
 #endif
+// Exported by CarbonCore: a program's UPP is converted before the call (MixedModeCallable.h)
+void InvokeTimerUPP(TMTaskPtr tmTaskPtr, TimerUPP userUPP);
 #endif
 
 #ifdef __cplusplus

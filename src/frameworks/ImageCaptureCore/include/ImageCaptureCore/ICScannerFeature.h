@@ -17,8 +17,30 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#ifndef _ICScannerFeature_H_
+#define _ICScannerFeature_H_
 
-@interface ICScannerFeature : NSObject
+#import <Foundation/Foundation.h>
+
+typedef NS_ENUM(NSUInteger, ICScannerFeatureType) {
+	ICScannerFeatureTypeEnumeration = 0,
+	ICScannerFeatureTypeRange = 1,
+	ICScannerFeatureTypeBoolean = 2,
+	ICScannerFeatureTypeTemplate = 3,
+};
+
+@interface ICScannerFeature : NSObject {
+@protected
+	ICScannerFeatureType _type;
+	NSString *_internalName;
+	NSString *_humanReadableName;
+}
+
+@property(readonly) ICScannerFeatureType type;
+@property(readonly, copy) NSString *internalName;
+@property(readonly, copy) NSString *humanReadableName;
+@property(readonly, copy) NSString *tooltip;
 
 @end
+
+#endif

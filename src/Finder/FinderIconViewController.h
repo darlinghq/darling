@@ -44,6 +44,10 @@
 // Shows other items, in that style, at once
 - (void)setItems:(NSArray<NSURL *> *)items style:(FinderFolderStyle *)style;
 
+// The menu for a right-click: with the item clicked, or nil for the background. A click on an item that isn't selected
+// selects it first; one on the background clears the selection. nil shows no menu.
+@property (copy) NSMenu *(^contextMenu)(NSURL *clickedItem);
+
 // Called with the item when one is double-clicked.
 @property (copy) void (^openItem)(NSURL *item);
 
@@ -57,7 +61,7 @@
 @property (copy) void (^renameItem)(NSURL *item, NSString *name);
 
 // The folder shown: a drop on the background, or on an item that takes none, goes there
-@property (copy) NSURL *folderURL;
+@property (nonatomic, copy) NSURL *folderURL;
 
 // Called with the items dropped, the folder they go into and how; carrying it out is up to whoever set it. Items are
 // dragged as their file URLs, and file URLs are taken from other applications too.

@@ -20,6 +20,9 @@
 #import "FinderItemActions.h"
 #import "FinderFileOperation.h"
 #import <AppKit/NSAlert.h>
+#import <AppKit/NSApplication.h>
+#include <CoreServices/CoreServices.h>
+#import "../frameworks/CoreServices/src/LaunchServices/LSUnsupportedReason.h"
 #import <AppKit/NSButton.h>
 #import <AppKit/NSWorkspace.h>
 #import "FinderDirectory.h"
@@ -132,6 +135,86 @@ static BOOL FinderIsDirectory(NSURL *url)
         return target;
     }
     return [fm moveItemAtURL: item toURL: target error: error] ? target : nil;
+}
+
++ (BOOL)compressItems:(NSArray<NSURL *> *)items error:(NSError **)error
+{
+    NSURL *application = [NSURL fileURLWithPath: @"/System/Library/CoreServices/Archive Utility.app" isDirectory: YES];
+    NSMutableArray<NSString *> *arguments = [NSMutableArray arrayWithObject: @"--compress"];
+    for (NSURL *item in items)
+        [arguments addObject: [item path]];
+    // A new instance each time: arguments only reach an application as it launches
+    return [[NSWorkspace sharedWorkspace] launchApplicationAtURL: application
+                                                         options: NSWorkspaceLaunchNewInstance
+                                                   configuration: @{ NSWorkspaceLaunchConfigurationArguments: arguments }
+                                                           error: error] != nil;
+}
+
++ (NSURL *)makeAliasOf:(NSURL *)item error:(NSError **)error
+{
+    NSData *bookmark = [item bookmarkDataWithOptions: NSURLBookmarkCreationSuitableForBookmarkFile
+                      includingResourceValuesForKeys: nil relativeToURL: nil error: error];
+    if (bookmark == nil)
+        return nil;
+    NSURL *folder = [item URLByDeletingLastPathComponent];
+    NSString *name = [[item lastPathComponent] stringByAppendingString: @" alias"];
+    NSURL *alias = [folder URLByAppendingPathComponent: name isDirectory: NO];
+    struct stat st;
+    for (NSInteger n = 2; lstat([alias fileSystemRepresentation], &st) == 0; n++)
+        alias = [folder URLByAppendingPathComponent: [NSString stringWithFormat: @"%@ %ld", name, (long) n] isDirectory: NO];
+    if (![NSURL writeBookmarkData: bookmark toURL: alias options: 0 error: error])
+        return nil;
+    return alias;
+}
+
++ (NSURL *)originalOfItem:(NSURL *)item error:(NSError **)error
+{
+    NSNumber *isAlias = nil, *isLink = nil;
+    [item removeAllCachedResourceValues];
+    [item getResourceValue: &isAlias forKey: NSURLIsAliasFileKey error: NULL];
+    [item getResourceValue: &isLink forKey: NSURLIsSymbolicLinkKey error: NULL];
+    if (![isAlias boolValue] || [isLink boolValue])
+        return item;
+    return [NSURL URLByResolvingAliasFileAtURL: item options: 0 error: error];
+}
+
++ (NSAlert *)alertForMissingOriginalOf:(NSURL *)alias
+{
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.messageText = [NSString stringWithFormat: @"The operation can’t be completed because the original item for “%@” can’t be found.",
+                                                    [FinderDirectory displayNameForURL: alias]];
+    [alert addButtonWithTitle: @"OK"];
+    return alert;
+}
+
++ (void)openItem:(NSURL *)item withApplicationAtURL:(NSURL *)application
+{
+    NSWorkspace *workspace = [NSWorkspace sharedWorkspace];
+    BOOL itemIsApplication = application == nil && [[item pathExtension] caseInsensitiveCompare:@"app"] == NSOrderedSame;
+    NSError *error = nil;
+    NSRunningApplication *running;
+    if (itemIsApplication)
+        running = [workspace launchApplicationAtURL:item options:NSWorkspaceLaunchDefault configuration:@{} error:&error];
+    else if (application == nil)
+        running = [workspace openURL:item options:NSWorkspaceLaunchDefault configuration:@{} error:&error];
+    else
+        running = [workspace openURLs:@[item] withApplicationAtURL:application options:NSWorkspaceLaunchDefault
+                        configuration:@{} error:&error];
+    if (running != nil || [[error userInfo][NSUnderlyingErrorKey] code] != kLSExecutableIncorrectFormat)
+        return;
+
+    NSURL *refused = itemIsApplication ? item : application != nil ? application : [workspace URLForApplicationToOpenURL:item];
+    [NSApp activateIgnoringOtherApps:YES];
+    [[self alertForUnsupportedApplication:refused] runModal];
+}
+
++ (NSAlert *)alertForUnsupportedApplication:(NSURL *)application
+{
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.messageText = ls_unsupported_title([[FinderDirectory displayNameForURL: application] stringByDeletingPathExtension]);
+    alert.informativeText = ls_unsupported_reason();
+    [alert addButtonWithTitle: @"OK"];
+    return alert;
 }
 
 + (void)trashItems:(NSArray<NSURL *> *)items

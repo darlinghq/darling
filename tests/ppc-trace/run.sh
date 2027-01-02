@@ -101,6 +101,7 @@ for core in interpreter cached jit; do
 	expect "dump-signal-$core: the thread that started it" "$t" 'ppc_trace_spin`main\+0x'
 	expect "dump-signal-$core: a thread in a system call" "$t" 'is in mldr, in system call 0x3$'
 	expect "dump-signal-$core: their registers" "$t" '^  ctr 0x[0-9a-f]+  cr 0x[0-9a-f]+ ' 3
+	expect "dump-signal-$core: the stack pointer with its mapping" "$t" '^  (r[0-9]+, )*r1(, r[0-9]+)* +0x[0-9a-f]{8}  .+$' 3
 	absent "dump-signal-$core: no stop for the program" "$WORK/dump-signal-$core.log" 'stopped on'
 
 	run "dump-interval-$core" 120 DARLING_PPC_CORE=$core DARLING_PPC_TRACE=pcdump=1 DARLING_PPC_TRACE_OUT="$GUEST_WORK/dump-interval-$core.trace" -- \

@@ -14,13 +14,14 @@ set -e
 HERE=$(dirname "$(realpath "$0")")
 WORK=$(realpath -m "${1:?usage: run.sh <scratch directory> [model]}")
 MODEL=${2:-68030}
+PICT=${USE_PICT:-1}
 LAUNCH=/System/Library/Frameworks/Carbon.framework/Versions/A/Support/LaunchCFMApp
 mkdir -p "$WORK"
-"$HERE/build.sh" "$WORK" > /dev/null
+USE_PICT=$PICT "$HERE/build.sh" "$WORK" > /dev/null
 rm -f "$WORK/COPYBITS1.result"
 cd "$WORK"
 set +e
 DARLING_M68K_MODEL=$MODEL timeout 120 darling shell "$LAUNCH" "/Volumes/SystemRoot$WORK/copybits1" > "$WORK/run.log" 2>&1
 rc=$?
 set -e
-python3 -B -I "$HERE/check_result.py" "$WORK/COPYBITS1.result" $rc
+python3 -B -I "$HERE/check_result.py" "$WORK/COPYBITS1.result" $rc "$PICT"

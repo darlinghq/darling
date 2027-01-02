@@ -17,8 +17,14 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <AVFAudio/AVAudioUnitTimeEffect.h>
 
-@interface AVAudioUnitVarispeed : NSObject
+NS_ASSUME_NONNULL_BEGIN
+
+@interface AVAudioUnitVarispeed : AVAudioUnitTimeEffect
+
+@property (nonatomic) float rate;
 
 @end
+
+NS_ASSUME_NONNULL_END

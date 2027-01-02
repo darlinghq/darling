@@ -4,9 +4,11 @@ if (PkgConfig_FOUND)
 endif()
 
 if (HOST_HEIF_FOUND)
-    find_package(Threads REQUIRED)
     add_library(darling-heif-elf SHARED decoder.c)
-    target_link_libraries(darling-heif-elf PRIVATE PkgConfig::HOST_HEIF Threads::Threads)
+    # -pthread, not find_package(Threads): see src/libpef/tests/CMakeLists.txt (FindThreads fails under the Darwin target flags).
+    target_compile_options(darling-heif-elf PRIVATE -pthread)
+    target_link_options(darling-heif-elf PRIVATE -pthread)
+    target_link_libraries(darling-heif-elf PRIVATE PkgConfig::HOST_HEIF)
     target_link_options(darling-heif-elf PRIVATE -Wl,--no-undefined)
     set_target_properties(darling-heif-elf PROPERTIES OUTPUT_NAME darling-heif)
     install(TARGETS darling-heif-elf DESTINATION libexec/darling/lib)

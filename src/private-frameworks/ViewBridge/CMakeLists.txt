@@ -104,9 +104,15 @@ add_framework(ViewBridge
         src/NSRendezvousChildPanelController.m
         src/NSRendezvousPopoverController.m
         src/NSVB_TargetedProxy.m
+        src/NSRemoteViewControllerParametersForServiceBase.m
+        src/NSRemoteViewControllerParametersForService.m
+        src/NSRemoteViewControllerParameters.m
+        src/NSPreviewHostViewControllerParameters.m
+        src/NSPreviewHostViewController.m
 
     DEPENDENCIES
         system
         objc
         Foundation
+        AppKit
 )

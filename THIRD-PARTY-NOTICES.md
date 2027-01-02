@@ -17,14 +17,14 @@ that is part of this repository itself and not under the GNU GPL 3.0 is listed h
   with the licence texts and `src/fonts/HelveticaNeue-NOTICE.txt` under
   `usr/share/licenses/darling-helvetica-neue`.
 
-## Adwaita icon theme, `src/Finder/Finder.iconset` and `src/DiskImageMounter/DiskImageMounter.iconset`
+## Adwaita icon theme, `src/Finder/Finder.iconset`, `src/DiskImageMounter/DiskImageMounter.iconset` and `src/ArchiveUtility/ArchiveUtility.iconset`
 
 - Copyright the GNOME Project, <https://www.gnome.org>.
 - Source: adwaita-icon-theme 51.0, <https://gitlab.gnome.org/GNOME/adwaita-icon-theme>; the icons
-  `places/folder` (Finder) and `devices/drive-removable-media` (DiskImageMounter), rendered with
-  `rsvg-convert` at each size of the iconset.
+  `places/folder` (Finder), `devices/drive-removable-media` (DiskImageMounter) and
+  `mimetypes/package-x-generic` (Archive Utility), rendered with `rsvg-convert` at each size of the iconset.
 - Licence: GNU LGPL version 3, or Creative Commons Attribution-Share Alike 3.0 United States
-  (`src/Finder/COPYING.Adwaita`, `src/DiskImageMounter/COPYING.Adwaita`).
+  (`src/Finder/COPYING.Adwaita`, `src/DiskImageMounter/COPYING.Adwaita`, `src/ArchiveUtility/COPYING.Adwaita`).
 - Use: the build makes each application's `.icns` from its iconset, installed in the application
   bundle in the prefix. The same images are installed on the host in the hicolor icon theme as
   `org.darlinghq.Darling.Finder.png` and `org.darlinghq.Darling.DiskImageMounter.png`.
@@ -185,6 +185,22 @@ is Darling's own sources built for ppc.
 - Source: <https://github.com/apple-oss-distributions/libpthread>, commit
   `42d026df5b07825070f60134b980a1ec2552dfee`, `private/pthread/workgroup_private.h`.
 - Copyright (c) 2021 Apple Inc. Apple Public Source License 2.0. The original source notice is retained.
+## Swift NaturalLanguage overlay, `src/external/swift` (submodule)
+
+`overlays/NaturalLanguage/NLLanguageRecognizer.swift`, `NLTagger.swift` and `NLTokenizer.swift`
+adapt the corresponding files from [Swift 5.2.2](https://github.com/swiftlang/swift/tree/d66af16429153d81a8f5791a6da9d9b3d4b61bc7/stdlib/public/Darwin/NaturalLanguage),
+commit `d66af16429153d81a8f5791a6da9d9b3d4b61bc7`. Copyright (c) 2014–2018 Apple Inc. and the Swift project authors.
+The original file headers and Apache License 2.0 with Runtime Library Exception are retained in the Swift submodule.
+
+## Swift runtime, `src/external/swift-runtime` (submodule)
+
+- Source: <https://github.com/swiftlang/swift>, tag `swift-6.3.3-RELEASE`, commit
+  `064859e41d68596f486c5d724401cb370f260409`: the parts that `libswiftCore.dylib` is built from.
+- Copyright (c) Apple Inc. and the Swift project authors. Apache License 2.0 with Runtime Library Exception
+  (`LICENSE.txt` in the submodule).
+- Built as `/usr/lib/swift/libswiftCore.dylib` by darling-swift (`runtime/`). Darling's changes are the commits after
+  the import.
+
 ## Swift System, `src/external/swift-system` (submodule)
 
 - Source: <https://github.com/apple/swift-system>, tag `1.4.0`, commit
@@ -194,6 +210,28 @@ is Darling's own sources built for ppc.
 - Built as `/usr/lib/swift/libswiftSystem.dylib`. The build adapts the Mach import in a copy of
   `MachPort.swift`. The source checkout retains its original notices and the build installs
   `LICENSE.txt` under `share/licenses/darling-swift-system`.
+
+## swift-protobuf, swift-collections and swift-async-algorithms, `src/external` (submodules)
+
+- Source: <https://github.com/apple/swift-protobuf>, tag `1.33.3`, commit
+  `c169a5744230951031770e27e475ff6eefe51f9d`; <https://github.com/apple/swift-collections>, tag `1.3.0`, commit
+  `7b847a3b7008b2dc2f47ca3110d8c782fb2e5c7e`; <https://github.com/apple/swift-async-algorithms>, tag `1.0.4`, commit
+  `042e1c4d9d19748c9c228f8d4ebc97bb1e339b0b`.
+- Copyright (c) Apple Inc. and the authors of each project. Apache License 2.0 with Runtime Library Exception
+  (`LICENSE.txt` in each).
+- Built as the private frameworks `InternalSwiftProtobuf`, `CollectionsInternal` and `AsyncAlgorithmsInternal` by
+  darling-swift. The build changes copies of some sources, as the `PROVENANCE.md` of each overlay says. The source
+  checkouts retain their original notices and the build installs each `LICENSE.txt` under
+  `share/licenses/darling-swift-protobuf`, `share/licenses/darling-swift-collections` and
+  `share/licenses/darling-swift-async-algorithms`.
+
+## GRDB.swift, `src/external/GRDB.swift` (submodule)
+
+- Source: <https://github.com/groue/GRDB.swift>, tag `v5.26.1`, commit
+  `dd7e7f39e8e4d7a22d258d9809a882f914690b01`.
+- Copyright (C) 2015-2020 Gwendal Roué. MIT License (`LICENSE`).
+- Built unchanged as the private framework `GRDBInternal` by darling-swift. The build installs `LICENSE` under
+  `share/licenses/darling-grdb`.
 
 ## SwiftUI sources, `src/external/OpenSwiftUI` and its companions (submodules)
 
@@ -215,6 +253,19 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
 - Upstream: [libheif](https://github.com/strukturag/libheif), copyright Struktur AG and Dirk Farin.
 - Licence: GNU LGPL version 3, as described in [libheif's COPYING](https://github.com/strukturag/libheif/blob/v1.23.7/COPYING).
 - Use: the optional native ImageIO decoder dynamically links to the host distribution's libheif. The codec plugins in that installation determine which formats are available. The host package supplies the library and its notices.
+
+## SANE, optional host dependency of TWAIN.framework
+
+- Upstream: [SANE Project](https://sane-project.gitlab.io/website/).
+- Licence: `libsane` is GPL version 2 or later with the SANE exception; the API header `sane.h` is in the public domain.
+- Use: the scanner data source of TWAIN.framework loads the host distribution's `libsane.so.1` at run time through `libdarling-sane.so`. Its declarations of the interface were written from the SANE standard. Nothing of SANE is built into or shipped with Darling.
+
+## X.Org misc-fixed font 5x8, letters of the Apple IIgs text screen
+
+- Upstream: [font-misc-misc](https://gitlab.freedesktop.org/xorg/font/misc-misc), file `5x8.bdf`.
+- Licence: public domain. The notice in the font is "Public domain font.  Share and enjoy."
+- Use: `src/frameworks/Carbon/IIgs/iigs_text_font.h` has its 95 letters from space to tilde as a table.
+
 ## Dynarmic (optional ARM64 emulator backend)
 
 - Source: <https://github.com/x86sim/dynarmic>, commit
@@ -254,3 +305,135 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
   32-bit PowerPC library `/System/Library/Frameworks/Quesa.framework`, which PowerPC programs that import the
   QuickDraw 3D library are bound to (`DARLING_PPC` only). The GLU tessellation sources of Mesa, the samples and
   the other platforms in the Quesa repository are not built.
+
+## FluidSynth, `src/external/fluidsynth`
+
+- Copyright 2003-2026 Peter Hanappe and others.
+- Source: <https://github.com/FluidSynth/fluidsynth> release 2.6.4, mirrored unmodified at
+  <https://github.com/darlinghq/fluidsynth>.
+- Licence: GNU Lesser General Public License version 2.1 or later (`src/external/fluidsynth/LICENSE`).
+- Use: built by `src/CoreAudio/FluidSynth` into a separate dynamic library,
+  `/usr/lib/darling/libfluidsynth.dylib`, which the DLSSynth music device of the CoreAudio component
+  links; it can be replaced by another build of FluidSynth 2.
+- Its submodule `gcem` (<https://github.com/kthohr/gcem>, Apache License 2.0), a header-only library,
+  is compiled into it.
+
+
+## SpeexDSP, `src/external/speexdsp` (submodule)
+
+- Copyright 2002-2008 Xiph.org Foundation, Jean-Marc Valin, David Rowe, Analog Devices Inc., CSIRO and others.
+- Source: <https://github.com/xiph/speexdsp>, mirrored unmodified at <https://github.com/darlinghq/darling-speexdsp>.
+- Licence: three-clause BSD (`src/external/speexdsp/COPYING`).
+- Use: its echo canceller, preprocessor and resampler are compiled into the CoreAudio component, whose voice processing
+  unit removes echo and noise with them.
+
+
+## astc-encoder, `src/external/astc-encoder` (submodule)
+
+- Copyright 2011-2026 Arm Limited.
+- Source: <https://github.com/ARM-software/astc-encoder>, release 5.7.1, unmodified.
+- Licence: Apache License 2.0 (`src/external/astc-encoder/LICENSE.txt`).
+- Use: the codec part of it (`Source/astcenc_*.cpp`, not the command line tool) is built into
+  `/usr/lib/libate.dylib` by `src/libate`, which compresses ASTC with it and decompresses HDR ASTC.
+
+
+## libjxl, highway and skcms, `src/external/libjxl`, `src/external/highway`, `src/external/skcms` (submodules)
+
+- libjxl: Copyright (c) the JPEG XL Project Authors. <https://github.com/libjxl/libjxl> v0.13.0, commit
+  5a7da83447212fe4900fc29ce97430b881caa67e, no source file modified; the submodule commit
+  0a5aa24e343dc8666483394295b05549dd53ce86 only drops its nested submodules. BSD 3-clause (`LICENSE`), with an
+  additional patent grant (`PATENTS`).
+- highway: Copyright (c) The Highway Project Authors. <https://github.com/google/highway> commit
+  457c891775a7397bdb0376bb1031e6e027af1c48 (the one libjxl v0.13.0 pins), unmodified. Dual-licensed Apache 2.0 and
+  BSD 3-clause by its README; used under the BSD 3-clause terms (`LICENSE-BSD3`). Its source file headers name
+  Apache 2.0 (`LICENSE`).
+- skcms: Copyright (c) 2018 Google Inc. <https://github.com/google/skcms> commit
+  96d9171c94b937a1b5f0293de7309ac16311b722 (the one libjxl v0.13.0 pins), unmodified. BSD 3-clause (`LICENSE`).
+- brotli, `src/external/brotli`: Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors. MIT licence
+  (`src/external/brotli/LICENSE`).
+- The submodules come from <https://github.com/darlinghq/darling-libjxl>, <https://github.com/darlinghq/darling-highway>
+  and <https://github.com/darlinghq/darling-skcms> (branch `darling-v0.13.0` in each).
+- Use: `src/private-frameworks/AppleJPEGXL` builds them into
+  `/System/Library/PrivateFrameworks/AppleJPEGXL.framework` (x86_64 and arm64).
+
+## QR Code generator library, `src/frameworks/CoreImage/third_party/qrcodegen`
+
+- Copyright (c) Project Nayuki.
+- Source: <https://github.com/nayuki/QR-Code-generator>, tag v1.8.0, commit
+  720f62bddb7226106071d4728c292cb1df519ceb; `c/qrcodegen.c` and `c/qrcodegen.h`, unmodified.
+- Licence: MIT, in the header of both files.
+- Use: compiled into CoreImage for `CIQRCodeGenerator`.
+
+## Inter, `src/fonts/inter`
+
+- Copyright (c) 2016 The Inter Project Authors.
+- Source: <https://github.com/rsms/inter>, release 4.1,
+  <https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip> (SHA-256
+  `9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e`); `InterVariable.ttf`
+  (`4989b125924991b90d05b2d16e0e388c48f7d5bb8b30539bbf9c755278d0ccaf`), `InterVariable-Italic.ttf`
+  (`d6f1f6a172d9e588438db9f986fd5cfad7b30f644374080a8a9d4d91e344586f`) and `LICENSE.txt`, all unmodified.
+- Licence: SIL Open Font License 1.1 (`src/fonts/inter/LICENSE.txt`, installed next to the fonts).
+- Use: installed to `/usr/share/darling/fonts/Inter`, where Onyx2D opens it as the system font.
+
+## HarfBuzz, `src/external/harfbuzz` (submodule)
+
+- Source: <https://github.com/harfbuzz/harfbuzz>, release 15.2.0, through the <https://github.com/darlinghq/darling-harfbuzz>
+  fork, whose `darling` branch adds only the build files in `darling/`.
+- Licence: the "Old MIT" licence (`src/external/harfbuzz/COPYING`); individual files carry their copyright notices.
+- Use: built as a static library with hidden symbols, to be linked into CoreText for text shaping.
+  The tests run the shaping cases and fonts in `test/shape/data/in-house`, which are not installed.
+
+## Moira, `src/external/moira` (submodule)
+
+- Copyright (c) 2019 - 2026 Dirk W. Hoffmann
+- Source: <https://github.com/darlinghq/darling-moira>, commit `6f8e7707b46fa531ae0b8e6783993e50bbc2d548`: the `Moira`
+  directory and `LICENSE` of <https://github.com/dirkwhoffmann/Moira> commit `6fe859828f40`, unmodified, and a README.
+- Licence: MIT (`src/external/moira/Moira/LICENSE`).
+- `Moira/FPU/FpuEnv.cpp` follows Berkeley SoftFloat, Release 3e, by John R. Hauser, under the BSD 3-clause licence:
+  "Copyright 2011, 2012, 2013, 2014, 2015, 2016, 2018 The Regents of the University of California. All rights
+  reserved." The full notice is in that file and in `src/startup/mldr/emu/m68k/LICENSE-SoftFloat`.
+- Use: the 68k interpreter of the classic Mac OS layer, built as a static library into `libdarling-m68k.so`. The build
+  installs both licence texts under `usr/share/licenses/darling-moira`.
+
+## SLJIT, `src/external/sljit` (submodule)
+
+- Copyright Zoltan Herczeg.
+- Source: <https://github.com/zherczeg/sljit>, commit `763ae05ee8d75f6ba15aca28273fca5ffb5a31b1`, unmodified.
+- Licence: BSD 2-clause (`src/external/sljit/LICENSE`).
+- Use: the code generator of the 68k JIT. `sljit_src/sljitLir.c` and the files it includes are built into
+  `libdarling-m68k.so`, configured by `src/startup/mldr/emu/m68k/sljitConfigPre.h`, with hidden symbols. The build
+  installs the licence text under `usr/share/licenses/darling-sljit`.
+
+## OpenBLAS and the reference LAPACK, `src/external/openblas` (submodule)
+
+- OpenBLAS: Copyright (c) 2011-2014, The OpenBLAS Project. It is based on GotoBLAS2, Copyright 2009, 2010 The University
+  of Texas at Austin.
+- LAPACK (`lapack-netlib`): Copyright (c) 1992-2023 The University of Tennessee and The University of Tennessee Research
+  Foundation; (c) 2000-2023 The University of California Berkeley; (c) 2006-2023 The University of Colorado Denver.
+- Source: <https://github.com/OpenMathLib/OpenBLAS>, release 0.3.34, through the
+  <https://github.com/darlinghq/darling-openblas> fork, whose `darling` branch adds the build files and the thread and
+  memory code in `darling/`.
+- Licence: BSD 3-clause for OpenBLAS (`LICENSE`), BSD 2-clause for the code of GotoBLAS2 (in the files), modified BSD for
+  LAPACK (`lapack-netlib/LICENSE`).
+- Use: Accelerate's `libBLAS.dylib` and `libLAPACK.dylib` are built from it. The build installs the licence texts under
+  `usr/share/licenses/darling-openblas`.
+
+## MediaPipe Selfie Segmentation, `src/frameworks/Vision/Resources`
+
+- Source: Google's MediaPipe Selfie Segmentation models, general and landscape, float16/1.
+  The resource README records the publisher URLs, hashes and conversion changes.
+- Licence: Apache 2.0 (`src/frameworks/Vision/Resources/PersonSegmentation-LICENSE.txt`).
+- Use: packed weights installed as Vision framework resources for person segmentation.
+
+## Ark Pixel Font, `src/frameworks/Carbon/IIgs/iigs_system_font.h`
+
+- Copyright (c) 2021, TakWolf, <https://takwolf.com>.
+- Source: <https://github.com/TakWolf/ark-pixel-font>, release 2026.11.10, the 10px proportional latin font in BDF form
+  (`ark-pixel-font-10px-proportional-bdf-v2026.11.10.zip`, SHA-256
+  `4ff006d3c3566ecc744e5e89bbe3ba7ffbafd7aed7941c54970e47e767324ca5`). Modified: only the characters of Mac OS Roman, made
+  8 pixels high, in the form of a bitmap font resource. `make_system_font.py` next to it makes the file.
+- Licence: SIL Open Font License 1.1 (`src/frameworks/Carbon/Classic/resources/OFL-ArkPixel.txt`), which names no reserved font
+  name here.
+- Not part of it: ten characters that the font lacks are Darling's own work under the same licence, from
+  `src/frameworks/Carbon/Classic/resources/SystemFontSymbols.bdf`; the header of the file lists them.
+- Use: the system font that Apple IIgs programs find in their memory.

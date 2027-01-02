@@ -63,8 +63,8 @@ static const char *describe_status(OSStatus status)
 	switch (status)
 	{
 		case paramErr: return "invalid path";
-		case fnfErr: return "no such file or directory";
-		case kLSNotAnApplicationErr: return "not a bundle";
+		case fnfErr: return "there is nothing at this path";
+		case kLSNotAnApplicationErr: return "is not an application";
 		case kLSUnknownErr: return "launchservicesd could not register it (a bundle needs a readable Info.plist with a CFBundleIdentifier)";
 		case kLSServerCommunicationErr: return "cannot reach launchservicesd";
 		default: return "LaunchServices error";

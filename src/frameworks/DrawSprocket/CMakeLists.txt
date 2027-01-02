@@ -23,5 +23,20 @@ add_framework(DrawSprocket
     DEPENDENCIES
     	CoreFoundation
     	Carbon
+		HIToolbox
+		QD
         system
 )
+
+if (DARLING_PPC)
+	darling_ppc_library(DrawSprocket
+		SOURCES
+			src/DrawSprocket.c
+		OUTPUT_NAME DrawSprocket
+		INSTALL_NAME /System/Library/Frameworks/DrawSprocket.framework/Versions/A/DrawSprocket
+		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
+		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
+		LIBRARIES CoreFoundation Carbon HIToolbox QD system
+		STATIC_LIBGCC)
+	darling_ppc_merge(DrawSprocket DrawSprocket)
+endif ()

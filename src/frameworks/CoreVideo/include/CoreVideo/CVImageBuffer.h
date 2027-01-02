@@ -81,7 +81,11 @@ extern CFStringRef const kCVImageBufferDisplayHeightKey;
 
 CV_EXPORT CGSize CVImageBufferGetEncodedSize(CVImageBufferRef imageBuffer);
 CV_EXPORT CGRect CVImageBufferGetCleanRect(CVImageBufferRef imageBuffer);
+// Whether the image's first row is at the top.
+CV_EXPORT Boolean CVImageBufferIsFlipped(CVImageBufferRef imageBuffer);
+CV_EXPORT CGSize CVImageBufferGetDisplaySize(CVImageBufferRef imageBuffer);
 CV_EXPORT CGColorSpaceRef CVImageBufferGetColorSpace(CVImageBufferRef imageBuffer);
+CV_EXPORT OSType CVImageBufferGetPixelFormatType(CVImageBufferRef CV_NULLABLE imageBuffer);
 
 extern const CFStringRef kCVImageBufferAlphaChannelIsOpaque;
 extern const CFStringRef kCVImageBufferAlphaChannelModeKey;
@@ -102,6 +106,11 @@ extern const CFStringRef kCVImageBufferPreferredCleanApertureKey;
 extern const CFStringRef kCVImageBufferRegionOfInterestKey;
 extern const CFStringRef kCVImageBufferYCbCrMatrix_DCI_P3;
 extern const CFStringRef kCVImageBufferYCbCrMatrix_P3_D65;
+
+// Stereo video.
+extern const CFStringRef kCVImageBufferHorizontalDisparityAdjustmentKey;
+extern const CFStringRef kCVImageBufferDisplayMaskRectangleStereoLeftKey;
+extern const CFStringRef kCVImageBufferDisplayMaskRectangleStereoRightKey;
 
 __END_DECLS
 

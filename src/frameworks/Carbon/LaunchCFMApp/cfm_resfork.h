@@ -20,6 +20,9 @@
    - a MacBinary file with no fork has none (its own attributes and any sidecar are not the application's);
    - a MacBinary file with one carries the fork inside it (file->fork): it is written to a temporary file in $TMPDIR (else /tmp), which is
      opened as a resource file kept in a data fork; the file stays, as the path of the open resource file, until the process exits.
+   A fork that is read from a sidecar or from a MacBinary file is opened from a copy; the open resource file is then made to stand for
+   the application's own file (the host's routine __ResourceFileStandsFor), so that the File Manager describes it, to a program that asks
+   PBGetFCBInfo about CurApRefNum, as the application file's resource fork, with that file's name and folder.
    CFM_RESFORK_NONE if there is no fork or the host has no Resource Manager; for a fork carried in the file or in <path>.rsrc that
    is not a resource file, or any other trouble, CFM_RESFORK_FAILED with a sentence in err (at most cap bytes, with no file name). */
 enum cfm_resfork_status cfm_resfork_open(const char *path, const struct cfm_file *file, const struct cfm_host *host,

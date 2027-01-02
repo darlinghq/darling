@@ -49,6 +49,9 @@ static BOOL isLocalDevice(id device)
     return !device || [device isKindOfClass:[DarlingMobileGestaltDevice class]];
 }
 
+// QUIRK: in spite of "copy" in their names, the MobileGestalt_copy_*_obj accessors return objects that the caller
+// does not own. Black-box observation of their retain counts on Intel macOS 26.7.3. Test:
+// tests/src/mobilegestalt_copy_ownership.m.
 static NSString *localString(id device, const char *name)
 {
     if (!isLocalDevice(device))
@@ -61,9 +64,67 @@ static NSString *localString(id device, const char *name)
     return [NSString stringWithUTF8String:value];
 }
 
+// The architectures the system runs programs of, as an array of names, preferred first. On Intel macOS 26.7.3 it
+// is x86_64h then x86_64 (black-box observation). Darling runs x86_64 and i386 programs on Intel hosts and
+// arm64 programs on arm64 hosts.
+NSArray<NSString *> *MobileGestalt_copy_runnableArchitectures_obj(id device)
+{
+    if (!isLocalDevice(device))
+        return nil;
+#if defined(__arm64__) || defined(__aarch64__)
+    return @[@"arm64"];
+#else
+    return @[@"x86_64", @"i386"];
+#endif
+}
+
+// QUIRK: the SoC platform identifier. Intel Macs have none: on Intel macOS 26.7.3 this returns nil, and so does the
+// marketing SoC name below (black-box observation). Test: tests/mobilegestalt-hardware-identity.m.
+// INFERENCE (arm64 only): Apple silicon reports an identifier such as "t8103", which no Linux host has, so the
+// host's machine type stands in.
+NSString *MobileGestalt_copy_hardwarePlatform_obj(id device)
+{
+#if defined(__arm64__) || defined(__aarch64__)
+    return localString(device, "hw.machine");
+#else
+    return nil;
+#endif
+}
+
 NSString *MobileGestalt_copy_humanReadableProductVersionString_obj(id device)
 {
     return localString(device, "kern.osproductversion");
+}
+
+// QUIRK: the marketing SoC name is nil on Intel, as above (evidence and test as above). INFERENCE (arm64 only): taken from machdep.cpu.brand_string,
+// which in the guest is darlingserver's configured CPUBrandString, else "ARM64".
+NSString *MobileGestalt_copy_marketingSOCNameString_obj(id device)
+{
+#if defined(__arm64__) || defined(__aarch64__)
+    return localString(device, "machdep.cpu.brand_string");
+#else
+    return nil;
+#endif
+}
+
+// QUIRK: the model family, hw.model without its trailing "<major>,<minor>" version. On Intel macOS 26.7.3 it is "iMac" where
+// hw.model is "iMac19,1" (black-box observation). nil when darlingserver's platform identity carries no model.
+// Test: tests/mobilegestalt-hardware-identity.m.
+NSString *MobileGestalt_copy_physicalHardwareNameString_obj(id device)
+{
+    NSString *model = localString(device, "hw.model");
+    if (!model)
+        return nil;
+    NSUInteger end = model.length;
+    while (end > 0) {
+        unichar c = [model characterAtIndex:end - 1];
+        if ((c < '0' || c > '9') && c != ',')
+            break;
+        end--;
+    }
+    if (end == 0)
+        return model;
+    return [model substringToIndex:end];
 }
 
 NSString *MobileGestalt_copy_productType_obj(id device)
@@ -143,6 +204,12 @@ int MobileGestalt_get_cpuType(id device)
 int MobileGestalt_get_cpuSubType(id device)
 {
     return localCPUValue(device, "hw.cpusubtype");
+}
+
+// WAPI is the Wi-Fi security standard of phones sold in China. False on a Mac with macOS 26.7.3 as well.
+Boolean MobileGestalt_get_wapiCapability(id device)
+{
+    return false;
 }
 
 static int verbose = 0;
@@ -345,3 +412,10 @@ void* _MGWriteCache(void)
     if (verbose) puts("STUB: _MGWriteCache called");
     return NULL;
 }
+
+// Read with dlsym on macOS 26.7.3. Test: tests/src/avf_mobilegestalt_ls_strings.m
+NSString *const kMGQDiskUsageTotalDataAvailable = @"TotalDataAvailable";
+NSString *const kMGQDiskUsageTotalDataCapacity = @"TotalDataCapacity";
+NSString *const kMGQDiskUsageTotalDiskCapacity = @"TotalDiskCapacity";
+NSString *const kMGQDiskUsageTotalSystemAvailable = @"TotalSystemAvailable";
+NSString *const kMGQDiskUsageTotalSystemCapacity = @"TotalSystemCapacity";

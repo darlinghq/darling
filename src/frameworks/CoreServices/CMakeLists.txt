@@ -27,6 +27,7 @@ add_subdirectory(src/Metadata)
 add_subdirectory(src/OSServices)
 add_subdirectory(src/SearchKit)
 add_subdirectory(src/SharedFileList)
+add_subdirectory(src/WebServicesCore)
 
 generate_sdk_framework(CoreServices
     VERSION ${FRAMEWORK_VERSION}
@@ -50,6 +51,7 @@ add_framework(CoreServices
 		Metadata
 		SearchKit
 		SharedFileList
+		WebServicesCore
 		OSServices
 		system
 		CoreFoundation
@@ -70,6 +72,7 @@ set(DictionaryServices_BUILD ${CMAKE_CURRENT_BINARY_DIR}/src/DictionaryServices/
 set(Metadata_BUILD ${CMAKE_CURRENT_BINARY_DIR}/src/Metadata/Metadata)
 set(SearchKit_BUILD ${CMAKE_CURRENT_BINARY_DIR}/src/SearchKit/SearchKit)
 set(SharedFileList_BUILD ${CMAKE_CURRENT_BINARY_DIR}/src/SharedFileList/SharedFileList)
+set(WebServicesCore_BUILD ${CMAKE_CURRENT_BINARY_DIR}/src/WebServicesCore/WebServicesCore)
 
 reexport(CoreServices FSEvents ${FSEvents_BUILD})
 reexport(CoreServices LaunchServices ${LaunchServices_BUILD})
@@ -81,6 +84,7 @@ reexport(CoreServices DictionaryServices ${DictionaryServices_BUILD})
 reexport(CoreServices Metadata ${Metadata_BUILD})
 reexport(CoreServices SearchKit ${SearchKit_BUILD})
 reexport(CoreServices SharedFileList ${SharedFileList_BUILD})
+reexport(CoreServices WebServicesCore ${WebServicesCore_BUILD})
 reexport(CoreServices OSServices ${OSServices_BUILD})
 
 # The umbrella's ppc slice re-exports the frameworks under it that have a ppc slice
@@ -95,7 +99,7 @@ if (DARLING_PPC)
 		INSTALL_NAME /System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices
 		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
 		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
-		REEXPORT CoreFoundation CFNetwork CarbonCore AE LaunchServices OSServices DictionaryServices Metadata SearchKit
+		REEXPORT CoreFoundation CFNetwork CarbonCore AE LaunchServices OSServices DictionaryServices Metadata SearchKit WebServicesCore
 		LIBRARIES system)
 	add_dependencies(CoreServices_ppc cf_ppc_mirror)
 	darling_ppc_merge(CoreServices CoreServices)
@@ -105,9 +109,9 @@ endif ()
 darling_archs(coreservices_intel_archs FAMILY x86)
 darling_archs(coreservices_arm_archs FAMILY arm)
 darling_xarch_flags(coreservices_intel_reexports ARCHS ${coreservices_intel_archs}
-  OPTIONS "-Wl,-reexported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/reexport.exp")
+  OPTIONS "-Wl,-reexported_symbols_list,\"${CMAKE_CURRENT_SOURCE_DIR}/reexport.exp\"")
 darling_xarch_flags(coreservices_arm_reexports ARCHS ${coreservices_arm_archs}
-  OPTIONS "-Wl,-reexported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/reexport_arm64.exp")
+  OPTIONS "-Wl,-reexported_symbols_list,\"${CMAKE_CURRENT_SOURCE_DIR}/reexport_arm64.exp\"")
 set_property(TARGET CoreServices APPEND_STRING PROPERTY
   LINK_FLAGS " ${coreservices_intel_reexports} ${coreservices_arm_reexports}")
 
@@ -123,3 +127,11 @@ configure_file(SystemVersionCompat.plist.in SystemVersionCompat.plist @ONLY)
 
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/SystemVersion.plist DESTINATION "libexec/darling/System/Library/CoreServices")
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/SystemVersionCompat.plist DESTINATION "libexec/darling/System/Library/CoreServices")
+
+# The CFNetwork submodule's sources are separate from the clean-room diagnostic implementation.
+function(add_cfnetwork_diagnostics)
+	if (TARGET CFNetwork_obj)
+		target_sources(CFNetwork_obj PRIVATE "${CMAKE_SOURCE_DIR}/src/frameworks/CoreServices/src/CFNetDiagnostics.c")
+	endif ()
+endfunction()
+cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL add_cfnetwork_diagnostics)

@@ -32,11 +32,14 @@
 #include <HIToolbox/MacWindows.h>
 #include <HIToolbox/Events.h>
 #include <CarbonCore/MacErrors.h>
+#include <CarbonCore/MixedModeCallable.h>
 #include <CarbonCore/MacRecordHeap.h>
 #include <string.h>
 #include <stdlib.h>
 #include <ctype.h>
 #include <unistd.h>
+#include "HIToolboxPrivate.h"
+#include "HIToolboxInternal.h"
 
 enum
 {
@@ -75,18 +78,18 @@ void LMSetHiliteRGB(const RGBColor* hiliteRGBValue)
 
 ListClickLoopUPP NewListClickLoopUPP(ListClickLoopProcPtr userRoutine) { return userRoutine; }
 void DisposeListClickLoopUPP(ListClickLoopUPP userUPP) { }
-Boolean InvokeListClickLoopUPP(ListClickLoopUPP userUPP) { return userUPP(); }
+Boolean InvokeListClickLoopUPP(ListClickLoopUPP userUPP) { return (*_MixedModeCallableProc(userUPP))(); }
 ListDefUPP NewListDefUPP(ListDefProcPtr userRoutine) { return userRoutine; }
 void DisposeListDefUPP(ListDefUPP userUPP) { }
 void InvokeListDefUPP(short message, Boolean selected, Rect* cellRect, Cell theCell, short dataOffset, short dataLen, ListHandle theList, ListDefUPP userUPP)
 {
-	userUPP(message, selected, cellRect, theCell, dataOffset, dataLen, theList);
+	(*_MixedModeCallableProc(userUPP))(message, selected, cellRect, theCell, dataOffset, dataLen, theList);
 }
 ListSearchUPP NewListSearchUPP(ListSearchProcPtr userRoutine) { return userRoutine; }
 void DisposeListSearchUPP(ListSearchUPP userUPP) { }
 short InvokeListSearchUPP(Ptr cellDataPtr, Ptr searchDataPtr, short cellDataLen, short searchDataLen, ListSearchUPP userUPP)
 {
-	return userUPP(cellDataPtr, searchDataPtr, cellDataLen, searchDataLen);
+	return (*_MixedModeCallableProc(userUPP))(cellDataPtr, searchDataPtr, cellDataLen, searchDataLen);
 }
 
 #pragma mark Cells and their data
@@ -358,7 +361,7 @@ static void callDefinition(ListHandle list, short message, Cell cell)
 		selected = selectedAt(list, index);
 	}
 	if (definition && definition->proc)
-		definition->proc(message, selected, &rect, cell, offset, length, list);
+		(*_MixedModeCallableProc(definition->proc))(message, selected, &rect, cell, offset, length, list);
 	else
 		standardDefinition(message, selected, &rect, cell, offset, length, list);
 }
@@ -369,7 +372,7 @@ static void beginDrawing(ListHandle list, GrafPtr* savedPort, RgnHandle* savedCl
 	ListRec* l = rec(list);
 
 	GetPort(savedPort);
-	SetPort(l->port);
+	SetPort(_HIAddressFromProgram(l->port));
 	*savedClip = NewRgn();
 	GetClip(*savedClip);
 	ClipRect(&l->rView);
@@ -594,9 +597,9 @@ Boolean LNextCell(Boolean hNext, Boolean vNext, Cell* theCell, ListHandle lHandl
 	return inData(lHandle, *theCell);
 }
 
-Cell* LLastClick(ListHandle lHandle)
+Cell LLastClick(ListHandle lHandle)
 {
-	return &rec(lHandle)->lastClick;
+	return rec(lHandle)->lastClick;
 }
 
 #pragma mark Cell data
@@ -954,7 +957,7 @@ static ListHandle newList(const Rect* rView, const ListBounds* dataBounds, Point
 	GetFontInfo(&info);
 
 	l->rView = *rView;
-	l->port = GetWindowPort(window);
+	l->port = _HIAddressForProgram(GetWindowPort(window));  // the program's address of it: the record is the program's to read
 	l->dataBounds = *dataBounds;
 	l->maxIndex = (short) (count * 2);
 	l->cells = (DataHandle) NewHandleClear(1);
@@ -1013,14 +1016,69 @@ static ListHandle newList(const Rect* rView, const ListBounds* dataBounds, Point
 	return list;
 }
 
+static HIClassicListDefLoader g_classicListLoader;
+
+void _HISetClassicListDefinitions(HIClassicListDefLoader loader)
+{
+	g_classicListLoader = loader;
+}
+
+struct RegisteredListDef
+{
+	struct RegisteredListDef* next;
+	SInt16 resourceID;
+	ListDefUPP proc;
+};
+
+static struct RegisteredListDef* g_listDefinitions;
+
+static struct RegisteredListDef* registeredListDef(SInt16 resourceID)
+{
+	for (struct RegisteredListDef* def = g_listDefinitions; def; def = def->next)
+	{
+		if (def->resourceID == resourceID)
+			return def;
+	}
+	return NULL;
+}
+
+OSStatus RegisterListDefinition(SInt16 inResID, ListDefSpecPtr inDefSpec)
+{
+	if (!inDefSpec)
+		return paramErr;
+	if (inDefSpec->defType == kListDefUserProcType && !inDefSpec->u.userProc)
+		return paramErr;
+	if (inDefSpec->defType != kListDefUserProcType && inDefSpec->defType != kListDefStandardTextType)
+		return unimpErr;
+
+	struct RegisteredListDef* def = registeredListDef(inResID);
+
+	if (!def)
+	{
+		def = malloc(sizeof(*def));
+		if (!def)
+			return memFullErr;
+		def->next = g_listDefinitions;
+		def->resourceID = inResID;
+		g_listDefinitions = def;
+	}
+	def->proc = inDefSpec->defType == kListDefUserProcType ? inDefSpec->u.userProc : NULL;
+	return noErr;
+}
+
 ListHandle LNew(const Rect* rView, const ListBounds* dataBounds, Point cSize, short theProc, WindowRef theWindow,
 	Boolean drawIt, Boolean hasGrow, Boolean scrollHoriz, Boolean scrollVert)
 {
-	// Only the standard definition (resource 0) is available: a list definition resource is code the program
-	// would have to bring; programs with their own definition make the list with CreateCustomList()
-	if (theProc != 0)
+	ListDefUPP custom = NULL;
+
+	// A registered definition takes the place of the resource with that ID.
+	struct RegisteredListDef* def = registeredListDef(theProc);
+
+	if (def)
+		custom = def->proc;
+	else if (theProc != 0 && (!g_classicListLoader || !(custom = g_classicListLoader(theProc))))
 		return NULL;
-	return newList(rView, dataBounds, cSize, NULL, theWindow, drawIt, hasGrow, scrollHoriz, scrollVert);
+	return newList(rView, dataBounds, cSize, custom, theWindow, drawIt, hasGrow, scrollHoriz, scrollVert);
 }
 
 OSStatus CreateCustomList(const Rect* rView, const ListBounds* dataBounds, Point cellSize, const ListDefSpec* theSpec,
@@ -1089,7 +1147,7 @@ Boolean LSearch(const void* dataPtr, short dataLen, ListSearchUPP searchProc, Ce
 	if (!theCell)
 		return false;
 
-	ListSearchUPP proc = searchProc ? searchProc : defaultSearch;
+	ListSearchUPP proc = searchProc ? _MixedModeCallableProc(searchProc) : defaultSearch;
 	long count = cellCount(lHandle), index = indexOf(lHandle, *theCell);
 
 	if (index < 0)
@@ -1173,14 +1231,14 @@ Boolean LClick(Point pt, EventModifiers modifiers, ListHandle lHandle)
 	GrafPtr savedPort;
 
 	GetPort(&savedPort);
-	SetPort(l->port);
+	SetPort(_HIAddressFromProgram(l->port));
 	l->mouseLoc = pt;
 
 	// A click in a scroll bar
 	if (!PtInRect(pt, &l->rView))
 	{
 		ControlRef control = NULL;
-		ControlPartCode part = FindControl(pt, GetWindowFromPort(l->port), &control);
+		ControlPartCode part = FindControl(pt, GetWindowFromPort(_HIAddressFromProgram(l->port)), &control);
 
 		if (part && (control == l->vScroll || control == l->hScroll))
 		{
@@ -1274,7 +1332,7 @@ Boolean LClick(Point pt, EventModifiers modifiers, ListHandle lHandle)
 
 		GetMouse(&where);
 		l = rec(lHandle);
-		if (l->lClickLoop && !l->lClickLoop())
+		if (l->lClickLoop && !(*_MixedModeCallableProc(l->lClickLoop))())
 			break;
 		// Dragging beyond the view scrolls it
 		if (where.v < l->rView.top)

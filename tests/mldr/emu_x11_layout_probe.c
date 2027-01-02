@@ -25,5 +25,7 @@ _Static_assert(offsetof(struct _XDisplay, nscreens) == EMU_X11_HOFF_DISPLAY_NSCR
 
 EMU_X11_DISPLAY_FIELDS(CHECK)
 EMU_X11_SCREEN_FIELDS(CHECK)
+EMU_X11_VISUAL_FIELDS(CHECK)
 _Static_assert(sizeof(struct _XDisplay) == STRUCT_SIZE(DISPLAY), "struct _XDisplay size");
 _Static_assert(sizeof(Screen) == STRUCT_SIZE(SCREEN), "Screen size");
+_Static_assert(sizeof(Visual) == STRUCT_SIZE(VISUAL), "Visual size");

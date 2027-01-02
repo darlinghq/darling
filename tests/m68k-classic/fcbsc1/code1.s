@@ -29,8 +29,28 @@ main:
 	lea G_RECORD + R_NAME(a5),a1
 	move.l (a0)+,(a1)+
 	move.l (a0),(a1)
+	bsr open_own_file
 	bsr write_result
 	.word _ExitToShell
+
+| Opens the file that the FCB describes the way a program that wants its own data fork does: by the volume, the folder and the name
+| that PBGetFCBInfo gave (PBHOpen, ioDirID = ioFCBParID), then closes it again.
+open_own_file:
+	bsr clear_pb
+	lea G_FCBPB(a5),a1
+	lea G_NAME(a5),a2
+	move.l a2,G_PB + IO_NAMEPTR(a5)
+	move.w FCB_VREFNUM(a1),G_PB + IO_VREFNUM(a5)
+	move.l FCB_PARID(a1),G_PB + IO_DIRID(a5)
+	move.b #FS_RD_PERM,G_PB + IO_PERMSSN(a5)
+	lea G_PB(a5),a0
+	.word _HOpen
+	move.w d0,G_RECORD + R_OPENERR(a5)
+	tst.w d0
+	bne 1f
+	lea G_PB(a5),a0
+	.word _Close
+1:	rts
 
 write_result:
 	bsr clear_pb

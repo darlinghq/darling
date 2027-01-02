@@ -8,6 +8,7 @@
    volume I, "Using Assembly Language"): the arguments in order, the last one on top of the return address. */
 #include <inttypes.h>
 
+#include "classic_callable.h"
 #include "classic_callback.h"
 #include "glue_mock.h"
 #include "glue_test.h"
@@ -15,7 +16,7 @@
 typedef uint8_t (*filter_fn)(void *dialog, void *event, void *item);
 typedef void (*action_fn)(void *control, int16_t part);
 
-static uint8_t dialog[4], event[16];
+static uint8_t unstored[4], event[16], *dialog = unstored;  /* the dialog that Darling's functions call the procedure for */
 
 static struct {
 	filter_fn filter;
@@ -48,12 +49,16 @@ int16_t TrackControl(void *c, uint32_t start, void *action)
    SetControlAction was given */
 static struct { void *item; uint16_t type; } dialog_item;
 
-void SetDialogItem(void *dp, int16_t itemno, int16_t type, void *item, const void *r)
+/* the glue calls the classic layer's function, with the 68k value of the item besides */
+static uint32_t dialog_item_raw;
+
+void classic_SetDialogItem(void *dp, int16_t itemno, int16_t type, void *item, const void *r, uint32_t raw)
 {
 	(void)dp;
 	(void)itemno;
 	(void)r;
 	dialog_item.item = item;
+	dialog_item_raw = raw;
 	dialog_item.type = (uint16_t)type;
 }
 
@@ -77,6 +82,7 @@ static struct {
 	uint32_t proc, proc_info, args[4];
 	unsigned nbufs;
 	struct classic_cb_buf bufs[4];
+	uint32_t message;  /* of the event record, while the routine runs */
 	uint32_t result;
 	const char *fail;
 } eng;
@@ -95,6 +101,8 @@ static const char *call68k(void *ctx, uint32_t proc, uint32_t proc_info, const u
 	eng.nbufs = nbufs;
 	for (i = 0; i < nbufs && i < 4; i++)
 		eng.bufs[i] = bufs[i];
+	if (nbufs > 0 && bufs[0].size == 16)
+		eng.message = classic_get32((const uint8_t *)bufs[0].host + 2);
 	if (eng.fail)
 		return eng.fail;
 	*result = eng.result;
@@ -174,6 +182,7 @@ int main(void)
 	cenv = env;
 	cenv.call68k = call68k;
 	cenv.call_ctx = &eng;
+	classic_callable_begin(&cenv);  /* the gate classic_cb_invoke passes through */
 
 	/* ModalDialog(filterProc, itemHit): the 68k filter procedure is called as a Pascal function of (DialogPtr, EventRecord *, INTEGER *) */
 	eng.result = 1;
@@ -190,6 +199,28 @@ int main(void)
 		eng.bufs[0].host == event && eng.bufs[1].host == gm(0x7F000) && eng.args[1] == cg_guest(&cenv, event) && eng.args[2] == 0x7F000);
 	CHECK("ModalDialog: the 68k routine's result is the native function's", darling.filter_result == 1);
 	first = (void *)darling.filter;
+
+	/* a dialog in storage of the application's own is the storage to its procedure */
+	dialog = gm(0x7000);
+	classic_alias_add_dialog(gm(0x6000), dialog);
+	modal_dialog(0x00123456u, 0x7F000);
+	CHECK("ModalDialog: a dialog in storage of the application's is passed as the storage", eng.calls == 2 && eng.args[0] == 0x6000);
+	CHECK("ModalDialog: and the other parameters as they were", eng.args[1] == cg_guest(&cenv, event) && eng.args[2] == 0x7F000);
+
+	/* and so is the message of an update or activate event, during the call */
+	for (i = 0; i < 3; i++) {
+		static const uint16_t kinds[] = { 6 /* updateEvt */, 8 /* activateEvt */, 1 /* mouseDown */ };
+
+		classic_put16(event, kinds[i]);
+		classic_put32((uint8_t *)event + 2, 0x7000);
+		modal_dialog(0x00123456u, 0x7F000);
+		CHECK("ModalDialog: the message of an update or activate event is the storage, another message is not changed", eng.message == (i < 2 ? 0x6000 : 0x7000));
+		CHECK("ModalDialog: Darling's event record is as it was after the call", classic_get32((uint8_t *)event + 2) == 0x7000);
+	}
+	memset(event, 0, 16);
+	classic_alias_remove(dialog);
+	dialog = unstored;
+	eng.calls = 1;
 
 	eng.result = 0;
 	modal_dialog(0x00123456u, 0x7F000);
@@ -250,6 +281,7 @@ int main(void)
 	((void (*)(void *, int16_t))dialog_item.item)(dialog, 3);
 	CHECK("... which runs the user item procedure with the dialog and the item number", eng.calls == 1 && eng.proc == 0x00600000u
 		&& eng.proc_info == 0x000002C0u && eng.args[0] == cg_guest(&cenv, dialog) && eng.args[1] == 3);
+	CHECK("... and the classic layer got the 68k address as well", dialog_item_raw == 0x00600000u);
 	set_dialog_item(128, 0x00600000u);
 	CHECK("SetDialogItem with a disabled userItem is a procedure as well", dialog_item.item != NULL && (uintptr_t)dialog_item.item != 0x00600000u
 		&& dialog_item.type == 128);
@@ -260,6 +292,22 @@ int main(void)
 	CHECK("SetDialogItem with a control type: not a procedure", eng.calls == 1);
 	set_dialog_item(0, 0);
 	CHECK("SetDialogItem with a NIL user item procedure: NIL", dialog_item.item == NULL);
+
+	/* the items of several dialogs keep their procedures, however many others are set later */
+	{
+		void *kept[100];
+		unsigned i, wrong = 0;
+
+		for (i = 0; i < 100; i++) {
+			set_dialog_item(0, 0x00A00000u + 16 * i);
+			kept[i] = dialog_item.item;
+		}
+		for (i = 0; i < 100; i++) {
+			((void (*)(void *, int16_t))kept[i])(dialog, 1);
+			wrong += eng.proc != 0x00A00000u + 16 * i;
+		}
+		CHECK("100 user item procedures: each item still runs its own", wrong == 0);
+	}
 
 	/* GetControlAction: the procedure SetControlAction was given comes back as the 68k routine, NIL and -1 as themselves */
 	set_control_action(0x00800000u);

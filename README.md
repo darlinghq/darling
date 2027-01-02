@@ -58,7 +58,9 @@ Interested in sponsoring Darling? [Support us on Open Collective](https://openco
 
 ## Install
 
-Official packages for some distributions are available under [releases](https://github.com/darlinghq/darling/releases).
+The recommended way to install Darling is a [nightly build](https://downloads.darlinghq.org/#/nightly/), prebuilt for x86-64 and arm64. See [Installing Darling](https://docs.darlinghq.org/build-instructions.html#install-a-nightly-build) for the libraries it needs and the installation steps.
+
+Official packages for some distributions are available under [releases](https://github.com/darlinghq/darling/releases). They are updated less often.
 
 ### Community Packages
 
@@ -78,12 +80,13 @@ For build instructions, visit [Darling Docs](https://docs.darlinghq.org/build-in
 
 - Install the Linux Swift release named in `src/external/swift/version.txt` (6.3 or newer is accepted), for example `swift-6.3.3-RELEASE-debian12.tar.gz` (`-debian12-aarch64` on aarch64) from [swift.org](https://www.swift.org/install/linux/) (the archives are at [download.swift.org](https://download.swift.org)), unpack it and configure with `-DSWIFT_TOOLCHAIN=<unpacked directory>`. Without that option, `$SWIFT_TOOLCHAIN`, `/opt/swift-*`, `/usr/local/swift*` and `PATH` are searched.
 - Initialise the `src/external/swift-foundation` and `src/external/swift-cmark` submodules, which the Foundation overlay needs.
+- Optional: with the `src/external/swift-runtime` submodule, CMake 3.29 or newer and Ninja (package `ninja-build` on Debian and Ubuntu, `ninja` on Arch Linux; needed even when Darling itself is built with Make), the Swift runtime `libswiftCore.dylib` is compiled from source too, which makes Swift programs that load many libraries start faster. Otherwise CMake prints a line that says what is missing and the prebuilt one is installed. `-DDARLING_SWIFT_RUNTIME=ON` makes that an error, `OFF` always installs the prebuilt one.
 - `-DSWIFT_TOOLCHAIN_REQUIRED=ON` turns the warning into a configure error, for scripted and CI builds. `-DSWIFT_TOOLCHAIN=OFF` skips the overlays on purpose, without a warning.
 - The build never downloads anything: neither the toolchain nor sources. Everything it compiles is in a submodule.
 
 ### SwiftUI.framework
 
-`SwiftUI.framework` is built from [OpenSwiftUI](https://github.com/OpenSwiftUIProject/OpenSwiftUI) and its support libraries, which are the submodules `src/external/OpenSwiftUI`, `OpenAttributeGraph`, `OpenRenderBox`, `OpenObservation`, `OpenCoreGraphics`, `swift-log` and `swift-runtime-headers` (Darling's changes to them are commits on their `master` branches; see `src/external/swift/overlays/OpenSwiftUI/README.md`). It needs the Swift toolchain above and a build with a 64-bit slice (x86_64, arm64 or both; the libraries are fat). The `SwiftUI` workflow builds it for both and uploads it. `-DDARLING_BUILD_OPENSWIFTUI=AUTO` (the default) builds it when both are there and the submodules are checked out (`git submodule update --init --jobs 8`), and otherwise prints one line that says what is missing; `ON` makes that an error and `OFF` leaves it out.
+`SwiftUI.framework` and `SwiftUICore.framework`, which it re-exports, are built from [OpenSwiftUI](https://github.com/OpenSwiftUIProject/OpenSwiftUI) and its support libraries, which are the submodules `src/external/OpenSwiftUI`, `OpenAttributeGraph`, `OpenRenderBox`, `OpenObservation`, `OpenCoreGraphics`, `swift-log` and `swift-runtime-headers` (Darling's changes to them are commits on their `master` branches; see `src/external/swift/overlays/OpenSwiftUI/README.md`). It needs the Swift toolchain above and a build with a 64-bit slice (x86_64, arm64 or both; the libraries are fat). The `SwiftUI` workflow builds it for both and uploads it. `-DDARLING_BUILD_OPENSWIFTUI=AUTO` (the default) builds it when both are there and the submodules are checked out (`git submodule update --init --jobs 8`), and otherwise prints one line that says what is missing; `ON` makes that an error and `OFF` leaves it out.
 
 ### PowerPC programs
 
@@ -95,7 +98,7 @@ On x86_64 hosts, Darling can also run 32-bit PowerPC programs. Configure with `-
 
 Darling has support for DPREFIXes, which are very similar to WINEPREFIXes. They are virtual “chroot” environments with a macOS-like filesystem structure, where you can install software safely. The default DPREFIX location is `~/.darling`, but this can be changed by exporting an identically named environment variable set to an absolute path. A prefix is automatically created and initialized on first use.
 
-Please note that we use `overlayfs` for creating prefixes, and so we cannot support putting prefix on a filesystem like NFS or eCryptfs. In particular, the default prefix location won't work if you have an encrypted home directory.
+Please note that we use `overlayfs` for creating prefixes, and it doesn't work with every filesystem. In particular, it can't be used on NFS or eCryptfs, which some encrypted home directories use. When the overlay can't be mounted, Darling offers to use `fuse-overlayfs` or a copy of the system image instead. See [File System Support](https://docs.darlinghq.org/common-issues.html#file-system-support).
 
 ### Prefix commands
 
@@ -122,7 +125,9 @@ test. `--json` prints one object for scripts, and the directory may be given on 
 `darling status` reports what the launcher is, where it is installed, which mode it would run in, and
 what would stop it, without creating or changing anything: it reads the prefix, the system image and
 the host, and it answers in the situations where starting a container is refused. `--json` prints it
-as one JSON object for launchers and scripts (`darling --version --json` prints the same document):
+as one JSON object for launchers and scripts (`darling --version --json` prints the same document).
+Inside a Flatpak application sandbox the `sandbox` object names it, and what the sandbox refuses is
+said in the warnings:
 
 ````
 $ darling status --json
@@ -131,6 +136,7 @@ $ darling status --json
   "darling": { "branch": "master", "commit": "c3c9276", "install_prefix": "/opt/darling", … },
   "mode": { "selected": "rootless", "reason": "DARLING_ROOTLESS", "privilege": "unprivileged" },
   "host": { "userns_allowed": true, … },
+  "sandbox": { "type": null, … },
   "prefix": { "path": "/home/user/.darling", "state": "initialized", "fs_mode": { … } },
   "image": { "path": "/opt/darling/libexec/darling", "slices": ["i386", "x86_64", "ppc", "arm64"], … },
   "container": { "running": false, … },
@@ -281,3 +287,36 @@ Xcode is now distributed in `.xip` files. These can be installed using `unxip`:
 cd /Applications
 unxip Xcode_11.3.xip
 ```
+
+### Debugging GUI applications
+
+`darling-uidebug` (see `src/tools/darling-uidebug/README.md`) is an opt-in inspector for AppKit
+applications. It is not built by default: configure with `-DDARLING_BUILD_UIDEBUG=ON`. It prints the window and view tree with screen coordinates, lists controls that are
+hidden, transparent or covered, renders a window two ways to tell whether a blank window is blank
+because nothing is drawn or because the picture does not reach the screen, sends clicks, outlines
+views, traces actions and events, and writes crash and freeze logs. It does nothing unless started
+with `darling-uidebug run <program>` or `DARLING_UIDEBUG=1`.
+
+### Debugging with Valgrind
+
+`darling-valgrind` runs a guest program under the host's Linux
+[Valgrind](https://valgrind.org/) through mldr's external emulator backend. Install Valgrind from
+your distribution first; it is optional and only this tool needs it.
+
+```sh
+$ darling-valgrind --tool=memcheck -- /bin/ls -l
+$ darling-valgrind --leak-check=full --log-file=vg.log /bin/cat /etc/hosts
+```
+
+Valgrind options go before `--`; the guest program and its arguments follow `--` (the first
+non-option argument also starts the program). Valgrind instruments mldr and the Mach-O program and
+libraries it loads in the same process. The guest continues to make Linux syscalls, which Valgrind
+understands. `DARLING_LAUNCHER` selects the launcher (default `darling` in `PATH`), `VALGRIND`
+selects the Valgrind executable (default `valgrind` in `PATH`), and `VALGRIND_LIB` is passed
+through when set.
+
+The host runs the guest architecture directly: x86_64 programs on an x86_64 host and arm64
+programs on an aarch64 host. Programs that mldr emulates in-process (i386 on x86_64) are not
+covered. Memory darlingserver writes into a process outside a syscall (for example the code
+signing state returned over RPC) has not yet been marked defined to Valgrind, so Valgrind may
+report such values as uninitialised.

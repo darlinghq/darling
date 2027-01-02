@@ -8,7 +8,7 @@
 // and not 22 points further down each time.
 // Contract: Inside Macintosh: Macintosh Toolbox Essentials, Window Manager (MoveWindow); Carbon Window Manager Reference
 // (GetWindowBounds, kWindowContentRgn). Needs a window system. On Wayland, where the compositor places windows and a program
-// cannot, only the size is checked. i386 only (the Carbon window calls of a classic program).
+// cannot, the place is the one the program first saw: it stays through the strip going and coming. i386 only (the Carbon window calls of a classic program).
 #include <Carbon/Carbon.h>
 #include <stdio.h>
 
@@ -44,7 +44,7 @@ static int sizeOk(WindowRef w)
 // windows (Wayland)
 static Point home;
 static int placeable = 1;
-#define AT_HOME ((!placeable || (origin(w).v == home.v && origin(w).h == home.h)) && sizeOk(w))
+#define AT_HOME (origin(w).v == home.v && origin(w).h == home.h && sizeOk(w))
 
 int main(void)
 {
@@ -73,7 +73,7 @@ int main(void)
 			failures++;
 		}
 		else
-			placeable = 0;   // the window system places windows itself: only the size is checked
+			placeable = 0;   // the window system places windows itself
 		home = origin(w);
 	}
 	printf("home %d,%d\n", home.h, home.v);
@@ -107,13 +107,21 @@ int main(void)
 		p = (Point) { b.top, b.left };
 		LocalToGlobal(&p);
 		SetPort(saved);
-		CHECK(!placeable || (p.v == home.v && p.h == home.h));
+		CHECK(p.v == home.v && p.h == home.h);
 		MoveWindow(w, p.h, p.v, false);
 		SizeWindow(w, 200, 100, true);
 		spin(6);
 		CHECK(AT_HOME);
 	}
 
+	// a shown window gets the strip again: the content stays
+	SetWindowClass(w, kDocumentWindowClass);
+	for (int i = 0; i < 6; i++) {
+		CHECK(AT_HOME);
+		spin(4);
+	}
+
+	printf("at %d,%d\n", origin(w).h, origin(w).v);
 	if (!failures)
 		printf("PASS\n");
 	return failures != 0;

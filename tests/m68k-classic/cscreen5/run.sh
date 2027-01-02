@@ -29,6 +29,9 @@ rm -f "$WORK"/CSCR5.m1
 cd "$WORK"
 # (the first command after the container stopped can fail while it starts)
 darling shell true > /dev/null 2>&1 || sleep 3
+# the screen is pinned to 512x342: its SIZE resource makes Automatic give a 68k program 640x480 (classic_screen.h, GUESS S2)
+darling shell defaults write org.darlinghq.classic ClassicScreenSize -string 512x342 > /dev/null 2>&1 || { echo "FAIL: cscreen5: the screen size cannot be written"; exit 1; }
+trap 'darling shell defaults delete org.darlinghq.classic ClassicScreenSize > /dev/null 2>&1' EXIT
 set +e
 DARLING_M68K_MODEL=$MODEL timeout 150 darling shell "$LAUNCH" "/Volumes/SystemRoot$WORK/cscreen5" > "$WORK/run.log" 2>&1
 set -e

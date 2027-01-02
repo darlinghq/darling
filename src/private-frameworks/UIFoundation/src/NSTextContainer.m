@@ -39,14 +39,22 @@ static NSString *const _NSTextContainerViewFrameDidChangeNotification =
 - (NSSize) _textContainerSizeForViewSize: (NSSize) size;
 @end
 
+@interface NSObject (UIFoundationContainerChanged)
+- (void) _darlingContainerChanged;
+@end
+
+@protocol _NSTextContainerExclusion
+- (CGRect) bounds;
+@end
+
 @implementation NSTextContainer
 
 - initWithCoder: (NSCoder *) coder {
     if ([coder allowsKeyedCoding]) {
         NSKeyedUnarchiver *keyed = (NSKeyedUnarchiver *) coder;
 
-        _size.width = [keyed decodeFloatForKey: @"NSWidth"];
-        _size.height = 1e7;
+        _size.width = [keyed decodeDoubleForKey: @"NSWidth"];
+        _size.height = [keyed containsValueForKey: @"NSHeight"] ? [keyed decodeDoubleForKey: @"NSHeight"] : 1e7;
         _textView = [keyed decodeObjectForKey: @"NSTextView"];
         _layoutManager = [keyed decodeObjectForKey: @"NSLayoutManager"];
         _lineFragmentPadding = NSTextContainerDefaultLineFragmentPadding;
@@ -54,13 +62,34 @@ static NSString *const _NSTextContainerViewFrameDidChangeNotification =
         int flags = [coder decodeIntForKey: @"NSTCFlags"];
         NS_EXTRA(NSTextContainer, self)->_widthTracksTextView = (flags & 1) != 0;
         NS_EXTRA(NSTextContainer, self)->_heightTracksTextView = (flags & 2) != 0;
-        // TODO: maximumNumberOfLines
+        if ([keyed containsValueForKey: @"NSPadding"])
+            _lineFragmentPadding = [keyed decodeDoubleForKey: @"NSPadding"];
     } else {
         [NSException raise: NSInvalidArgumentException
                     format: @"-[%@ %s] is not implemented for coder %@",
                             [self class], sel_getName(_cmd), coder];
     }
     return self;
+}
+
+- (void) encodeWithCoder: (NSCoder *) coder {
+    if (![coder allowsKeyedCoding])
+        [NSException raise: NSInvalidArgumentException format: @"NSTextContainer requires keyed coding"];
+    [coder encodeDouble: _size.width forKey: @"NSWidth"];
+    // No limit when there is none. Like on macOS, the archive leaves the number of lines, the line break mode and the
+    // exclusion paths out.
+    if (_size.height < 1e7)
+        [coder encodeDouble: _size.height forKey: @"NSHeight"];
+    [coder encodeObject: _textView forKey: @"NSTextView"];
+    [coder encodeObject: _layoutManager forKey: @"NSLayoutManager"];
+    [coder encodeInt: ([self widthTracksTextView] ? 1 : 0) | ([self heightTracksTextView] ? 2 : 0)
+                forKey: @"NSTCFlags"];
+    if (_lineFragmentPadding != NSTextContainerDefaultLineFragmentPadding)
+        [coder encodeDouble: _lineFragmentPadding forKey: @"NSPadding"];
+}
+
+- (void) _darlingSetLayoutManagerFromArchive: (NSLayoutManager *) manager {
+    _layoutManager = manager;
 }
 
 // initWithSize: is the documented designated initializer (macOS 10.11); the older
@@ -170,6 +199,7 @@ static const char textLayoutManagerKey;
 }
 
 - (void) setTextView: (NSTextView *) textView {
+    BOOL changed = textView != _textView;
     if (NS_EXTRA(NSTextContainer, self)->_heightTracksTextView || NS_EXTRA(NSTextContainer, self)->_widthTracksTextView) {
         if (_textView) {
             [[NSNotificationCenter defaultCenter]
@@ -180,6 +210,9 @@ static const char textLayoutManagerKey;
     }
     _textView = textView;
     [_textView setTextContainer: self];
+    // A view that goes away changes no layout.
+    if (changed && textView != nil)
+        [_layoutManager textContainerChangedTextView: self];
     if (NS_EXTRA(NSTextContainer, self)->_heightTracksTextView || NS_EXTRA(NSTextContainer, self)->_widthTracksTextView) {
         if (_textView) {
             [_textView setPostsFrameChangedNotifications: YES];
@@ -312,10 +345,65 @@ static const char textLayoutManagerKey;
 }
 
 - (void) setMaximumNumberOfLines: (NSUInteger) maximumNumberOfLines {
-    NS_EXTRA(NSTextContainer, self)->_maximumNumberOfLines = maximumNumberOfLines;
+    if ([self maximumNumberOfLines] != maximumNumberOfLines) {
+        NS_EXTRA(NSTextContainer, self)->_maximumNumberOfLines = maximumNumberOfLines;
+        [_layoutManager textContainerChangedGeometry: self];
+    }
+}
+
+static const char exclusionPathsKey, lineBreakModeKey;
+
+- (NSLineBreakMode) lineBreakMode {
+    return (NSLineBreakMode) [objc_getAssociatedObject(self, &lineBreakModeKey) unsignedIntegerValue];
+}
+
+- (void) setLineBreakMode: (NSLineBreakMode) mode {
+    if ([self lineBreakMode] != mode) {
+        objc_setAssociatedObject(self, &lineBreakModeKey, [NSNumber numberWithUnsignedInteger: mode],
+                                 OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [_layoutManager textContainerChangedGeometry: self];
+    }
+}
+
+- (NSArray *) exclusionPaths {
+    return objc_getAssociatedObject(self, &exclusionPathsKey) ?: [NSArray array];
+}
+
+- (void) setExclusionPaths: (NSArray *) paths {
+    objc_setAssociatedObject(self, &exclusionPathsKey, [[paths copy] autorelease], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [_layoutManager textContainerChangedGeometry: self];
+    [[self textLayoutManager] _darlingContainerChanged];
+}
+
+// The part of the line rectangle left of the first exclusion that crosses it, and in *remaining the part right of that.
+// An excluded area is the bounding box of its path (NSBezierPath or UIBezierPath), not the path's shape.
+- (NSRect) _darlingRect: (NSRect) rect outsideExclusionsWithRemaining: (NSRectPointer) remaining {
+    NSRect right = NSZeroRect;
+    for (id path in [self exclusionPaths]) {
+        NSRect excluded = NSRectFromCGRect([(id<_NSTextContainerExclusion>) path bounds]);
+        if (!NSIntersectsRect(rect, excluded))
+            continue;
+        CGFloat before = NSMinX(excluded) - NSMinX(rect), after = NSMaxX(rect) - NSMaxX(excluded);
+        if (before > 0) {
+            if (after > 0 && after > right.size.width)
+                right = NSMakeRect(NSMaxX(excluded), rect.origin.y, after, rect.size.height);
+            rect.size.width = before;
+        } else if (after > 0) {
+            rect.origin.x = NSMaxX(excluded);
+            rect.size.width = after;
+        } else {
+            rect = NSZeroRect;
+            break;
+        }
+    }
+    if (remaining != NULL)
+        *remaining = right;
+    return rect;
 }
 
 - (BOOL) isSimpleRectangularTextContainer {
+    if ([[self exclusionPaths] count] > 0)
+        return NO;
     SEL modernSel = @selector(lineFragmentRectForProposedRect:atIndex:writingDirection:remainingRect:);
     SEL legacySel = @selector(lineFragmentRectForProposedRect:sweepDirection:movementDirection:remainingRect:);
     Class base = [NSTextContainer class];
@@ -333,14 +421,21 @@ static const char textLayoutManagerKey;
                          movementDirection: (NSLineMovementDirection) movement
                              remainingRect: (NSRectPointer) remaining
 {
-    NSRect r = {.origin = NSZeroPoint, .size = _size};
+    // A dimension of zero or less sets no limit. The fragments are then as long
+    // as those of the 10000000 point container of -init (macOS 26.7.3).
+    NSSize size = _size;
+    if (size.width <= 0)
+        size.width = 10000000;
+    if (size.height <= 0)
+        size.height = 10000000;
+    NSRect r = {.origin = NSZeroPoint, .size = size};
     NSRect result = NSIntersectionRect(r, proposed);
 
     if (sweep != NSLineSweepRight || movement != NSLineMovesDown)
         NSUnimplementedMethod();
 
-    if (result.origin.x + result.size.width > _size.width)
-        result.size.width = _size.width - result.origin.x;
+    if (result.origin.x + result.size.width > size.width)
+        result.size.width = size.width - result.origin.x;
 
     if (result.size.width <= 0)
         result = NSZeroRect;
@@ -350,6 +445,9 @@ static const char textLayoutManagerKey;
 
     if (remaining != NULL)
         *remaining = NSZeroRect;
+
+    if (!NSIsEmptyRect(result) && [[self exclusionPaths] count] > 0)
+        result = [self _darlingRect: result outsideExclusionsWithRemaining: remaining];
 
     return result;
 }

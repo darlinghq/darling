@@ -24,6 +24,8 @@
 
 - (void) dealloc {
     [_invalidatedItemIndexPaths release];
+    [_invalidatedSupplementaryIndexPaths release];
+    [_invalidatedDecorationIndexPaths release];
     [super dealloc];
 }
 
@@ -51,6 +53,36 @@
 
 - (NSSet<NSIndexPath *> *) invalidatedItemIndexPaths {
     return [[_invalidatedItemIndexPaths copy] autorelease];
+}
+
+static void addInvalidatedElements(NSMutableDictionary **elements, NSString *kind, NSSet *paths) {
+    if (kind == nil || [paths count] == 0)
+        return;
+    if (*elements == nil)
+        *elements = [NSMutableDictionary new];
+    NSMutableSet *combined = [NSMutableSet setWithSet: paths];
+    NSSet *previous = [*elements objectForKey: kind];
+    if (previous != nil)
+        [combined unionSet: previous];
+    [*elements setObject: [[combined copy] autorelease] forKey: kind];
+}
+
+- (void) invalidateSupplementaryElementsOfKind: (NSCollectionViewSupplementaryElementKind) kind
+                                    atIndexPaths: (NSSet *) paths {
+    addInvalidatedElements(&_invalidatedSupplementaryIndexPaths, kind, paths);
+}
+
+- (void) invalidateDecorationElementsOfKind: (NSCollectionViewDecorationElementKind) kind
+                                 atIndexPaths: (NSSet *) paths {
+    addInvalidatedElements(&_invalidatedDecorationIndexPaths, kind, paths);
+}
+
+- (NSDictionary *) invalidatedSupplementaryIndexPaths {
+    return [[_invalidatedSupplementaryIndexPaths copy] autorelease];
+}
+
+- (NSDictionary *) invalidatedDecorationIndexPaths {
+    return [[_invalidatedDecorationIndexPaths copy] autorelease];
 }
 
 - (NSPoint) contentOffsetAdjustment {

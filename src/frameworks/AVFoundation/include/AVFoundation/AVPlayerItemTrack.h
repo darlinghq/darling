@@ -22,6 +22,8 @@
 @class AVAssetTrack;
 @class AVPlayerItemTrackInternal;
 
+extern NSString * const AVPlayerItemTrackVideoFieldModeDeinterlaceFields API_AVAILABLE(macos(10.10));
+
 @interface AVPlayerItemTrack : NSObject {
 @private
     AVPlayerItemTrackInternal *_playerItemTrack;

@@ -19,6 +19,10 @@
 
 #include <Foundation/Foundation.h>
 
+extern NSString * const AVFragmentedMovieTrackSegmentsDidChangeNotification API_AVAILABLE(macos(10.10));
+extern NSString * const AVFragmentedMovieTrackTimeRangeDidChangeNotification API_AVAILABLE(macos(10.10));
+extern NSString * const AVFragmentedMovieTrackTotalSampleDataLengthDidChangeNotification API_DEPRECATED("Use AVFragmentedMovieTrackTimeRangeDidChangeNotification or AVFragmentedMovieTrackSegmentsDidChangeNotification", macos(10.10, 10.11));
+
 @interface AVFragmentedMovieTrack : NSObject
 
 @end

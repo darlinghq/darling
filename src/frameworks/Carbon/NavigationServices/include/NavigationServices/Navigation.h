@@ -121,7 +121,7 @@ typedef NavEventProcPtr NavEventUPP;
 
 #define NewNavEventUPP(userRoutine) ((NavEventUPP) (userRoutine))
 #define DisposeNavEventUPP(userUPP)
-#define InvokeNavEventUPP(callBackSelector, callBackParms, callBackUD, userUPP) (*(userUPP))(callBackSelector, callBackParms, callBackUD)
+void InvokeNavEventUPP(NavEventCallbackMessage callBackSelector, NavCBRecPtr callBackParms, void *callBackUD, NavEventUPP userUPP);
 
 enum {
 	kNavReplyRecordVersion = 2,
@@ -170,7 +170,33 @@ OSStatus NavGetDefaultDialogCreationOptions(NavDialogCreationOptions* outOptions
 OSStatus NavCreatePutFileDialog(const NavDialogCreationOptions* inOptions, OSType inFileType, OSType inFileCreator,
 	NavEventUPP inEventProc, void* inClientData, NavDialogRef* outDialog);
 
+typedef UInt32 NavAskSaveChangesAction;
+enum {
+	kNavSaveChangesOther = 0,
+	kNavSaveChangesClosingDocument = 1,
+	kNavSaveChangesQuittingApplication = 2
+};
+
+typedef UInt32 NavAskSaveChangesResult;
+enum {
+	kNavAskSaveChangesSave = 1,
+	kNavAskSaveChangesCancel = 2,
+	kNavAskSaveChangesDontSave = 3
+};
+
+typedef UInt32 NavAskDiscardChangesResult;
+enum {
+	kNavAskDiscardChanges = 1,
+	kNavAskDiscardChangesCancel = 2
+};
+
 OSStatus NavDialogRun(NavDialogRef inDialog);
+WindowRef NavDialogGetWindow(NavDialogRef inDialog);
+CFStringRef NavDialogGetSaveFileName(NavDialogRef inPutFileDialog);
+OSStatus NavDialogSetSaveFileName(NavDialogRef inPutFileDialog, CFStringRef inFileName);
+Boolean NavDialogGetSaveFileExtensionHidden(NavDialogRef inPutFileDialog);
+OSStatus NavDialogSetSaveFileExtensionHidden(NavDialogRef inPutFileDialog, Boolean inHidden);
+OSStatus NavDialogSetFilterTypeIdentifiers(NavDialogRef inGetFileDialog, CFArrayRef inTypeIdentifiers);
 void NavDialogDispose(NavDialogRef inDialog);
 NavUserAction NavDialogGetUserAction(NavDialogRef inDialog);
 OSStatus NavDialogGetReply(NavDialogRef inDialog, NavReplyRecord* outReply);
@@ -301,6 +327,30 @@ typedef NavObjectFilterProcPtr NavObjectFilterUPP;
 #define DisposeNavPreviewUPP(userUPP)
 #define NewNavObjectFilterUPP(userRoutine) ((NavObjectFilterUPP) (userRoutine))
 #define DisposeNavObjectFilterUPP(userUPP)
+Boolean InvokeNavPreviewUPP(NavCBRecPtr callBackParms, void *callBackUD, NavPreviewUPP userUPP);
+Boolean InvokeNavObjectFilterUPP(AEDesc *theItem, void *info, void *callBackUD, NavFilterModes filterMode, NavObjectFilterUPP userUPP);
+
+/* Dialogs that are run with NavDialogRun */
+OSStatus NavCreateGetFileDialog(const NavDialogCreationOptions *inOptions, NavTypeListHandle inTypeList,
+	NavEventUPP inEventProc, NavPreviewUPP inPreviewProc, NavObjectFilterUPP inFilterProc, void *inClientData,
+	NavDialogRef *outDialog);
+OSStatus NavCreateChooseFileDialog(const NavDialogCreationOptions *inOptions, NavTypeListHandle inTypeList,
+	NavEventUPP inEventProc, NavPreviewUPP inPreviewProc, NavObjectFilterUPP inFilterProc, void *inClientData,
+	NavDialogRef *outDialog);
+OSStatus NavCreateChooseFolderDialog(const NavDialogCreationOptions *inOptions, NavEventUPP inEventProc,
+	NavObjectFilterUPP inFilterProc, void *inClientData, NavDialogRef *outDialog);
+OSStatus NavCreateChooseVolumeDialog(const NavDialogCreationOptions *inOptions, NavEventUPP inEventProc,
+	NavObjectFilterUPP inFilterProc, void *inClientData, NavDialogRef *outDialog);
+OSStatus NavCreateChooseObjectDialog(const NavDialogCreationOptions *inOptions, NavEventUPP inEventProc,
+	NavPreviewUPP inPreviewProc, NavObjectFilterUPP inFilterProc, void *inClientData, NavDialogRef *outDialog);
+OSStatus NavCreateNewFolderDialog(const NavDialogCreationOptions *inOptions, NavEventUPP inEventProc,
+	void *inClientData, NavDialogRef *outDialog);
+OSStatus NavCreateAskSaveChangesDialog(const NavDialogCreationOptions *inOptions, NavAskSaveChangesAction inAction,
+	NavEventUPP inEventProc, void *inClientData, NavDialogRef *outDialog);
+OSStatus NavCreateAskDiscardChangesDialog(const NavDialogCreationOptions *inOptions, NavEventUPP inEventProc,
+	void *inClientData, NavDialogRef *outDialog);
+OSStatus NavCreateAskReviewDocumentsDialog(const NavDialogCreationOptions *inOptions, ItemCount inDocumentCount,
+	NavEventUPP inEventProc, void *inClientData, NavDialogRef *outDialog);
 
 /* The defaults of the options of the dialogs below */
 OSErr NavGetDefaultDialogOptions(NavDialogOptions *dialogOptions);
@@ -323,6 +373,21 @@ OSErr NavChooseFolder(const AEDesc *defaultLocation, NavReplyRecord *reply, cons
 	NavEventUPP eventProc, NavObjectFilterUPP filterProc, void *callBackUD);
 OSErr NavPutFile(const AEDesc *defaultLocation, NavReplyRecord *reply, const NavDialogOptions *dialogOptions,
 	NavEventUPP eventProc, OSType fileType, OSType fileCreator, void *callBackUD);
+
+OSErr NavChooseVolume(const AEDesc *defaultSelection, NavReplyRecord *reply, const NavDialogOptions *dialogOptions,
+	NavEventUPP eventProc, NavObjectFilterUPP filterProc, void *callBackUD);
+OSErr NavChooseObject(const AEDesc *defaultLocation, NavReplyRecord *reply, const NavDialogOptions *dialogOptions,
+	NavEventUPP eventProc, NavObjectFilterUPP filterProc, void *callBackUD);
+OSErr NavNewFolder(const AEDesc *defaultLocation, NavReplyRecord *reply, const NavDialogOptions *dialogOptions,
+	NavEventUPP eventProc, void *callBackUD);
+OSErr NavAskSaveChanges(const NavDialogOptions *dialogOptions, NavAskSaveChangesAction action,
+	NavAskSaveChangesResult *reply, NavEventUPP eventProc, void *callBackUD);
+OSErr NavCustomAskSaveChanges(const NavDialogOptions *dialogOptions, NavAskSaveChangesResult *reply,
+	NavEventUPP eventProc, void *callBackUD);
+OSErr NavAskDiscardChanges(const NavDialogOptions *dialogOptions, NavAskDiscardChangesResult *reply,
+	NavEventUPP eventProc, void *callBackUD);
+OSErr NavTranslateFile(const NavReplyRecord *reply, NavTranslationOptions howToTranslate);
+OSErr NavCreatePreview(const AEDesc *theObject, OSType previewDataType, const void *previewData, Size previewDataSize);
 
 #pragma pack(pop)
 

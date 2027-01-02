@@ -34,6 +34,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <fcntl.h>
 #include <errno.h>
 #include <limits.h>
+#include <linux/futex.h>
 
 #include "dthreads.h"
 #include "../loader.h"
@@ -62,6 +63,7 @@ extern struct load_results mldr_load_results;
 
 extern int __mldr_create_rpc_socket(void);
 extern void __mldr_close_rpc_socket(int socket);
+extern int __dserver_main_thread_socket_fd;
 
 // The point of this file is build macOS threads on top of native libc's threads,
 // otherwise it would not be possible to make native calls from these threads.
@@ -98,9 +100,18 @@ struct arg_struct
 	uintptr_t stack_addr;
 	bool is_workqueue;
 	sigset_t sigmask; // the mask the new thread takes once it can handle signals
+	int started; // futex: the new thread is done with this structure (its creator waits for that)
 };
 
 static void* darling_thread_entry(void* p);
+
+// Lets the creator go on; `args` is on its stack and must not be used afterwards.
+static void darling_thread_started(struct arg_struct* args)
+{
+	__atomic_store_n(&args->started, 1, __ATOMIC_RELEASE);
+	// a wake of an address that has been reused meanwhile is a spurious wake-up, which futex waiters expect
+	syscall(SYS_futex, &args->started, FUTEX_WAKE_PRIVATE, 1);
+}
 
 #ifndef PTHREAD_STACK_MIN
 #	define PTHREAD_STACK_MIN 16384
@@ -258,9 +269,9 @@ static void* darling_thread_create(unsigned long stack_size, unsigned long pth_o
 		return NULL;
 	}
 
-	// the new thread clears args.pth (release) once it has copied the arguments
-	while (__atomic_load_n(&args.pth, __ATOMIC_ACQUIRE) != NULL)
-		sched_yield();
+	// the new thread sets args.started (release) once it is done with the arguments
+	while (!__atomic_load_n(&args.started, __ATOMIC_ACQUIRE))
+		syscall(SYS_futex, &args.started, FUTEX_WAIT_PRIVATE, 0, NULL);
 
 #if DARLING_EMU_GUEST_ARM64
 	if (args.arm64_start_error) {
@@ -354,7 +365,7 @@ static void* darling_thread_entry(void* p)
 			dserver_rpc_explicit_checkout(t_server_socket, -1, false);
 			__mldr_close_rpc_socket(t_server_socket);
 			in_args->arm64_start_error = EFAULT;
-			__atomic_store_n(&in_args->pth, NULL, __ATOMIC_RELEASE);
+			darling_thread_started(in_args);
 			return NULL;
 		}
 	} else
@@ -384,7 +395,7 @@ static void* darling_thread_entry(void* p)
 #endif
 		pthread_sigmask(SIG_SETMASK, &args.sigmask, NULL);
 
-	__atomic_store_n(&in_args->pth, NULL, __ATOMIC_RELEASE);
+	darling_thread_started(in_args);
 
 	if (setjmp(t_jmpbuf))
 	{
@@ -524,6 +535,13 @@ int __darling_thread_terminate(void* stackaddr,
 	// it should already have been unguarded by our caller
 	if (t_server_socket != -1) {
 		__mldr_close_rpc_socket(t_server_socket);
+		// the descriptor number can now be taken by anything else (such as a kqueue channel), which
+		// must never receive server calls meant for this connection: forget it, also as the main
+		// thread's connection that a forked child would fall back to
+		if (__dserver_main_thread_socket_fd == t_server_socket) {
+			__dserver_main_thread_socket_fd = -1;
+		}
+		t_server_socket = -1;
 	}
 
 	if (getpid() == syscall(SYS_gettid))
@@ -551,8 +569,6 @@ void* __darling_thread_get_stack(void)
 	return __mldr_main_stack_top;
 }
 
-extern int __dserver_main_thread_socket_fd;
-
 int __darling_thread_rpc_socket(void) {
 	if (t_server_socket == -1) {
 		if (getpid() == syscall(SYS_gettid)) {
@@ -569,6 +585,10 @@ int __darling_thread_rpc_socket(void) {
 
 void __mldr_thread_postfork_child(void) {
 	t_server_socket = -1;
+	// The parent's connections are not ours: until the child has its own (see
+	// __darling_thread_rpc_socket_refresh), server calls fail instead of going out on a descriptor
+	// inherited from the parent, which would speak for the parent or reach whatever has that number.
+	__dserver_main_thread_socket_fd = -1;
 	t_callbacks = NULL;
 	t_freeaddr = NULL;
 	t_freesize = 0;

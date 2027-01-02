@@ -30,10 +30,15 @@
 	.set _PtInRgn, 0xA8E8
 	.set _SetClip, 0xA879
 	.set _PaintRect, 0xA8A2
+	.set _FrameRoundRect, 0xA8B0
+	.set _NewRgn, 0xA8D8
+	.set _OpenRgn, 0xA8DA
+	.set _CloseRgn, 0xA8DB
 	.set _ClosePicture, 0xA8F4
 	.set _DrawPicture, 0xA8F6
 	.set _GetPixel, 0xA865
 	.set G_RGN, -184		| long: the region handle
+	.set G_DEFINED_RGN, -188	| long: the region made by drawing a rounded rectangle
 
 | The jump table: A5 offset of the table (CODE 0 header), one 8-byte entry (main, segment 1).
 	.set JT_OFFSET, 32
@@ -55,6 +60,10 @@
 	.set R_LEFT, 16			| word: the left of the bounds after OffsetRgn (the area starts at 12, the resource's header says 10: the bounds are those of the area)
 	.set R_CLIP_IN, 18		| word: GetPixel inside the clip after PaintRect
 	.set R_CLIP_OUT, 20		| word: GetPixel outside the clip
+	.set R_DEFINED_RGN, 22		| long: the region made by OpenRgn/FrameRoundRect/CloseRgn
+	.set R_DEFINED_IN, 26		| word: a central point is in the defined region
+	.set R_DEFINED_CORNER, 28	| word: the rounded-off top-left point is outside
+	.set R_DEFINED_RIGHT, 30	| word: right edge of the defined region's bounds
 	.set RECORD_SIZE, 32
 	.set RECORD_MAGIC, 0x52474e43
 	.set PB_SIZE, 128

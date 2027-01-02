@@ -2,6 +2,7 @@
  This file is part of Darling.
 
  Copyright (C) 2017 Lubos Dolezel
+ Copyright (C) 2026 Lubos Dolezel
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -18,17 +19,59 @@
 */
 
 #import <CoreImage/CIExposureAdjust.h>
-#import <CoreImage/CIImage.h>
 #import <darling-stub-forwarding.h>
+#import "CIFilterSupport.h"
+
+static void expose(CIPixel *pixels, long count, const void *context)
+{
+    float factor = *(const float *) context;
+    for (long i = 0; i < count; i++) {
+        pixels[i].r *= factor;
+        pixels[i].g *= factor;
+        pixels[i].b *= factor;
+    }
+}
 
 @implementation CIExposureAdjust
 
-// Default of inputEV is 0 and inputImage has none, which -[CIFilter setDefaults] leaves unchanged.
-// Evidence: black-box observation of the attributes dictionary and of -setDefaults on macOS 26.7.3 and 10.14.4
-// (tier 2; the old filter reference page says 0.5, which neither OS uses).
-// Test: coreimage_exposure_adjust_coding
 - (void) setDefaults {
-    [self setValue: [NSNumber numberWithDouble: 0] forKey: kCIInputEVKey];
+    [self setValue: [NSNumber numberWithDouble: 0] forKey: @"inputEV"];
+}
+
+- (NSDictionary *) _classAttributes {
+    return [NSDictionary dictionaryWithObjectsAndKeys:
+        @"Exposure Adjust", kCIAttributeFilterDisplayName,
+        [NSArray arrayWithObjects: kCICategoryBuiltIn, kCICategoryColorAdjustment, kCICategoryHighDynamicRange, kCICategoryInterlaced, kCICategoryNonSquarePixels, kCICategoryStillImage, kCICategoryVideo, @"CICategoryXMPSerializable", nil], kCIAttributeFilterCategories,
+        @"10.4", kCIAttributeFilterAvailable_Mac,
+        @"5", kCIAttributeFilterAvailable_iOS,
+        [NSDictionary dictionaryWithObjectsAndKeys: @"NSNumber", kCIAttributeClass, [NSNumber numberWithDouble: 0], kCIAttributeDefault, @"EV", kCIAttributeDisplayName, [NSNumber numberWithDouble: 0], kCIAttributeIdentity, [NSNumber numberWithDouble: 10], kCIAttributeSliderMax, [NSNumber numberWithDouble: -10], kCIAttributeSliderMin, kCIAttributeTypeScalar, kCIAttributeType, nil], @"inputEV",
+        [NSDictionary dictionaryWithObjectsAndKeys: @"CIImage", kCIAttributeClass, @"Image", kCIAttributeDisplayName, kCIAttributeTypeImage, kCIAttributeType, nil], @"inputImage",
+        nil];
+}
+
+- (CIImage *) outputImage {
+    float factor = powf(2, [inputEV floatValue]);
+    return CIFilterMap(inputImage, expose, &factor, sizeof(factor));
+}
+
+- (CIImage *) inputImage {
+    return (CIImage *) inputImage;
+}
+
+- (void) setInputImage: (CIImage *) value {
+    id new = [(id) value retain];
+    [(id) inputImage release];
+    inputImage = new;
+}
+
+- (float) EV {
+    return [inputEV floatValue];
+}
+
+- (void) setEV: (float) value {
+    id new = [[NSNumber numberWithFloat: value] retain];
+    [inputEV release];
+    inputEV = new;
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {

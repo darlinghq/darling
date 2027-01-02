@@ -22,6 +22,11 @@
 #include <stdlib.h>
 #include <stdio.h>
 
+// Imported by Mac apps. The values were read by calling dlsym on each constant of
+// macOS.
+// Test: tests/src/mapkit_constants.m
+NSString * MKErrorDomain = @"MKErrorDomain";
+
 static int verbose = 0;
 
 __attribute__((constructor))
@@ -251,27 +256,9 @@ void* MKCompassPointFromLocationDirection(void)
     return NULL;
 }
 
-void* MKCoordinateForMapPoint(void)
-{
-    if (verbose) puts("STUB: MKCoordinateForMapPoint called");
-    return NULL;
-}
-
 void* MKCoordinateForTilePoint(void)
 {
     if (verbose) puts("STUB: MKCoordinateForTilePoint called");
-    return NULL;
-}
-
-void* MKCoordinateRegionForMapRect(void)
-{
-    if (verbose) puts("STUB: MKCoordinateRegionForMapRect called");
-    return NULL;
-}
-
-void* MKCoordinateRegionMakeWithDistance(void)
-{
-    if (verbose) puts("STUB: MKCoordinateRegionMakeWithDistance called");
     return NULL;
 }
 
@@ -479,33 +466,9 @@ void* MKMapItemIdentifiersToGEOMapItemIdentifier(void)
     return NULL;
 }
 
-void* MKMapPointForCoordinate(void)
-{
-    if (verbose) puts("STUB: MKMapPointForCoordinate called");
-    return NULL;
-}
-
-void* MKMapPointsPerMeterAtLatitude(void)
-{
-    if (verbose) puts("STUB: MKMapPointsPerMeterAtLatitude called");
-    return NULL;
-}
-
 void* MKMapRectBoundingMapPoints(void)
 {
     if (verbose) puts("STUB: MKMapRectBoundingMapPoints called");
-    return NULL;
-}
-
-void* MKMapRectContainsPoint(void)
-{
-    if (verbose) puts("STUB: MKMapRectContainsPoint called");
-    return NULL;
-}
-
-void* MKMapRectContainsRect(void)
-{
-    if (verbose) puts("STUB: MKMapRectContainsRect called");
     return NULL;
 }
 
@@ -515,27 +478,9 @@ void* MKMapRectContainsRectWrappingMeridian(void)
     return NULL;
 }
 
-void* MKMapRectDivide(void)
-{
-    if (verbose) puts("STUB: MKMapRectDivide called");
-    return NULL;
-}
-
 void* MKMapRectForCoordinateRegion(void)
 {
     if (verbose) puts("STUB: MKMapRectForCoordinateRegion called");
-    return NULL;
-}
-
-void* MKMapRectInset(void)
-{
-    if (verbose) puts("STUB: MKMapRectInset called");
-    return NULL;
-}
-
-void* MKMapRectIntersection(void)
-{
-    if (verbose) puts("STUB: MKMapRectIntersection called");
     return NULL;
 }
 
@@ -545,57 +490,15 @@ void* MKMapRectIntersectsMapRectWrappingMeridian(void)
     return NULL;
 }
 
-void* MKMapRectIntersectsRect(void)
-{
-    if (verbose) puts("STUB: MKMapRectIntersectsRect called");
-    return NULL;
-}
-
 void* MKMapRectMakeWithRadialDistance(void)
 {
     if (verbose) puts("STUB: MKMapRectMakeWithRadialDistance called");
     return NULL;
 }
 
-void* MKMapRectOffset(void)
-{
-    if (verbose) puts("STUB: MKMapRectOffset called");
-    return NULL;
-}
-
-void* MKMapRectRemainder(void)
-{
-    if (verbose) puts("STUB: MKMapRectRemainder called");
-    return NULL;
-}
-
-void* MKMapRectSpans180thMeridian(void)
-{
-    if (verbose) puts("STUB: MKMapRectSpans180thMeridian called");
-    return NULL;
-}
-
-void* MKMapRectUnion(void)
-{
-    if (verbose) puts("STUB: MKMapRectUnion called");
-    return NULL;
-}
-
 void* MKMappedABCNDictionary(void)
 {
     if (verbose) puts("STUB: MKMappedABCNDictionary called");
-    return NULL;
-}
-
-void* MKMetersBetweenMapPoints(void)
-{
-    if (verbose) puts("STUB: MKMetersBetweenMapPoints called");
-    return NULL;
-}
-
-void* MKMetersPerMapPointAtLatitude(void)
-{
-    if (verbose) puts("STUB: MKMetersPerMapPointAtLatitude called");
     return NULL;
 }
 

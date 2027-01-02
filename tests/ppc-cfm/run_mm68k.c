@@ -7,9 +7,11 @@
    instruction formats. The Toolbox routines that traps reach are functions of this test (a trap is served by the routine of its name).
    The procedure informations are built from "Inside Macintosh: PowerPC System Software", chapter 2.
    Usage: test_cfm_mixedmode68k. Exits 77 (ctest SKIP_RETURN_CODE) if the 68k engine cannot be created. */
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "cfm_bridge.h"
 #include "cfm_mm68k.h"
@@ -36,6 +38,17 @@ static struct cfm_mm68k mm;
 static struct cfm_mm68k_ops ops;
 static struct classic_tb tb;
 static uint32_t cup_entry, nrd_entry;
+
+/* A prepared fragment: the container it was asked for, and the vector that is its main symbol */
+static uint32_t prepare_asked, prepare_vector;
+static const char *mock_prepare(void *ctx, uint32_t container, uint32_t *vector)
+{
+	(void)ctx;
+	prepare_asked = container;
+	*vector = prepare_vector;
+	return NULL;
+}
+
 static unsigned mock_ticks_calls, mock_lock_calls;
 static uint32_t mock_lock_args[2];
 static uint32_t mock_newptr_size;
@@ -85,11 +98,57 @@ static uint32_t put_words32(uint32_t at, const uint32_t *w, unsigned n)
 
 /* ---- the Toolbox that the traps reach: routines of this test, found by the trap's name ---- */
 
+/* Section 8: a trap's native routine and a thread that calls 68K code back meanwhile */
+static uint32_t callback_code;        /* what the thread calls; 0: TickCount starts no thread */
+static int callback_joined;           /* the trap's routine waits for the thread's end, or only until its 68K code runs */
+static pthread_t callback_thread;
+static volatile int callback_running, callback_done;
+static uint32_t callback_result;
+
+static void *call_back(void *unused)
+{
+	(void)unused;
+	if (cfm_mm68k_call_code(&mm, callback_code, 0x31, NULL, &callback_result) != NULL)
+		callback_result = 0;
+	return NULL;
+}
+
+/* TickCount as the callback calls it, on its thread */
+static void tick_in_callback(void)
+{
+	callback_running = 1;
+	usleep(200000);
+	callback_done = 1;
+}
+
+/* TickCount as the first thread calls it: starts the thread and waits for it */
+static void tick_with_callback(void)
+{
+	volatile int *wanted = callback_joined ? &callback_done : &callback_running;
+	int i;
+
+	pthread_create(&callback_thread, NULL, call_back, NULL);
+	for (i = 0; i < 1000 && !*wanted; i++)
+		usleep(10000);
+	if (!*wanted) {
+		printf("FAIL: mm68k: 68K code is called back while a trap's routine waits for it\n");
+		fflush(stdout);
+		_exit(1);
+	}
+	if (callback_joined)
+		pthread_join(callback_thread, NULL);
+}
+
 static int mock_call(void *ctx, const char *name, const uint32_t args[8], uint32_t *r3)
 {
 	(void)ctx;
 	if (strcmp(name, "TickCount") == 0) {
-		mock_ticks_calls++;
+		if (callback_code != 0 && mock_ticks_calls++ == 0)
+			tick_with_callback();
+		else if (callback_code != 0)
+			tick_in_callback();
+		else
+			mock_ticks_calls++;
 		*r3 = 0x01020304u;
 		return 1;
 	}
@@ -188,6 +247,21 @@ static uint32_t ppc_routine(uint32_t at, const uint32_t *w, unsigned n)
 	return vector;
 }
 
+/* stand-ins for LMGetResLoad and SetResLoad of the process */
+static uint8_t mock_res_load = 1;
+static unsigned mock_res_load_sets;
+
+static uint8_t mock_get_res_load(void)
+{
+	return mock_res_load;
+}
+
+static void mock_set_res_load(uint8_t load)
+{
+	mock_res_load = load;
+	mock_res_load_sets++;
+}
+
 int main(void)
 {
 	struct cfm_mm68k_config c;
@@ -226,6 +300,9 @@ int main(void)
 	c.nstubs = CFM_M68K_FIRST_NATIVE + CLASSIC_TB_STUB_AREA_BYTES / 2;
 	c.tb = &tb;
 	c.trap = serve_trap;
+	c.res_load = mock_get_res_load;
+	c.set_res_load = mock_set_res_load;
+	c.prepare = mock_prepare;
 	CHECK("the 68K side is set up", cfm_mm68k_init(&mm, &c));
 	cfm_mm68k_ops(&mm, &ops);
 	env.m68k = &ops;
@@ -255,6 +332,10 @@ int main(void)
 	CHECK("CallUniversalProc of a C routine adds", call_cup(v, 0x3F1, p, 2) == 0x23456789u && !run_stopped());
 	p[0] = 0xFFFFFFFFu; p[1] = 1;
 	CHECK("and wraps as 32-bit arithmetic does", call_cup(v, 0x3F1, p, 2) == 0 && !run_stopped());
+	/* a universal procedure pointer that is no descriptor is a 68K procedure pointer (Inside Macintosh: PowerPC System Software,
+	   chapter 2) */
+	p[0] = 0x11111111u, p[1] = 0x12345678u;
+	CHECK("CallUniversalProc of the bare address of a 68K routine runs it", call_cup(add2, 0x3F1, p, 2) == 0x23456789u && !run_stopped());
 	p[0] = 40; p[1] = 2;
 	forget_calls();
 	CHECK("a direct call of the descriptor from PowerPC code gives the same", pefrun_call_macho_n(thunk_direct, p, 2) == 42 && !run_stopped());
@@ -286,6 +367,29 @@ int main(void)
 	CHECK("a Pascal Boolean parameter and result use the high byte of their words", call_cup(v, 0x50, p, 1) == 0 && !run_stopped());
 	p[0] = 0;
 	CHECK("false becomes true", call_cup(v, 0x50, p, 1) == 1 && !run_stopped());
+
+	/* ResLoad, the Resource Manager's global at 0x0A5E: 68K code reads the value of the process there, and what it stores is passed on */
+	{
+		uint32_t peek = WORDS16(code + 0x900,
+			0x1038, 0x0A5E,          /* move.b (0x0A5E).w,d0 */
+			0x0280, 0x0000, 0x00FF,  /* andi.l #0xff,d0 */
+			0x4E75);                 /* rts */
+		uint32_t poke = WORDS16(code + 0x940,
+			0x4238, 0x0A5E,          /* clr.b (0x0A5E).w */
+			0x7000,                  /* moveq #0,d0 */
+			0x4E75);                 /* rts */
+		uint32_t peek_upp = new_descriptor(peek, PI_C | PI_RESULT(3), CFM_ISA_M68K);
+		uint32_t poke_upp = new_descriptor(poke, PI_C | PI_RESULT(3), CFM_ISA_M68K);
+
+		CHECK("68K code reads ResLoad TRUE", call_cup(peek_upp, PI_C | PI_RESULT(3), p, 0) == 1 && !run_stopped());
+		CHECK("reading it changes nothing", mock_res_load_sets == 0);
+		mock_res_load = 0;
+		CHECK("and FALSE after the process turned loading off", call_cup(peek_upp, PI_C | PI_RESULT(3), p, 0) == 0 && !run_stopped());
+		mock_res_load = 1;
+		call_cup(poke_upp, PI_C | PI_RESULT(3), p, 0);
+		CHECK("a byte that 68K code stores there reaches SetResLoad", mock_res_load == 0 && mock_res_load_sets == 1 && !run_stopped());
+		mock_res_load = 1;
+	}
 
 	/* 3. register-based: long sum(A0 = pointer to a long, D1 = long) in D0 (the register codes: GUESS M7) */
 	regsum = WORDS16(code + 0xC0,
@@ -394,6 +498,13 @@ int main(void)
 
 		v = new_descriptor(to24, PI_C | PI_RESULT(3), CFM_ISA_M68K);
 		CHECK("SwapMMUMode asking for 24 bits gives back the 32-bit mode that is in force", call_cup(v, 0x31, p, 0) == 1 && !run_stopped());
+		{
+			/* move.l #$12345600,d0; _SwapMMUMode; rts */
+			uint32_t dirty = WORDS16(code + 0x6C0, 0x203C, 0x1234, 0x5600, 0xA05D, 0x4E75);
+
+			v = new_descriptor(dirty, PI_C | PI_RESULT(3), CFM_ISA_M68K);
+			CHECK("quirk: SwapMMUMode leaves no upper bytes of D0", call_cup(v, 0x31, p, 0) == 1 && !run_stopped());
+		}
 		v = new_descriptor(to32, PI_C | PI_RESULT(3), CFM_ISA_M68K);
 		CHECK("and asking for 32 bits gives it too", call_cup(v, 0x31, p, 0) == 1 && !run_stopped());
 	}
@@ -404,6 +515,29 @@ int main(void)
 
 		v = new_descriptor(strip, PI_C | PI_RESULT(3), CFM_ISA_M68K);
 		CHECK("StripAddress gives the address back, all of it", call_cup(v, 0x31, p, 0) == 0x12345678u && !run_stopped());
+	}
+
+	/* The processor-cache traps ("Inside Macintosh: Memory", Manipulating the Processor Caches): _HWPriv (0xA198) with a cache selector in D0
+	   gives D0 = 0, and _FlushCodeCache (0xA0BD) leaves the registers; the engine has no cache to flush. (Other selectors:
+	   tests/m68k-classic/check_trapcall_cache.c.) */
+	{
+		uint32_t flush = WORDS16(code + 0x620, 0x7001 /* moveq #1,d0: FlushInstructionCache */, 0xA198, 0x4E75),
+			range = WORDS16(code + 0x630,
+				0x7009,                      /* moveq #9,d0             FlushCodeCacheRange */
+				0x207C, 0x0000, 0x1000,      /* movea.l #$1000,a0 */
+				0x227C, 0x0000, 0x0200,      /* movea.l #$200,a1 */
+				0xA198, 0x4E75),
+			swap = WORDS16(code + 0x650, 0x7002 /* moveq #2,d0: SwapDataCache */, 0x7201 /* moveq #1,d1 */, 0xA198, 0x4E75),
+			whole = WORDS16(code + 0x660, 0x7005 /* moveq #5,d0 */, 0xA0BD, 0x4E75);
+
+		v = new_descriptor(flush, PI_C | PI_RESULT(3), CFM_ISA_M68K);
+		CHECK("FlushInstructionCache through _HWPriv succeeds", call_cup(v, 0x31, p, 0) == 0 && !run_stopped());
+		v = new_descriptor(range, PI_C | PI_RESULT(3), CFM_ISA_M68K);
+		CHECK("and so does FlushCodeCacheRange", call_cup(v, 0x31, p, 0) == 0 && !run_stopped());
+		v = new_descriptor(swap, PI_C | PI_RESULT(3), CFM_ISA_M68K);
+		CHECK("SwapDataCache says the cache was off", call_cup(v, 0x31, p, 0) == 0 && !run_stopped());
+		v = new_descriptor(whole, PI_C | PI_RESULT(3), CFM_ISA_M68K);
+		CHECK("_FlushCodeCache leaves D0 as it was", call_cup(v, 0x31, p, 0) == 5 && !run_stopped());
 	}
 
 	/* the A5 world of 68K code: A5 is not zero, and CurrentA5 (0x904) is the same */
@@ -531,6 +665,16 @@ int main(void)
 		p[0] = rd; p[1] = 21;
 		CHECK("a descriptor record that 68K code calls runs its 68K record, a relative procDescriptor an offset from the record",
 			call_cup(v, 0x3F1, p, 2) == 64 && !run_stopped());
+
+		/* one PowerPC record whose routine is a fragment to prepare (kFragmentNeedsPreparing and kProcDescriptorIsRelative, 3), as the
+		   definition resources of PowerPC programs are: the main symbol of the fragment is called (doubles) */
+		rd = code + 0x740;
+		prepare_vector = words[5];
+		words[2] = 0; words[4] = 0x00010003u; words[5] = 0x20;
+		put_words32(rd, words, 8);
+		p[0] = rd;
+		CHECK("a descriptor record whose fragment needs preparing runs the fragment's main symbol",
+			call_cup(v, 0x3F1, p, 2) == 43 && !run_stopped() && prepare_asked == rd + 0x20);
 	}
 
 	/* 6. nested calls: PowerPC -> 68K (callppc) -> PowerPC (nest) -> 68K (add2) and back. nest(v) = CallUniversalProc(add2, 0x3F1, v, 100) */
@@ -561,13 +705,43 @@ int main(void)
 		}
 	}
 
+	/* 8. a trap's native routine that waits for a thread which calls 68K code back, as SndDisposeChannel does (before section 7, which
+	   leaves the engine broken). Both use the 68K stack; the first run must find its own part as it left it. */
+	{
+		uint32_t outer = WORDS16(code + 0x800,
+			0x2F3C, 0x1122, 0x3344,  /* move.l #$11223344,-(a7) */
+			0x598F,                  /* subq.l #4,a7 */
+			0xA975,                  /* _TickCount */
+			0x201F,                  /* move.l (a7)+,d0 */
+			0x201F,                  /* move.l (a7)+,d0   the long pushed first */
+			0x4E75);
+
+		v = new_descriptor(outer, 0x31, CFM_ISA_M68K);
+		callback_code = WORDS16(code + 0x820, 0x598F, 0xA975, 0x201F, 0x4E75);
+		callback_joined = 1;
+		mock_ticks_calls = 0;
+		CHECK("68K code is called back while a trap's routine waits for it", call_cup(v, 0x31, p, 0) == 0x11223344u && callback_done
+			&& callback_result == 0x01020304u && !run_stopped());
+		callback_joined = callback_running = callback_done = 0;
+		callback_result = 0;
+		mock_ticks_calls = 0;
+		CHECK("the caller of a trap goes on when the 68K code called back meanwhile has ended", call_cup(v, 0x31, p, 0) == 0x11223344u
+			&& callback_done && !run_stopped());
+		pthread_join(callback_thread, NULL);
+		CHECK("which has run to its end", callback_result == 0x01020304u);
+		callback_code = 0;
+	}
+
 	/* 7. what must stop with a message */
 	{
-		uint32_t bad[1] = { 0 }, junk = code + 0x3F0;
+		uint32_t bad[1] = { 0 };
 
-		pefrun_put32(pefrun_host(junk), 0);
-		CHECK("CallUniversalProc of a pointer that is no descriptor stops", call_cup(junk, 0x31, bad, 0) == 0xFFFFFFFFu && run_stopped()
+		CHECK("CallUniversalProc of NULL stops", call_cup(0, 0x31, bad, 0) == 0xFFFFFFFFu && run_stopped()
 			&& strstr(pefrun_fault(), "not a routine descriptor") != NULL);
+		CHECK("CallUniversalProc of an odd address stops and names it", call_cup(add2 + 1, 0x31, bad, 0) == 0xFFFFFFFFu && run_stopped()
+			&& strstr(pefrun_fault(), "an odd address") != NULL);
+		CHECK("CallUniversalProc of an address that is not mapped stops and names it", call_cup(0x7F000000u, 0x31, bad, 0) == 0xFFFFFFFFu
+			&& run_stopped() && strstr(pefrun_fault(), "0x7f000000, which is not mapped") != NULL);
 		v = WORDS16(code + 0x2C0, 0x7000 /* moveq #0,d0 */, 0x7200 /* moveq #0,d1 */, 0x80C1 /* divu.w d1,d0 */, 0x4E75);
 		v = new_descriptor(v, 0x31, CFM_ISA_M68K);
 		CHECK("a 68K routine that divides by zero stops with the exception named",

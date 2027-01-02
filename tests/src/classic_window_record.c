@@ -146,6 +146,24 @@ static void test_window_is_its_port(void)
 	PaintRect(&paint);
 	uint32_t painted = ((uint32_t*) ((char*) (*pixMap)->baseAddr + 25 * GetPixRowBytes(pixMap)))[25];
 	CHECK(painted == 0x00FF0000 || painted == 0xFFFF0000);
+
+	// The clipping region is the one behind the handle in the record: a change of it that no QuickDraw call sees takes effect
+	Rect clip = { 0, 0, 40, 40 };
+	ClipRect(&clip);
+	RgnHandle clipRgn = *(const RgnHandle*) at(window, kClipRgnAt);
+	CHECK(clipRgn != NULL);
+	if (clipRgn) {
+		SetRectRgn(clipRgn, 0, 0, 10, 10);
+		RGBColor blue = { 0, 0, 0xFFFF };
+		RGBForeColor(&blue);
+		PaintRect(&paint);
+		GetCPixel(25, 25, &got);
+		CHECK(got.red == 0xFFFF && got.blue == 0);
+		SetRectRgn(clipRgn, 0, 0, 100, 100);
+		PaintRect(&paint);
+		GetCPixel(25, 25, &got);
+		CHECK(got.red == 0 && got.blue == 0xFFFF);
+	}
 	DisposeWindow(window);
 }
 
@@ -195,6 +213,12 @@ static void test_window_fields(void)
 	ShowWindow(window);
 	SetWindowKind(window, 77);
 	CHECK(f->windowKind == 77);
+	// windowKind is the program's to write as well, as a desk accessory does with its driver reference number
+	((struct WindowFields*) f)->windowKind = -5;
+	HideWindow(window);
+	ShowWindow(window);
+	CHECK(f->windowKind == -5 && GetWindowKind(window) == -5);
+	SetWindowKind(window, 77);
 	SetWRefCon(window, 0x2468);
 	CHECK(f->refCon == 0x2468 && GetWRefCon(window) == 0x2468);
 	HiliteWindow(window, false);

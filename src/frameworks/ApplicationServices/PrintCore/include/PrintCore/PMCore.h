@@ -63,7 +63,11 @@ OSStatus PMSessionCreatePageFormatList(PMPrintSession printSession, PMPrinter pr
 CFStringRef PMPrinterGetName(PMPrinter printer);
 CFStringRef PMPrinterGetID(PMPrinter printer);
 Boolean PMPrinterIsDefault(PMPrinter printer);
+OSStatus PMPrinterCopyPrinterUUID(PMPrinter printer, CFStringRef* uuid);
 OSStatus PMPrinterGetPaperList(PMPrinter printer, CFArrayRef* paperList);
+#ifndef __LP64__
+OSStatus PMPrinterGetPrinterResolution(PMPrinter printer, PMTag tag, PMResolution* res);
+#endif
 
 // Papers
 OSStatus PMPaperCreateCustom(PMPrinter printer, CFStringRef customPaperID, CFStringRef customPaperName, double width, double height, const PMPaperMargins* margins, PMPaper* paperP);
@@ -91,6 +95,10 @@ OSStatus PMGetOrientation(PMPageFormat pageFormat, PMOrientation* orientation);
 OSStatus PMSetOrientation(PMPageFormat pageFormat, PMOrientation orientation, Boolean lock);
 OSStatus PMGetScale(PMPageFormat pageFormat, double* scale);
 OSStatus PMSetScale(PMPageFormat pageFormat, double scale);
+#ifndef __LP64__
+OSStatus PMSetResolution(PMPageFormat pageFormat, const PMResolution* res);
+OSStatus PMGetResolution(PMPageFormat pageFormat, PMResolution* res);
+#endif
 OSStatus PMSetPageFormatExtendedData(PMPageFormat pageFormat, OSType dataID, UInt32 size, void* extendedData);
 OSStatus PMGetPageFormatExtendedData(PMPageFormat pageFormat, OSType dataID, UInt32* size, void* extendedData);
 OSStatus PMPageFormatCreateDataRepresentation(PMPageFormat pageFormat, CFDataRef* data, PMDataFormat format);
@@ -124,12 +132,106 @@ OSStatus PMSetDuplex(PMPrintSettings printSettings, PMDuplexMode duplexSetting);
 OSStatus PMPrintSettingsGetJobName(PMPrintSettings printSettings, CFStringRef* name);
 OSStatus PMPrintSettingsSetJobName(PMPrintSettings printSettings, CFStringRef name);
 OSStatus PMSetJobNameCFString(PMPrintSettings printSettings, CFStringRef name);
+#ifndef __LP64__
+OSStatus PMSetJobName(PMPrintSettings printSettings, StringPtr name);
+#endif
 OSStatus PMPrintSettingsSetValue(PMPrintSettings printSettings, CFStringRef key, CFTypeRef value, Boolean locked);
 OSStatus PMPrintSettingsGetValue(PMPrintSettings printSettings, CFStringRef key, CFTypeRef* value);
 OSStatus PMSetPrintSettingsExtendedData(PMPrintSettings printSettings, OSType dataID, UInt32 size, void* extendedData);
 OSStatus PMGetPrintSettingsExtendedData(PMPrintSettings printSettings, OSType dataID, UInt32* size, void* extendedData);
 OSStatus PMPrintSettingsCreateDataRepresentation(PMPrintSettings printSettings, CFDataRef* data, PMDataFormat format);
 OSStatus PMPrintSettingsCreateWithDataRepresentation(CFDataRef data, PMPrintSettings* printSettings);
+
+typedef struct OpaquePMServer *PMServer;
+#define kPMServerLocal ((PMServer) NULL)
+
+#ifndef __LP64__
+typedef struct OpaquePMPrintContext *PMPrintContext;
+typedef struct OpaqueGrafPtr *GrafPtr;
+typedef struct CMProfileLocation CMProfileLocation;
+typedef UInt16 PMColorMode;
+enum { kPMBlackAndWhite = 1, kPMGray, kPMColor, kPMColorModeDuotone, kPMColorModeSpecialColor };
+enum { kPMSourceProfile = 'srcp', kSizeOfTPrint = 120 };
+typedef struct PMLanguageInfo {
+	Str32 level, version, release;
+} PMLanguageInfo;
+
+typedef void (*PMIdleProcPtr)(void);
+typedef PMIdleProcPtr PMIdleUPP;
+
+OSStatus PMSessionBeginDocumentNoDialog(PMPrintSession printSession, PMPrintSettings printSettings, PMPageFormat pageFormat);
+OSStatus PMGetDestination(PMPrintSettings printSettings, PMDestinationType *destType, CFURLRef *fileURL);
+OSStatus PMPaperCreate(PMPrinter printer, CFStringRef id, CFStringRef name, double width, double height, const PMPaperMargins *margins, PMPaper *paperP);
+PMIdleUPP NewPMIdleUPP(PMIdleProcPtr userRoutine);
+void DisposePMIdleUPP(PMIdleUPP userUPP);
+void InvokePMIdleUPP(PMIdleUPP userUPP);
+OSStatus PMSessionSetCurrentPrinter(PMPrintSession session, CFStringRef printerName);
+OSStatus PMSessionPostScriptBegin(PMPrintSession printSession);
+OSStatus PMSessionPostScriptEnd(PMPrintSession printSession);
+OSStatus PMSessionPostScriptHandle(PMPrintSession printSession, Handle psHandle);
+OSStatus PMSessionPostScriptData(PMPrintSession printSession, Ptr psPtr, Size len);
+OSStatus PMSessionPostScriptFile(PMPrintSession printSession, FSSpec *psFile);
+OSStatus PMSessionSetPSInjectionData(PMPrintSession printSession, PMPrintSettings printSettings, CFArrayRef injectionDictArray);
+OSStatus PMSessionGetDocumentFormatSupported(PMPrintSession printSession, CFArrayRef *docFormats, UInt32 limit);
+OSStatus PMSessionGetDocumentFormatGeneration(PMPrintSession printSession, CFArrayRef *docFormats);
+OSStatus PMSessionIsDocumentFormatSupported(PMPrintSession printSession, CFStringRef docFormat, Boolean *supported);
+OSStatus PMBegin(void);
+OSStatus PMEnd(void);
+OSStatus PMNewPageFormat(PMPageFormat *pageFormat);
+OSStatus PMDisposePageFormat(PMPageFormat pageFormat);
+OSStatus PMDefaultPageFormat(PMPageFormat pageFormat);
+OSStatus PMValidatePageFormat(PMPageFormat pageFormat, Boolean *result);
+OSStatus PMNewPrintSettings(PMPrintSettings *printSettings);
+OSStatus PMDisposePrintSettings(PMPrintSettings printSettings);
+OSStatus PMDefaultPrintSettings(PMPrintSettings printSettings);
+OSStatus PMValidatePrintSettings(PMPrintSettings printSettings, Boolean *result);
+OSStatus PMIsPostScriptDriver(Boolean *isPostScript);
+OSStatus PMGetPrinterResolutionCount(UInt32 *count);
+OSStatus PMGetPrinterResolution(PMTag tag, PMResolution *res);
+OSStatus PMGetIndexedPrinterResolution(UInt32 index, PMResolution *res);
+OSStatus PMPostScriptBegin(void);
+OSStatus PMPostScriptEnd(void);
+OSStatus PMPostScriptHandle(Handle psHandle);
+OSStatus PMPostScriptData(Ptr psPtr, Size len);
+OSStatus PMPostScriptFile(FSSpec *psFile);
+OSStatus PMError(void);
+OSStatus PMSetError(OSStatus printError);
+OSStatus PMGetJobNameCFString(PMPrintSettings printSettings, CFStringRef *name);
+OSStatus PMGetJobName(PMPrintSettings printSettings, StringPtr name);
+OSStatus PMGetPhysicalPaperSize(PMPageFormat pageFormat, PMRect *paperSize);
+OSStatus PMGetPhysicalPageSize(PMPageFormat pageFormat, PMRect *pageSize);
+OSStatus PMPrinterGetDescriptionURL(PMPrinter printer, CFStringRef descriptionType, CFURLRef *fileURL);
+OSStatus PMPrinterGetDeviceURI(PMPrinter printer, CFURLRef *deviceURI);
+OSStatus PMSessionEnableColorSync(PMPrintSession printSession);
+OSStatus PMSessionDisableColorSync(PMPrintSession printSession);
+OSStatus PMSetAdjustedPageRect(PMPageFormat pageFormat, const PMRect *pageRect);
+OSStatus PMSetProfile(PMPrintSettings printSettings, PMTag tag, const CMProfileLocation *profile);
+OSStatus PMSessionSetIdleProc(PMPrintSession printSession, PMIdleUPP idleProc);
+OSStatus PMSessionGeneral(PMPrintSession printSession, Ptr pData);
+OSStatus PMSessionConvertOldPrintRecord(PMPrintSession printSession, Handle printRecordHandle,
+		PMPrintSettings *printSettings, PMPageFormat *pageFormat);
+OSStatus PMSessionMakeOldPrintRecord(PMPrintSession printSession, PMPrintSettings printSettings,
+		PMPageFormat pageFormat, Handle *printRecordHandle);
+OSStatus PMSetIdleProc(PMIdleUPP idleProc);
+OSStatus PMGetGrafPtr(PMPrintContext printContext, GrafPtr *grafPort);
+OSStatus PMGeneral(Ptr pData);
+OSStatus PMConvertOldPrintRecord(Handle printRecordHandle, PMPrintSettings *printSettings, PMPageFormat *pageFormat);
+OSStatus PMMakeOldPrintRecord(PMPrintSettings printSettings, PMPageFormat pageFormat, Handle *printRecordHandle);
+OSStatus PMGetLanguageInfo(PMLanguageInfo *info);
+OSStatus PMGetDriverCreator(OSType *creator);
+OSStatus PMGetDriverReleaseInfo(VersRec *release);
+OSStatus PMEnableColorSync(void);
+OSStatus PMDisableColorSync(void);
+OSStatus PMSetUnadjustedPaperRect(PMPageFormat pageFormat, const PMRect *paperRect);
+OSStatus PMSetPhysicalPaperSize(PMPageFormat pageFormat, const PMRect *paperSize);
+OSStatus PMGetColorMode(PMPrintSettings printSettings, PMColorMode *colorMode);
+OSStatus PMSetColorMode(PMPrintSettings printSettings, PMColorMode colorMode);
+
+#ifdef DARLING
+PMPrintSession _PMCopyLegacySession(void);
+void _PMRunSessionIdleProc(PMPrintSession printSession);
+#endif
+#endif
 
 #ifdef __cplusplus
 }

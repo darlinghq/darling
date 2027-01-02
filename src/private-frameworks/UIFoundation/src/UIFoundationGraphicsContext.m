@@ -52,6 +52,12 @@ BOOL _UIFoundationCurrentContextIsDrawingToScreen(void)
     return provider ? [provider currentContextIsDrawingToScreen] : NO;
 }
 
+id _UIFoundationCurrentGraphicsContext(void)
+{
+    id<_UIFoundationGraphicsContextProvider> provider = _UIFoundationGraphicsContextProvider();
+    return [provider respondsToSelector: @selector(currentGraphicsContext)] ? [provider currentGraphicsContext] : nil;
+}
+
 id _UIFoundationTextColorForRole(_UIFoundationTextColorRole role)
 {
     id<_UIFoundationGraphicsContextProvider> provider = _UIFoundationGraphicsContextProvider();
@@ -76,8 +82,17 @@ id _UIFoundationImageWithData(NSData *data)
     return [provider imageWithData: data];
 }
 
+static Class textAttachmentCellClass;
+
+void _UIFoundationSetTextAttachmentCellClass(Class cellClass)
+{
+    textAttachmentCellClass = cellClass;
+}
+
 id _UIFoundationNewTextAttachmentCell(void)
 {
+    if (textAttachmentCellClass != Nil)
+        return [[textAttachmentCellClass alloc] init];
     id<_UIFoundationGraphicsContextProvider> provider = _UIFoundationGraphicsContextProvider();
     if (![provider respondsToSelector: @selector(newTextAttachmentCell)])
         return nil;

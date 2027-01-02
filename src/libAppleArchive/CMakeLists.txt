@@ -10,6 +10,7 @@ add_darling_library(AppleArchive SHARED
 	file_stream.c
 	aea_stream.c
 	decompression_stream.c
+	compression_stream.c
 	header.c
 	archive_stream.c
 	decode_stream.c

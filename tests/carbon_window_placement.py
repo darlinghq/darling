@@ -3,8 +3,12 @@
 #
 # Runs the guest program carbon_window_placement and asks the window system where the windows are.
 #
-#   carbon_window_placement.py MODE PROGRAM
+#   carbon_window_placement.py MODE PROGRAM [MENUBAR]
 #
+# MENUBAR
+#   windows     the default: no preference is set, so the menu bar is a strip inside the document window
+#   screen      the preference DarlingMenuBarStyle of org.darlinghq.AppKit is set to screen for the run, so the menu bar
+#               is a surface of its own along the top of the screen
 # MODE
 #   kwin        a private KWin (kwin_wayland --virtual --no-lockscreen, its own session bus) with the plasma
 #               shell offered to clients (KWIN_WAYLAND_NO_PERMISSION_CHECKS)
@@ -15,8 +19,9 @@
 # (default: darling).
 #
 # What is checked, in terms of the window classes of Carbon and not of any application:
-#   - the menu bar is a surface along the top of the screen the whole width wide (on Wayland a layer-shell
-#     surface that other windows keep clear of), not a window in the middle;
+#   - by default the menu bar is inside the document window, a strip above its content, and there is no menu bar
+#     surface on the screen; with the style "screen" it is a surface along the top of the screen the whole width wide
+#     (on Wayland a layer-shell surface that other windows keep clear of), not a window in the middle;
 #   - a menu opens where the program asked for it, below the menu bar, as a pop-up of the menu bar on Wayland;
 #   - the floating window is in front of the document window although it was shown before it, and is its
 #     child (Wayland with a plasma shell) or has the above state (X11); on a compositor with no way to place a
@@ -295,6 +300,18 @@ def pixel(image, x, y):
     return tuple(data[o:o + 3])
 
 
+def set_menu_bar_style(style):
+    """Writes the preference DarlingMenuBarStyle of org.darlinghq.AppKit in the guest, or removes it (None)."""
+    darling = os.environ.get("DARLING", "darling")
+    command = ["defaults", "write", "org.darlinghq.AppKit", "DarlingMenuBarStyle", style] if style else [
+        "defaults", "delete", "org.darlinghq.AppKit", "DarlingMenuBarStyle"]
+    subprocess.run([darling, "shell"] + command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL, timeout=120, check=style is not None)
+    if style is None:
+        subprocess.run([darling, "shutdown"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=60)
+
+
 def parse_rect(text):
     left, top, right, bottom = [int(v) for v in text.split(",")]
     return left, top, right, bottom
@@ -305,7 +322,10 @@ def close_enough(a, b, tolerance):
 
 
 def main():
+    if len(sys.argv) not in (3, 4) or sys.argv[3:] not in ([], ["windows"], ["screen"]):
+        sys.exit("usage: carbon_window_placement.py MODE PROGRAM [windows|screen]")
     mode, program = sys.argv[1], sys.argv[2]
+    screen_bar = sys.argv[3:] == ["screen"]
     work = tempfile.mkdtemp(prefix="carbon-placement-", dir=os.environ.get("TMPDIR"))
     log = os.path.join(work, "guest.out")
     wayland = mode != "x11"
@@ -322,16 +342,19 @@ def main():
         sys.exit("unknown mode " + mode)
     guest = None
     try:
+        if screen_bar:
+            set_menu_bar_style("screen")
         guest = run_guest(env, program, log)
         if not wait_for(log, "WINDOWS_READY", 120):
             print(read(log))
             check(False, "the program shows its windows")
             return finish(session, guest)
-        ready = re.search(r"WINDOWS_READY doc=(\S+) palette=(\S+) inside=(\S+) bar=(\d+)", read(log))
+        ready = re.search(r"WINDOWS_READY doc=(\S+) palette=(\S+) inside=(\S+) bar=(\d+) content=(\d+),(\d+)", read(log))
         doc = parse_rect(ready.group(1))
         palette = parse_rect(ready.group(2))
         inside = parse_rect(ready.group(3))
         bar = int(ready.group(4))
+        content = (int(ready.group(5)), int(ready.group(6)))
         time.sleep(1)
         windows = session.windows() if mode.startswith(("kwin", "sway")) else x11_windows()
         print("windows:", json.dumps(brief(windows)))
@@ -347,8 +370,9 @@ def main():
         if attached and d is not None and mode == "sway":
             # The floating window over the document window is a subsurface of it: exactly where it was asked to be
             # relative to it, with the title strip the client draws above its top edge.
-            px = d["x"] + inside[0] - doc[0]
-            py = d["y"] + inside[1] - doc[1]
+            # (both as the program sees them; the menu bar strip is above the document window's content)
+            px = d["x"] + inside[0] - content[0]
+            py = d["y"] + (0 if screen_bar else bar) + inside[1] - content[1]
             image = ppm_pixels(session.socket)
             strip = pixel(image, px + 23, py - 11)
             check(all(abs(c - 219) <= 6 for c in strip), "the title strip is above the attached window at its exact place",
@@ -360,7 +384,19 @@ def main():
             check(not all(abs(c - 219) <= 6 for c in below), "the strip is no taller than its height",
                   "pixel %s" % (below,))
 
-        if wayland:
+        if not screen_bar:
+            # The menu bar is inside the document window: nothing is along the top of the screen, and the window of
+            # the window system is higher than the content by the strip (more with the compositor's own title bar)
+            if mode == "sway":
+                check(session.workspace_rect()["y"] == 0, "no menu bar surface keeps the top of the screen",
+                      str(session.workspace_rect()))
+            else:
+                bars = [w for w in windows if w["x"] == 0 and w["y"] == 0 and w["h"] == bar and w["w"] > 800]
+                check(len(bars) == 0, "there is no menu bar window along the top of the screen", "%d found" % len(bars))
+            if d is not None and not mode.startswith("kwin"):
+                check(d["h"] == doc[3] - doc[1] + bar, "the document window carries the menu bar above its content",
+                      "%d high for a content of %d" % (d["h"], doc[3] - doc[1]))
+        elif wayland:
             bars = [w for w in windows if w["x"] == 0 and w["y"] == 0 and w["w"] == width and w["h"] == bar]
             if mode == "sway":
                 # sway does not list layer surfaces; its workspace area shows that the bar keeps a strip clear
@@ -387,7 +423,7 @@ def main():
                       p["transientFor"])
                 check(p["skipTaskbar"], "the floating window is left out of the task list")
                 # The compositor's frame adds a title bar to the window's own area
-                check(not d["noBorder"] and d["h"] > doc[3] - doc[1],
+                check(not d["noBorder"] and d["h"] > doc[3] - doc[1] + (0 if screen_bar else bar),
                       "the document window has the compositor's frame (a title bar above its content)", str(d))
             if mode == "x11":
                 check("_NET_WM_STATE_ABOVE" in p["state"], "the floating window has the above state")
@@ -399,8 +435,10 @@ def main():
             frame = 2 if mode == "x11" else 56
             placeable = mode in ("kwin", "x11")
             if placeable:
-                check(close_enough(d["x"], doc[0], frame) and close_enough(d["y"], doc[1], frame),
-                      "the document window is where it was asked to be", "asked %s,%s got %s,%s" % (doc[0], doc[1], d["x"], d["y"]))
+                # On X11 the window manager puts the content where it was asked, the strip above it
+                top = d["y"] + (bar if mode == "x11" and not screen_bar else 0)
+                check(close_enough(d["x"], doc[0], frame) and close_enough(top, doc[1], frame),
+                      "the document window is where it was asked to be", "asked %s,%s got %s,%s" % (doc[0], doc[1], d["x"], top))
                 check(close_enough(p["x"], palette[0], frame) and close_enough(p["y"], palette[1], frame),
                       "the floating window is where it was asked to be", "asked %s,%s got %s,%s" % (palette[0], palette[1], p["x"], p["y"]))
 
@@ -417,7 +455,10 @@ def main():
                 check(len(menus) == 1, "the menu is a pop-up of the menu bar", "%d found" % len(menus))
                 if menus:
                     m = menus[0]
-                    check(close_enough(m["y"], bar, 6) and close_enough(m["x"], 20, 6), "the menu is where it was asked to be, below the bar", "at %s,%s" % (m["x"], m["y"]))
+                    # Without the bar the pop-up is placed relative to a toplevel, whose compositor frame a client
+                    # cannot know: a frame's worth of difference is allowed, as for the windows
+                    check(close_enough(m["y"], bar, 6 if screen_bar else 56) and close_enough(m["x"], 20, 6),
+                          "the menu is where it was asked to be, below the bar", "at %s,%s" % (m["x"], m["y"]))
         else:
             menus = [w for w in windows if w["caption"] == "" and w["w"] < 400 and w["h"] > bar and 0 <= w["x"] <= 80
                      and abs(w["y"] - bar) <= 6]
@@ -427,7 +468,11 @@ def main():
                 check(close_enough(m["y"], bar, 6) and close_enough(m["x"], 20, 6), "the menu is where it was asked to be, below the bar", "at %s,%s" % (m["x"], m["y"]))
         check(wait_for(log, "PASS carbon_window_placement", 60), "the program ends well after the menu was dismissed")
     finally:
-        pass
+        if screen_bar:
+            if guest is not None:
+                wait_for_guest(guest)
+                guest = None
+            set_menu_bar_style(None)
     return finish(session, guest)
 
 

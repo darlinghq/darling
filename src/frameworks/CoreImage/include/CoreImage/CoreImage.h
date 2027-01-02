@@ -396,6 +396,8 @@
 #import <CoreImage/CIBlendWithBlueMask.h>
 #import <CoreImage/CIBlendWithAlphaMask.h>
 #import <CoreImage/CIImage.h>
+#import <CoreImage/CIImageProvider.h>
+#import <CoreImage/CIRAWFilter_Deprecated.h>
 #import <CoreImage/CIReedSolomon.h>
 #import <CoreImage/CIStretch.h>
 #import <CoreImage/CIGammaAdjust.h>
@@ -436,6 +438,7 @@
 #import <CoreImage/CIAccordionFoldTransition.h>
 #import <CoreImage/CIMaskedVariableBlur.h>
 #import <CoreImage/LightingFacePoints.h>
+#import <CoreImage/CIFilterBuiltins.h>
 #import <CoreImage/CIBarcodeGenerator.h>
 #import <CoreImage/CICodeGenerator.h>
 #import <CoreImage/CIQRCodeGenerator.h>

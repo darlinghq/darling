@@ -20,8 +20,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #include <LaunchServices/LaunchServices.h>
 #include <CarbonCore/MacErrors.h>
-#include "LSHostOpen.h"
 #include "LSClassic.h"
+#include "LSIIgs.h"
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -40,16 +40,27 @@ __attribute__((visibility("hidden"))) extern Boolean _LSDirectoryIsPackage(CFURL
 __attribute__((visibility("hidden"))) extern BOOL _LSPackageProviderInstalled;
 
 #define LS_DATABASE_PATH @"/private/var/db/launchservices.db"
+// How long a lookup waits for a registry that is locked, as while launchservicesd sets up a new one,
+// before it fails: a failed query reads as "no such application".
+#define LS_BUSY_TIMEOUT 10.0
 
 #if defined(__BLOCKS__)
 
 LSDatabaseRef getDatabaseQueue(void)
 {
-	static dispatch_once_t pred;
+	static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 	static FMDatabaseQueue* db;
-	dispatch_once(&pred, ^{
+
+	// Not there before launchservicesd has first run in a new prefix, so a failure is tried again
+	pthread_mutex_lock(&lock);
+	if (db == nil)
+	{
 		db = [[FMDatabaseQueue databaseQueueWithPath: LS_DATABASE_PATH flags:SQLITE_OPEN_READONLY] retain];
-	});
+		[db inDatabase: ^(FMDatabase* database) {
+			[database setMaxBusyRetryTimeInterval: LS_BUSY_TIMEOUT];
+		}];
+	}
+	pthread_mutex_unlock(&lock);
 	return db;
 }
 
@@ -61,17 +72,26 @@ static pthread_mutex_t g_databaseLock = PTHREAD_MUTEX_INITIALIZER;
 
 static void openDatabase(void)
 {
+	if (g_database != nil)
+		return;
 	FMDatabase* db = [[FMDatabase alloc] initWithPath: LS_DATABASE_PATH];
 	if ([db openWithFlags: SQLITE_OPEN_READONLY])
+	{
+		[db setMaxBusyRetryTimeInterval: LS_BUSY_TIMEOUT];
 		g_database = db;
+	}
 	else
 		[db release];
 }
 
 LSDatabaseRef getDatabaseQueue(void)
 {
-	static pthread_once_t once = PTHREAD_ONCE_INIT;
-	pthread_once(&once, openDatabase);
+	static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+
+	// Not there before launchservicesd has first run in a new prefix, so a failure is tried again
+	pthread_mutex_lock(&lock);
+	openDatabase();
+	pthread_mutex_unlock(&lock);
 	return g_database;
 }
 
@@ -124,13 +144,85 @@ static BOOL bundleIsPresent(NSString* path)
 // handler of public.plain-text and of the txt extension stays TextEdit when another application claims them with
 // rank Owner, Default or Alternate. Among the user's applications the rank orders.
 // Tested by tests/launchservices-platform-handlers.py and tests/launchservices-text-handler.m.
-static NSString* const kHandlerOrderSQL = @" order by case when substr(bundle.path, 1, 8) = '/System/'"
+// Darling's own exception comes before all of this: the rank "DarlingFallback" marks a claim one of Darling's
+// applications makes on an extension that macOS declares for no application (DiskImageMounter: dsk, image), so
+// that every other application claiming it stays ahead. Tested by tests/disk-image-types.py.
+static NSString* const kHandlerOrderSQL = @" order by case when AD.rank='DarlingFallback' then 1 else 0 end asc,"
+	@" case when substr(bundle.path, 1, 8) = '/System/'"
 	@" or bundle.bundle_id LIKE 'com.apple.%' or bundle.bundle_id LIKE 'org.darlinghq.%' then 0 else 1 end asc,"
 	@" case when AD.rank='Owner' then 1 when AD.rank='Default' then 2 when AD.rank='Alternate' then 3"
 	@" else 5 end asc, bundle.id asc";
 
-OSStatus
-LSFindApplicationForInfo(
+// The applications of the classic system are single files. launchservicesd registers them with an empty bundle
+// identifier, their Finder creator, and the file types of their bundle resource as the types of their documents
+// (Inside Macintosh: Macintosh Toolbox Essentials, "Finder Interface").
+
+// The Finder type and creator of a document: false for anything but a regular file that is not itself a classic
+// application
+static BOOL getFinderCodes(NSURL* url, OSType* type, OSType* creator)
+{
+	FSRef ref;
+	FSCatalogInfo info;
+	struct stat st;
+
+	if (![url isFileURL] || stat([[url path] fileSystemRepresentation], &st) != 0 || !S_ISREG(st.st_mode)
+			|| FSPathMakeRef((const UInt8*) [[url path] fileSystemRepresentation], &ref, NULL) != noErr
+			|| FSGetCatalogInfo(&ref, kFSCatInfoFinderInfo, &info, NULL, NULL, NULL) != noErr)
+		return NO;
+	memcpy(type, info.finderInfo, sizeof(*type));
+	memcpy(creator, info.finderInfo + 4, sizeof(*creator));
+	return *type != 'APPL';
+}
+
+// The registered classic applications that are still on disk: those with the creator, or those that name the type in a
+// file reference, the one registered first first
+static NSArray* classicApplications(OSType creator, OSType type)
+{
+	NSMutableArray* paths = [NSMutableArray array];
+	LSDatabaseRef dq = getDatabaseQueue();
+	OSType code = creator != 0 ? creator : type;
+
+	if (dq == nil || code == 0)
+		return paths;
+
+	CFStringRef text = UTCreateStringForOSType(code);
+	LS_IN_DATABASE(dq, db) {
+		FMResultSet* rs = creator != 0
+			? [db executeQuery:@"select path from bundle where package_type='APPL' and bundle_id='' and creator=? order by id", (NSString*) text]
+			: [db executeQuery:@"select distinct path from bundle INNER JOIN app_doc AD on AD.bundle=bundle.id"
+				@" INNER JOIN app_doc_ostype AO on AO.doc=AD.id where package_type='APPL' and bundle_id=''"
+				@" and AO.ostype=? order by bundle.id", (NSString*) text];
+		while ([rs next])
+		{
+			NSString* path = [rs stringForColumn:@"path"];
+			if (bundleIsPresent(path))
+				[paths addObject:path];
+		}
+		[rs close];
+	} LS_END_DATABASE;
+	CFRelease(text);
+	return paths;
+}
+
+CFStringRef _LSCopyClassicCreatorApplicationPath(OSType creator)
+{
+	NSAutoreleasePool* pool = [NSAutoreleasePool new];
+	NSArray* paths = creator != 0 ? classicApplications(creator, 0) : nil;
+	CFStringRef path = [paths count] > 0 ? (CFStringRef) [[paths objectAtIndex:0] copy] : NULL;
+
+	[pool drain];
+	return path;
+}
+
+static void returnClassicApplication(NSString* path, FSRef* outAppRef, CFURLRef* outAppURL)
+{
+	if (outAppURL)
+		*outAppURL = (CFURLRef) [[NSURL alloc] initFileURLWithPath:path isDirectory:NO];
+	if (outAppRef)
+		FSPathMakeRef((const UInt8*) [path fileSystemRepresentation], outAppRef, NULL);
+}
+
+static OSStatus findRegisteredApplication(
   OSType inCreator,
   CFStringRef inBundleID,
   CFStringRef inName,
@@ -154,20 +246,28 @@ LSFindApplicationForInfo(
 
 		if (inCreator != kLSUnknownCreator)
 			query = [query stringByAppendingFormat:@" and creator = '%@'", fourcc(inCreator)];
+		// Bundle identifiers are compared without regard to case
 		if (inBundleID != NULL)
-			query = [query stringByAppendingFormat:@" and bundle_id = '%@'", escape((NSString*) inBundleID)];
+			query = [query stringByAppendingFormat:@" and bundle_id = '%@' COLLATE NOCASE", escape((NSString*) inBundleID)];
+		// The name is the end of the path as it is: "%" and "_" in it are not LIKE wildcards
 		if (inName != NULL)
-			query = [query stringByAppendingFormat:@" and path like '%%%@'", escape((NSString*) inName)];
+		{
+			NSString* name = [(NSString*) inName stringByReplacingOccurrencesOfString:@"\\" withString:@"\\\\"];
+			name = [name stringByReplacingOccurrencesOfString:@"%" withString:@"\\%"];
+			name = [name stringByReplacingOccurrencesOfString:@"_" withString:@"\\_"];
+			query = [query stringByAppendingFormat:@" and path like '%%%@' escape '\\'", escape(name)];
+		}
 		
 		FMResultSet* rs = [db executeQuery:query];
 		retval = kLSApplicationNotFoundErr;
 		while ([rs next])
 		{
 			NSString* path = [rs stringForColumn:@"path"];
-			if (!bundleIsPresent(path))
+			BOOL isDirectory = NO;
+			if (![[NSFileManager defaultManager] fileExistsAtPath:path isDirectory:&isDirectory])
 				continue;
 			if (outAppURL)
-				*outAppURL = (CFURLRef) [[NSURL alloc] initFileURLWithPath:path isDirectory:YES];
+				*outAppURL = (CFURLRef) [[NSURL alloc] initFileURLWithPath:path isDirectory:isDirectory];
 			if (outAppRef)
 				FSPathMakeRef((const UInt8*) [path fileSystemRepresentation], outAppRef, NULL);
 
@@ -180,7 +280,26 @@ LSFindApplicationForInfo(
 	return retval;
 }
 
-CFArrayRef LSCopyApplicationURLsForBundleIdentifier(CFStringRef inBundleIdentifier, CFErrorRef  _Nullable *outError)
+OSStatus
+LSFindApplicationForInfo(
+  OSType inCreator,
+  CFStringRef inBundleID,
+  CFStringRef inName,
+  FSRef * outAppRef,
+  CFURLRef * outAppURL)
+{
+	OSStatus status = findRegisteredApplication(inCreator, inBundleID, inName, outAppRef, outAppURL);
+
+	// As for the handler of an item: it may not be registered yet
+	if (status == kLSApplicationNotFoundErr || status == fnfErr)
+	{
+		_LSWaitForRegistrations();
+		status = findRegisteredApplication(inCreator, inBundleID, inName, outAppRef, outAppURL);
+	}
+	return status;
+}
+
+static CFArrayRef copyRegisteredApplications(CFStringRef inBundleIdentifier, CFErrorRef  _Nullable *outError)
 {
 	if (!inBundleIdentifier)
 	{
@@ -200,7 +319,7 @@ CFArrayRef LSCopyApplicationURLsForBundleIdentifier(CFStringRef inBundleIdentifi
 	}
 
 	LS_IN_DATABASE(dq, db) {
-		FMResultSet* rs = [db executeQuery:@"select path from bundle where package_type='APPL' and bundle_id = ?", inBundleIdentifier];
+		FMResultSet* rs = [db executeQuery:@"select path from bundle where package_type='APPL' and bundle_id = ? COLLATE NOCASE", inBundleIdentifier];
 
 		NSMutableArray* mut = [[NSMutableArray alloc] init];
 		while ([rs next])
@@ -225,6 +344,24 @@ CFArrayRef LSCopyApplicationURLsForBundleIdentifier(CFStringRef inBundleIdentifi
 	} LS_END_DATABASE;
 
 	return retval;
+}
+
+CFArrayRef LSCopyApplicationURLsForBundleIdentifier(CFStringRef inBundleIdentifier, CFErrorRef  _Nullable *outError)
+{
+	CFArrayRef applications = copyRegisteredApplications(inBundleIdentifier, outError);
+
+	// As for the handler of an item: it may not be registered yet
+	if (applications == NULL && inBundleIdentifier != NULL)
+	{
+		_LSWaitForRegistrations();
+		if (outError && *outError)
+		{
+			CFRelease(*outError);
+			*outError = NULL;
+		}
+		applications = copyRegisteredApplications(inBundleIdentifier, outError);
+	}
+	return applications;
 }
 
 // All the applications Launch Services knows about, as file URLs of their bundles, in a new array the caller releases;
@@ -278,6 +415,16 @@ static NSString* roleSQLArray(LSRolesMask inRoleMask)
 	return str;
 }
 
+static NSString* extensionFilterSQL(NSString* extension)
+{
+	NSString* escaped = escape(extension);
+	return [NSString stringWithFormat:@" and AD.id IN (SELECT AE.doc FROM app_doc_extension AE WHERE AE.extension = '%@'"
+		@" UNION ALL SELECT AU.doc FROM uti_tag UT CROSS JOIN uti ON uti.id = UT.uti"
+		@" CROSS JOIN app_doc_uti AU ON AU.uti COLLATE NOCASE = uti.type_identifier"
+		@" WHERE UT.tag = 'public.filename-extension' AND UT.value='%@')",
+		escaped, escaped];
+}
+
 OSStatus
 LSGetApplicationForInfo(
   OSType inType,
@@ -306,11 +453,7 @@ LSGetApplicationForInfo(
 
 		if (inExtension != NULL)
 		{
-			NSString* escaped = escape((NSString*) inExtension);
-			query = [query stringByAppendingFormat:@" and (EXISTS (SELECT * FROM app_doc_extension AE WHERE AE.doc=AD.id AND AE.extension = '%@')"
-							@" OR "
-					@"EXISTS (SELECT * FROM app_doc_uti AU JOIN uti ON uti.type_identifier = AU.uti JOIN uti_tag UT ON UT.uti=uti.id WHERE AU.doc=AD.id AND UT.tag = 'public.filename-extension' AND UT.value='%@'))",
-					escaped, escaped];
+			query = [query stringByAppendingString:extensionFilterSQL((NSString*) inExtension)];
 		}
 		
 		if (inType != kLSUnknownType)
@@ -347,6 +490,8 @@ LSGetApplicationForInfo(
 	return retval;
 }
 
+static CFURLRef copyChosenApplicationForContentType(CFStringRef inContentType, LSRolesMask inRole);
+
 CFURLRef LSCopyDefaultApplicationURLForContentType(CFStringRef inContentType, LSRolesMask inRoleMask, CFErrorRef  _Nullable *outError)
 {
 	__block CFURLRef retval;
@@ -358,6 +503,11 @@ CFURLRef LSCopyDefaultApplicationURLForContentType(CFStringRef inContentType, LS
 			*outError = CFErrorCreate(NULL, kCFErrorDomainOSStatus, fnfErr, NULL);
 		return NULL;
 	}
+
+	// The application the user chose for the type comes before the ones the applications declare
+	CFURLRef chosen = inContentType != NULL ? copyChosenApplicationForContentType(inContentType, inRoleMask) : NULL;
+	if (chosen != NULL)
+		return chosen;
 
 	LS_IN_DATABASE(dq, db) {
 		NSString* query = @"select path, AD.rank from bundle INNER JOIN app_doc AD on AD.bundle=bundle.id LEFT JOIN app_doc_uti AU on AU.doc=AD.id WHERE bundle.package_type='APPL' AND uti=?";
@@ -428,12 +578,12 @@ CFURLRef LSCopyDefaultApplicationURLForURL(CFURLRef inURL, LSRolesMask inRoleMas
 // applications first: a database kept from an earlier version registers a newly shipped one after the user's.
 // Tested by tests/launchservices-folder-handler.py.
 static NSString* const kDirectoryTypeHandlerQuery = @"select path, bundle.bundle_id, AD.rank from bundle INNER JOIN app_doc AD on AD.bundle=bundle.id"
-	@" where bundle.package_type='APPL' and ("
-	@"EXISTS (SELECT * FROM app_doc_uti AU WHERE AU.doc=AD.id AND AU.uti = ? COLLATE NOCASE)"
-	@" OR EXISTS (SELECT * FROM app_doc_ostype AO JOIN uti_tag UT ON UT.tag = 'com.apple.ostype' AND UT.value = AO.ostype"
-	@" JOIN uti ON uti.id = UT.uti WHERE AO.doc=AD.id AND uti.type_identifier = ?)"
-	@" OR EXISTS (SELECT * FROM app_doc_extension AE JOIN uti_tag UT ON UT.tag = 'public.filename-extension'"
-	@" AND UT.value = AE.extension JOIN uti ON uti.id = UT.uti WHERE AE.doc=AD.id AND uti.type_identifier = ?))%@"
+	@" where bundle.package_type='APPL' and AD.id IN ("
+	@"SELECT AU.doc FROM app_doc_uti AU WHERE AU.uti = ? COLLATE NOCASE"
+	@" UNION ALL SELECT AO.doc FROM uti CROSS JOIN uti_tag UT ON UT.uti = uti.id AND UT.tag = 'com.apple.ostype'"
+	@" CROSS JOIN app_doc_ostype AO ON AO.ostype COLLATE NOCASE = UT.value WHERE uti.type_identifier = ?"
+	@" UNION ALL SELECT AE.doc FROM uti CROSS JOIN uti_tag UT ON UT.uti = uti.id AND UT.tag = 'public.filename-extension'"
+	@" CROSS JOIN app_doc_extension AE ON AE.extension COLLATE NOCASE = UT.value WHERE uti.type_identifier = ?)%@"
 	@" order by case when substr(bundle.path, 1, 8) = '/System/'"
 	@" or bundle.bundle_id LIKE 'com.apple.%%' or bundle.bundle_id LIKE 'org.darlinghq.%%' then 0 else 1 end asc,"
 	@" case when AD.rank='Owner' then 1 when AD.rank='Default' then 2 when AD.rank='Alternate' then 3"
@@ -469,12 +619,6 @@ static NSString* copyApplicationForDirectoryType(NSString* type, LSRolesMask inR
 
 OSStatus LSGetApplicationForURL(CFURLRef inURL, LSRolesMask inRoleMask, FSRef *outAppRef, CFURLRef *outAppURL)
 {
-	/* Web and mail links are opened by the host desktop, not by an application
-	   in the prefix, so there is none to report. An extension lookup would map
-	   https://x/a.html to a Mac application. */
-	if (_LSIsHostOpenURL(inURL))
-		return kLSApplicationNotFoundErr;
-
 	// A URL with a scheme other than file is opened by the application registered for the scheme.
 	CFStringRef scheme = inURL != NULL ? CFURLCopyScheme(inURL) : NULL;
 
@@ -524,6 +668,16 @@ OSStatus LSGetApplicationForURL(CFURLRef inURL, LSRolesMask inRoleMask, FSRef *o
 	NSURL* url = (NSURL*) inURL;
 	NSNumber* isDirectory = nil;
 	NSString* type = nil;
+	// A single-file application of the classic system is its own application too (macOS 10.14.4: a file of Finder type
+	// 'APPL' without an extension; tested by tests/launchservices-application-bundle-handler.m), and so is one of the Apple IIgs.
+	if ([url isFileURL] && _LSIsSingleFileApplicationURL(inURL))
+	{
+		if (outAppURL)
+			*outAppURL = (CFURLRef) CFRetain(inURL);
+		if (outAppRef)
+			CFURLGetFSRef(inURL, (struct FSRef*) outAppRef);
+		return noErr;
+	}
 	BOOL typedDirectory = [url isFileURL] && [url getResourceValue: &isDirectory forKey: NSURLIsDirectoryKey error: NULL]
 		&& [isDirectory boolValue] && [url getResourceValue: &type forKey: NSURLTypeIdentifierKey error: NULL]
 		&& type != nil;
@@ -551,8 +705,51 @@ OSStatus LSGetApplicationForURL(CFURLRef inURL, LSRolesMask inRoleMask, FSRef *o
 			return kLSApplicationNotFoundErr;
 	}
 
+	// The application the user chose for the file's type (LSSetDefaultRoleHandlerForContentType, which Finder's Get
+	// Info sets) comes before the ones the applications declare
+	NSString* fileType = nil;
+	if ([url isFileURL] && !typedDirectory && [url getResourceValue: &fileType forKey: NSURLTypeIdentifierKey error: NULL] && fileType != nil)
+	{
+		CFURLRef chosen = copyChosenApplicationForContentType((CFStringRef) fileType, inRoleMask);
+		if (chosen != NULL)
+		{
+			if (outAppRef)
+				CFURLGetFSRef(chosen, (struct FSRef*) outAppRef);
+			if (outAppURL)
+				*outAppURL = chosen;
+			else
+				CFRelease(chosen);
+			return noErr;
+		}
+	}
+
+	// Launch Services Programming Guide, "Preferred Applications": among the applications that claim the extension or the
+	// type, the one of the document's creator comes first (up to macOS 10.5) and native ones come before classic ones.
+	// So a registered classic application of the creator is chosen first, and one that only names the type where nothing
+	// claims the extension. GUESS: the creator's application also where its file references do not name the type, as the
+	// Finder of the classic system binds by creator alone (GUESS.tsv C174).
+	OSType finderType = 0, creator = 0;
+	BOOL coded = !typedDirectory && getFinderCodes(url, &finderType, &creator);
+	NSArray* classic = coded && creator != 0 ? classicApplications(creator, 0) : nil;
+
+	if ([classic count] > 0)
+	{
+		returnClassicApplication([classic objectAtIndex:0], outAppRef, outAppURL);
+		return noErr;
+	}
+
 	NSString* extension = [url pathExtension];
-	return LSGetApplicationForInfo(kLSUnknownType, kLSUnknownCreator, (CFStringRef) extension, inRoleMask, outAppRef, outAppURL);
+	OSStatus status = LSGetApplicationForInfo(kLSUnknownType, kLSUnknownCreator, (CFStringRef) extension, inRoleMask, outAppRef, outAppURL);
+	if (status != noErr && coded)
+	{
+		classic = classicApplications(0, finderType);
+		if ([classic count] > 0)
+		{
+			returnClassicApplication([classic objectAtIndex:0], outAppRef, outAppURL);
+			status = noErr;
+		}
+	}
+	return status;
 }
 
 CFArrayRef LSCopyAllRoleHandlersForContentType(CFStringRef inContentType, LSRolesMask inRole)
@@ -835,6 +1032,35 @@ static CFStringRef copyDeclaredRoleHandler(CFStringRef inContentType, LSRolesMas
 		}
 		[rs close];
 	} LS_END_DATABASE;
+	return found;
+}
+
+// The application of the handler the user chose for the type (not the one an application declares), if it is still
+// there: nil if none was chosen
+static CFURLRef copyChosenApplicationForContentType(CFStringRef inContentType, LSRolesMask inRole)
+{
+	CFStringRef roleKeys[5];
+	CFIndex count = roleKeysForMask(inRole, roleKeys);
+	roleKeys[count++] = kLSHandlerRoleAllKey;
+
+	CFStringRef handler = copyUserHandler(kLSHandlerContentTypeKey, inContentType, roleKeys, count);
+	if (handler == NULL)
+		return NULL;
+
+	CFArrayRef applications = LSCopyApplicationURLsForBundleIdentifier(handler, NULL);
+	CFURLRef found = NULL;
+	for (CFIndex i = 0; applications != NULL && i < CFArrayGetCount(applications) && found == NULL; i++)
+	{
+		CFURLRef candidate = CFArrayGetValueAtIndex(applications, i);
+		char path[PATH_MAX];
+
+		// Registrations of bundles that were removed stay in the database; skip them
+		if (CFURLGetFileSystemRepresentation(candidate, true, (UInt8 *) path, sizeof(path)) && access(path, F_OK) == 0)
+			found = (CFURLRef) CFRetain(candidate);
+	}
+	if (applications != NULL)
+		CFRelease(applications);
+	CFRelease(handler);
 	return found;
 }
 
@@ -1218,12 +1444,8 @@ static CFArrayRef copyApplicationsForFileExtension(NSString* extension, LSRolesM
 		return NULL;
 
 	LS_IN_DATABASE(dq, db) {
-		NSString* escaped = escape(extension);
-		NSString* query = [NSString stringWithFormat:@"select path, AD.rank from bundle INNER JOIN app_doc AD on AD.bundle=bundle.id where bundle.package_type='APPL'"
-			@" and (EXISTS (SELECT * FROM app_doc_extension AE WHERE AE.doc=AD.id AND AE.extension = '%@')"
-			@" OR "
-			@"EXISTS (SELECT * FROM app_doc_uti AU JOIN uti ON uti.type_identifier = AU.uti JOIN uti_tag UT ON UT.uti=uti.id WHERE AU.doc=AD.id AND UT.tag = 'public.filename-extension' AND UT.value='%@'))",
-			escaped, escaped];
+		NSString* query = [@"select path, AD.rank from bundle INNER JOIN app_doc AD on AD.bundle=bundle.id where bundle.package_type='APPL'"
+			stringByAppendingString:extensionFilterSQL(extension)];
 
 		if (inRoleMask != kLSRolesAll)
 			query = [query stringByAppendingFormat:@" and AD.role IN (%@)", roleSQLArray(inRoleMask)];
@@ -1262,7 +1484,28 @@ CFArrayRef LSCopyApplicationURLsForURL(CFURLRef inURL, LSRolesMask inRoleMask)
 	if (CFStringCompare(scheme, CFSTR("file"), kCFCompareCaseInsensitive) == kCFCompareEqualTo)
 	{
 		CFRelease(scheme);
-		return copyApplicationsForFileExtension([[(NSURL*) inURL pathExtension] lowercaseString], inRoleMask);
+
+		// The classic application of the document's creator, those of its name extension, the classic ones of its type
+		OSType type = 0, creator = 0;
+		BOOL coded = getFinderCodes((NSURL*) inURL, &type, &creator);
+		NSMutableArray* files = [NSMutableArray array];
+		NSArray* named = (NSArray*) copyApplicationsForFileExtension([[(NSURL*) inURL pathExtension] lowercaseString], inRoleMask);
+
+		if (coded && creator != 0)
+			for (NSString* path in classicApplications(creator, 0))
+				[files addObject:[NSURL fileURLWithPath:path isDirectory:NO]];
+		for (NSURL* app in named)
+			if (![files containsObject:app])
+				[files addObject:app];
+		if (coded)
+			for (NSString* path in classicApplications(0, type))
+			{
+				NSURL* app = [NSURL fileURLWithPath:path isDirectory:NO];
+				if (![files containsObject:app])
+					[files addObject:app];
+			}
+		[named release];
+		return [files count] > 0 ? (CFArrayRef) [files retain] : NULL;
 	}
 
 	urls = [NSMutableArray array];
@@ -1295,6 +1538,20 @@ OSStatus LSCanURLAcceptURL(CFURLRef inItemURL, CFURLRef inTargetURL, LSRolesMask
 		return status;
 	if (!(targetInfo.flags & kLSItemInfoIsApplication))
 		return kLSNotAnApplicationErr;
+
+	// The application accepts the item if it is among those that open it
+	NSArray* applications = (NSArray*) LSCopyApplicationURLsForURL(inItemURL, inRoleMask);
+	NSString* target = [[(NSURL*) inTargetURL URLByStandardizingPath] path];
+
+	for (NSURL* application in applications)
+		if ([[[application URLByStandardizingPath] path] isEqualToString:target])
+			*outAcceptsItem = true;
+	[applications release];
+
+	// The wild card type '****' is honoured for drag and drop only (Launch Services Programming Guide)
+	for (NSString* path in classicApplications(0, '****'))
+		if ([[[NSURL fileURLWithPath:path isDirectory:NO] URLByStandardizingPath].path isEqualToString:target])
+			*outAcceptsItem = true;
 	return noErr;
 }
 
@@ -1339,6 +1596,8 @@ OSStatus LSCopyItemInfoForURL(CFURLRef inURL, LSRequestedInfo inWhichInfo, LSIte
 			// A single-file application of the classic system (Finder type 'APPL').
 			if (_LSIsClassicApplicationURL(inURL))
 				outItemInfo->flags |= kLSItemInfoIsApplication | kLSItemInfoIsClassicApp;
+			else if (_LSIsIIgsApplicationURL(inURL))
+				outItemInfo->flags |= kLSItemInfoIsApplication;
 		}
 		const char *slash = strrchr((const char *) path, '/');
 		if ((slash ? slash[1] : path[0]) == '.')
@@ -1560,6 +1819,30 @@ static CFStringRef copyKindStringForExtension(CFStringRef extension)
 	return kind;
 }
 
+// A file without an extension has the kind of its Finder type, if it has one (macOS 10.14 and 26, black box: 'APPL'
+// gives "Application", 'TEXT' "SimpleText Document"); an extension goes before the type.
+static CFStringRef copyKindStringForFinderType(const char *path)
+{
+	FSRef ref;
+	FSCatalogInfo info;
+	OSType type = 0;
+
+	if (FSPathMakeRef((const UInt8 *) path, &ref, NULL) == noErr &&
+			FSGetCatalogInfo(&ref, kFSCatInfoFinderInfo, &info, NULL, NULL, NULL) == noErr)
+		memcpy(&type, info.finderInfo, sizeof(type));
+	if (type == 0)
+		return CFRetain(CFSTR("Document"));
+
+	CFStringRef code = UTCreateStringForOSType(type);
+	// The type of a file, not one of a package that has the same code (com.apple.application-bundle has 'APPL' too)
+	CFStringRef uti = UTTypeCreatePreferredIdentifierForTag(kUTTagClassOSType, code, kUTTypeData);
+	CFStringRef kind = copyKindStringForUTI(uti);
+	if (uti != NULL)
+		CFRelease(uti);
+	CFRelease(code);
+	return kind != NULL ? kind : (CFStringRef) CFRetain(CFSTR("Document"));
+}
+
 OSStatus LSCopyKindStringForURL(CFURLRef inURL, CFStringRef *outKindString)
 {
 	if (!inURL || !outKindString)
@@ -1604,7 +1887,7 @@ OSStatus LSCopyKindStringForURL(CFURLRef inURL, CFStringRef *outKindString)
 	else if (extension && CFStringGetLength(extension) > 0)
 		kind = copyKindStringForExtension(extension);
 	else
-		kind = CFRetain(CFSTR("Document"));
+		kind = copyKindStringForFinderType((const char *) path);
 
 	if (extension)
 		CFRelease(extension);

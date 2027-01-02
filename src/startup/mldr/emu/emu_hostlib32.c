@@ -26,8 +26,10 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "emu_guest_alloc32.h"
 #include "emu_hostobj32.h"
 #include "emu_lowheap32.h"
+#include "emu_x11_layout.h"
 #include <dlfcn.h>
 #include <errno.h>
+#include <link.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -124,11 +126,18 @@ struct conv {
 	const char* name;
 	struct twin** list;
 	size_t n, cap;
+	struct open_array* open_arrays; // freed after the call
 	int err;
 	bool keep;                 // twins made now are kept (they hang off a kept one)
 	bool host_temp;            // host data the guest gets a copy of is only lent for this callback
 	struct twin* anchor;       // the kept twin of the call's first argument, if it has one
 	struct twin* ro_parent;    // the hostowned twin being brought up to date in full: the twins it leads to
+};
+
+// The host's copy of an array argument whose length only the library knows (open_array_arg)
+struct open_array {
+	struct open_array* next;
+	uint64_t elems[]; // aligned for any element
 };
 
 static void conv_fail(struct conv* c, const char* what, const char* detail)
@@ -161,11 +170,45 @@ static const struct emu_hl_type* ty(const struct emu_hl_library* lib, uint16_t i
 	return &lib->types[i];
 }
 
-// A pointer to this type needs no conversion: the same bytes on both sides, or a handle the guest does not look into
+static const struct emu_hl_selector* sel_self(const struct emu_hl_library* lib, uint16_t ti);
+
+// A pointer to this type needs no conversion: the same bytes on both sides, or a handle the guest does not look into.
+// A struct or union with a selector can point to a larger subtype whose layout differs, so it is never passed as is.
 static bool passes_as_is(const struct emu_hl_library* lib, uint16_t i)
 {
 	const struct emu_hl_type* t = ty(lib, i);
+	if ((t->kind == EMU_HL_STRUCT || t->kind == EMU_HL_UNION) && sel_self(lib, i) != NULL)
+		return false;
 	return (t->flags & same_flag()) || t->kind == EMU_HL_VOID || t->kind == EMU_HL_OPAQUE;
+}
+
+struct rodata_query {
+	uintptr_t addr;
+	bool found;
+};
+
+static int rodata_phdr_cb(struct dl_phdr_info* info, size_t size, void* data)
+{
+	(void)size;
+	struct rodata_query* q = (struct rodata_query*)data;
+	for (ElfW(Half) i = 0; i < info->dlpi_phnum; i++) {
+		const ElfW(Phdr)* ph = &info->dlpi_phdr[i];
+		if (ph->p_type != PT_LOAD || (ph->p_flags & PF_W) != 0)
+			continue;
+		const uintptr_t start = info->dlpi_addr + ph->p_vaddr;
+		if (q->addr >= start && q->addr < start + ph->p_memsz) {
+			q->found = true;
+			return 1;
+		}
+	}
+	return 0;
+}
+
+static bool in_host_rodata(const void* hv)
+{
+	struct rodata_query q = { (uintptr_t)hv, false };
+	dl_iterate_phdr(rodata_phdr_cb, &q);
+	return q.found;
 }
 
 static int64_t load_int(const void* p, uint32_t size, bool is_signed)
@@ -554,7 +597,7 @@ static const struct sel_cache* sel_cache_of(const struct emu_hl_library* lib)
 		if (t->kind != EMU_HL_STRUCT && t->kind != EMU_HL_UNION)
 			continue;
 		for (uint32_t f = 0; f < t->count; f++)
-			if (strcmp(lib->fields[t->first + f].name, g_sel_rows[r]->field) == 0)
+			if (strcmp(emu_hl_name(lib, lib->fields[t->first + f].name), g_sel_rows[r]->field) == 0)
 				sc->field[t->first + f] = (int16_t)r;
 	}
 	g_nsel++;
@@ -607,7 +650,7 @@ static int sel_choose(const struct emu_hl_library* lib, const struct emu_hl_sele
 static void sync_g2h(struct conv* c, struct twin* t);
 static void sync_h2g(struct conv* c, struct twin* t);
 static void* g2h_ptr(struct conv* c, uint16_t ptr_type, uint32_t gv, uint32_t count, bool keep);
-static uint32_t h2g_ptr(struct conv* c, uint16_t ptr_type, void* hv, uint32_t count, bool is_string);
+static uint32_t h2g_ptr(struct conv* c, uint16_t ptr_type, void* hv, uint32_t count, bool is_string, bool counted);
 
 // Where bit `i` (0: the least significant) of a bitfield at bit offset `off` and `width` bits wide is in the ABI: in a
 // little-endian one, bit n of a struct is bit n % 8 of its byte n / 8, and the offset is that of the least significant
@@ -641,7 +684,13 @@ static void copy_bits(const uint8_t* from, int from_abi, uint32_t from_bit, uint
 	}
 }
 static void* g2h_ptr_to(struct conv* c, uint16_t pointee, bool readonly, uint32_t gv, uint32_t count, bool keep);
-static uint32_t h2g_ptr_to(struct conv* c, uint16_t pointee, bool readonly, void* hv, uint32_t count, bool is_string);
+static uint32_t h2g_ptr_to(struct conv* c, uint16_t pointee, bool readonly, void* hv, uint32_t count, bool is_string,
+	bool counted);
+
+static bool field_is_counted(const struct emu_hl_field* f)
+{
+	return f->ann == EMU_HL_FA_COUNT_FIELD || f->ann == EMU_HL_FA_COUNT_CONST || f->ann == EMU_HL_FA_COUNT_PRODUCT;
+}
 
 static uint32_t field_count(const struct emu_hl_library* lib, const struct emu_hl_type* st, const struct emu_hl_field* f,
 	const uint8_t* base, int abi)
@@ -705,7 +754,7 @@ static void g2h_value(struct conv* c, uint16_t ti, const uint8_t* g, uint8_t* h,
 		break;
 	case EMU_HL_FLOAT:
 		if (abi_be(GABI) && gs != hs)
-			conv_fail(c, "cannot convert", t->name); // ppc's long double is a pair of doubles
+			conv_fail(c, "cannot convert", emu_hl_name(c->lib, t->name)); // ppc's long double is a pair of doubles
 		else
 			copy_float_abi(GABI, h, g, gs < hs ? gs : hs);
 		break;
@@ -775,11 +824,12 @@ static void g2h_value(struct conv* c, uint16_t ti, const uint8_t* g, uint8_t* h,
 		break;
 	}
 	default:
-		conv_fail(c, "cannot convert", t->name);
+		conv_fail(c, "cannot convert", emu_hl_name(c->lib, t->name));
 	}
 }
 
-static void h2g_value(struct conv* c, uint16_t ti, const uint8_t* h, uint8_t* g, uint32_t count, bool is_string)
+static void h2g_value(struct conv* c, uint16_t ti, const uint8_t* h, uint8_t* g, uint32_t count, bool is_string,
+	bool counted)
 {
 	const struct emu_hl_library* lib = c->lib;
 	const struct emu_hl_type* t = ty(lib, ti);
@@ -795,7 +845,7 @@ static void h2g_value(struct conv* c, uint16_t ti, const uint8_t* h, uint8_t* g,
 		break;
 	case EMU_HL_FLOAT:
 		if (abi_be(GABI) && gs != hs)
-			conv_fail(c, "cannot convert", t->name);
+			conv_fail(c, "cannot convert", emu_hl_name(c->lib, t->name));
 		else
 			copy_float_abi(GABI, g, h, gs < hs ? gs : hs);
 		break;
@@ -805,12 +855,13 @@ static void h2g_value(struct conv* c, uint16_t ti, const uint8_t* h, uint8_t* g,
 		uint32_t gv;
 		const struct emu_hl_type* pt = ty(lib, t->ref);
 		if ((uintptr_t)hv >= EMU_GUEST32_TOP && passes_as_is(lib, t->ref) && pt->kind != EMU_HL_OPAQUE && !is_string &&
-		    !(pt->flags & EMU_HL_F_CHAR) && !c->host_temp) {
+		    !(pt->flags & EMU_HL_F_CHAR) && !c->host_temp &&
+		    (emu_lowheap32_enabled() || pt->kind == EMU_HL_VOID || in_host_rodata(hv))) {
 			// a field pointing into a library's own data above 4 GiB (a constant table): the guest sees NULL, and
 			// the host keeps its pointer as long as the guest does not change the field
 			gv = 0;
 		} else {
-			gv = h2g_ptr(c, ti, hv, count, is_string);
+			gv = h2g_ptr(c, ti, hv, count, is_string, counted);
 		}
 		gstore_ptr(g, gv);
 		break;
@@ -818,7 +869,7 @@ static void h2g_value(struct conv* c, uint16_t ti, const uint8_t* h, uint8_t* g,
 	case EMU_HL_ARRAY: {
 		const struct emu_hl_type* e = ty(lib, t->ref);
 		for (uint32_t i = 0; i < t->count; i++)
-			h2g_value(c, t->ref, h + i * e->size[HOST], g + i * e->size[GABI], 1, false);
+			h2g_value(c, t->ref, h + i * e->size[HOST], g + i * e->size[GABI], 1, false, false);
 		break;
 	}
 	case EMU_HL_STRUCT:
@@ -838,7 +889,7 @@ static void h2g_value(struct conv* c, uint16_t ti, const uint8_t* h, uint8_t* g,
 					if (ct >= 0 && ty(lib, ct)->size[GABI] <= ft->size[GABI] &&
 					    ty(lib, ct)->size[HOST] <= ft->size[HOST]) {
 						memset(gf, 0, ft->size[GABI]);
-						h2g_value(c, (uint16_t)ct, hf, gf, 1, false);
+						h2g_value(c, (uint16_t)ct, hf, gf, 1, false, false);
 						continue;
 					}
 				} else if (ft->kind == EMU_HL_POINTER) {
@@ -847,14 +898,14 @@ static void h2g_value(struct conv* c, uint16_t ti, const uint8_t* h, uint8_t* g,
 						void* hv;
 						memcpy(&hv, hf, sizeof(hv));
 						const uint32_t gv = h2g_ptr_to(c, (uint16_t)ct, false, hv, field_count(lib, t, f, h, HOST),
-							false);
+							false, field_is_counted(f));
 						gstore_ptr(gf, gv);
 						continue;
 					}
 				}
 			}
 			h2g_value(c, f->type, h + f->offset_bits[HOST] / 8, g + f->offset_bits[GABI] / 8,
-				field_count(lib, t, f, h, HOST), f->ann == EMU_HL_FA_STRING);
+				field_count(lib, t, f, h, HOST), f->ann == EMU_HL_FA_STRING, field_is_counted(f));
 		}
 		break;
 	case EMU_HL_UNION: {
@@ -864,14 +915,14 @@ static void h2g_value(struct conv* c, uint16_t ti, const uint8_t* h, uint8_t* g,
 			ct = union_default_member(lib, t);
 		if (ct >= 0 && ty(lib, ct)->size[GABI] <= gs && ty(lib, ct)->size[HOST] <= hs) {
 			memset(g, 0, gs);
-			h2g_value(c, (uint16_t)ct, h, g, 1, false);
+			h2g_value(c, (uint16_t)ct, h, g, 1, false, false);
 			break;
 		}
 		memcpy(g, h, gs < hs ? gs : hs);
 		break;
 	}
 	default:
-		conv_fail(c, "cannot convert", t->name);
+		conv_fail(c, "cannot convert", emu_hl_name(c->lib, t->name));
 	}
 }
 
@@ -882,7 +933,7 @@ static struct twin* twin_new(struct conv* c, uint16_t elem, uint32_t count, enum
 {
 	const struct emu_hl_type* e = ty(c->lib, elem);
 	if (e->kind == EMU_HL_FOREIGN || e->kind == EMU_HL_FUNCTION || (e->size[GABI] == 0 && count != 0)) {
-		conv_fail(c, "no layout for", e->name);
+		conv_fail(c, "no layout for", emu_hl_name(c->lib, e->name));
 		return NULL;
 	}
 	struct twin* t = calloc(1, sizeof(*t));
@@ -914,7 +965,7 @@ static struct twin* twin_new(struct conv* c, uint16_t elem, uint32_t count, enum
 			(void)emu_arena32_free(t->guest, true);
 		free(t->snap);
 		free(t);
-		conv_fail(c, "out of memory for a twin of", e->name);
+		conv_fail(c, "out of memory for a twin of", emu_hl_name(c->lib, e->name));
 		return NULL;
 	}
 	table_insert(t);
@@ -997,6 +1048,24 @@ static void sync_g2h(struct conv* c, struct twin* t)
 
 static void sync_h2g_all(struct conv* c, struct twin* t);
 
+// Copies host memory that may end, or be unmapped by another thread, anywhere: as many bytes of it as can be read, up
+// to len. Returns how many.
+static size_t host_read(void* to, const void* from, size_t len)
+{
+	size_t done = 0;
+	while (done < len) {
+		const uintptr_t at = (uintptr_t)from + done;
+		size_t n = 4096u - (at & 4095u);
+		if (n > len - done)
+			n = len - done;
+		struct iovec local = { (uint8_t*)to + done, n }, remote = { (void*)at, n };
+		if (process_vm_readv(getpid(), &local, 1, &remote, 1, 0) != (ssize_t)n)
+			break;
+		done += n;
+	}
+	return done;
+}
+
 // A twin p leads to: brought up to date with it
 static void kid_add(struct conv* c, struct twin* p, struct twin* k)
 {
@@ -1059,8 +1128,10 @@ static void sync_h2g_all(struct conv* c, struct twin* t)
 	if (t->owner == TWIN_GUEST && t->readonly)
 		return;
 	if (t->raw) {
-		memcpy((void*)(uintptr_t)t->guest, t->host, t->gsize);
-		memcpy(t->snap, t->host, t->gsize);
+		// only the start of it is known to be the buffer that was lent (lend_raw): what follows is another thread's
+		// to unmap at any time, so the copy stops where the memory does
+		const size_t n = host_read(t->snap, t->host, t->gsize);
+		memcpy((void*)(uintptr_t)t->guest, t->snap, n);
 		return;
 	}
 	const struct emu_hl_type* e = ty(t->lib, t->type);
@@ -1084,7 +1155,7 @@ static void sync_h2g_all(struct conv* c, struct twin* t)
 		memcpy(out, (const void*)(uintptr_t)t->guest, t->gsize);
 	const uint32_t inner = e->kind == EMU_HL_POINTER && t->inner_count ? t->inner_count : 1;
 	for (uint32_t i = 0; i < t->count && c->err == 0; i++)
-		h2g_value(c, t->type, t->host + i * e->size[HOST], out + i * e->size[GABI], inner, false);
+		h2g_value(c, t->type, t->host + i * e->size[HOST], out + i * e->size[GABI], inner, false, false);
 	c->keep = keep;
 	c->anchor = anchor;
 	c->lib = lib;
@@ -1175,6 +1246,21 @@ static void* g2h_ptr(struct conv* c, uint16_t ptr_type, uint32_t gv, uint32_t co
 		keep);
 }
 
+// The shadow kind a described pointee type stands for, EMU_SHADOW_NONE for any other type
+static enum emu_shadow_kind shadow_kind_of(const struct emu_hl_library* lib, uint16_t pointee)
+{
+	const char* n = emu_hl_name(lib, ty(lib, pointee)->name);
+	if (n == NULL)
+		return EMU_SHADOW_NONE;
+	if (strcmp(n, "struct _XDisplay") == 0)
+		return EMU_SHADOW_X11_DISPLAY;
+	if (strcmp(n, "Screen") == 0)
+		return EMU_SHADOW_X11_SCREEN;
+	if (strcmp(n, "Visual") == 0)
+		return EMU_SHADOW_X11_VISUAL;
+	return EMU_SHADOW_NONE;
+}
+
 static void* g2h_ptr_to(struct conv* c, uint16_t pointee, bool readonly, uint32_t gv, uint32_t count, bool keep)
 {
 	if (gv == 0 || c->err)
@@ -1195,13 +1281,29 @@ static void* g2h_ptr_to(struct conv* c, uint16_t pointee, bool readonly, uint32_
 		}
 		return (void*)(uintptr_t)gv;
 	}
+	// a guest shadow of a host object (the Display, Screen and Visual of the XOpenDisplay thunk) is that object
+	const enum emu_shadow_kind shadow = shadow_kind_of(lib, pointee);
+	void* object;
+	if (shadow != EMU_SHADOW_NONE && emu_arena32_shadow_get(gv, shadow, &object, NULL))
+		return object;
 	if (pt->kind == EMU_HL_OPAQUE) {
 		const struct twin* t = find_containing(gv, false);
 		if (t != NULL && t->handle && t->guest == gv)
 			return t->host;
 	}
-	if (passes_as_is(lib, pointee))
+	if (passes_as_is(lib, pointee)) {
+		struct twin* t = find_containing(gv, false);
+		if (t != NULL && t->owner == TWIN_HOST) {
+			const int64_t off = twin_map(t, gv - t->guest, GABI, HOST);
+			if (off >= 0) {
+				if (!readonly)
+					t->readonly = false;
+				walk_twin_g2h(c, t);
+				return t->host + off;
+			}
+		}
 		return (void*)(uintptr_t)gv;
+	}
 	// Nothing to read at the address: a field the caller left unset because the function does not use it, as the
 	// display of an event given to XSendEvent. The value is passed on as it is (guest addresses are host addresses),
 	// so it faults only if the library does read it, as it would natively.
@@ -1221,7 +1323,7 @@ static void* g2h_ptr_to(struct conv* c, uint16_t pointee, bool readonly, uint32_
 			t->readonly = false;
 		const int64_t off = twin_map(t, gv - t->guest, GABI, HOST);
 		if (off < 0) {
-			conv_fail(c, "a pointer into the middle of a converted value", pt->name);
+			conv_fail(c, "a pointer into the middle of a converted value", emu_hl_name(c->lib, pt->name));
 			return NULL;
 		}
 		walk_twin_g2h(c, t);
@@ -1273,10 +1375,21 @@ static size_t host_readable(const void* p, size_t max)
 // The guest's address for a host object of an opaque type above 4 GiB (such as a pattern in a cache file the library
 // maps): a guest block that stands for it, the same one every time, which g2h_ptr_to turns back into the object. The
 // guest does not look into the object, so nothing is copied; the block stays for as long as the program runs.
+static struct twin* find_handle_host(const void* hv)
+{
+	const uintptr_t addr = (uintptr_t)hv;
+	for (size_t i = lower_bound(g_by_host, addr, true);
+	     i < g_ntwins && (uintptr_t)g_by_host[i]->host == addr; i++) {
+		if (g_by_host[i]->handle)
+			return g_by_host[i];
+	}
+	return NULL;
+}
+
 static uint32_t handle_of(struct conv* c, uint16_t pointee, void* hv)
 {
-	struct twin* t = find_containing((uintptr_t)hv, true);
-	if (t != NULL && t->handle && t->host == hv)
+	struct twin* t = find_handle_host(hv);
+	if (t != NULL)
 		return t->guest;
 	t = twin_new(c, pointee, 0, TWIN_HOST, 0, hv);
 	if (t == NULL)
@@ -1290,8 +1403,11 @@ static uint32_t handle_of(struct conv* c, uint16_t pointee, void* hv)
 static uint32_t lend_raw(struct conv* c, void* hv, bool readonly)
 {
 	struct twin* t = find_containing((uintptr_t)hv, true);
-	if (t != NULL && t->raw)
+	if (t != NULL && t->raw) {
+		if (!readonly)
+			t->readonly = false;
 		return t->guest + (uint32_t)((uintptr_t)hv - (uintptr_t)t->host);
+	}
 	const size_t n = host_readable(hv, LEND_MAX);
 	t = n && table_grow() ? calloc(1, sizeof(*t)) : NULL;
 	if (t != NULL) {
@@ -1317,6 +1433,8 @@ static uint32_t lend_raw(struct conv* c, void* hv, bool readonly)
 		conv_fail(c, "cannot lend host memory above 4 GiB to the guest", NULL);
 		return 0;
 	}
+	memset(t->snap, 0, n); // equal, for any part that turns out to be gone when it is copied
+	memset((void*)(uintptr_t)t->guest, 0, n);
 	table_insert(t);
 	conv_note(c, t);
 	sync_h2g(c, t);
@@ -1369,13 +1487,14 @@ static uint32_t indeterminate_pointer(const void* hv)
 	return (uint32_t)(uintptr_t)hv;
 }
 
-static uint32_t h2g_ptr(struct conv* c, uint16_t ptr_type, void* hv, uint32_t count, bool is_string)
+static uint32_t h2g_ptr(struct conv* c, uint16_t ptr_type, void* hv, uint32_t count, bool is_string, bool counted)
 {
 	return h2g_ptr_to(c, ty(c->lib, ptr_type)->ref, (ty(c->lib, ptr_type)->flags & EMU_HL_F_CONST) != 0, hv, count,
-		is_string);
+		is_string, counted);
 }
 
-static uint32_t h2g_ptr_to(struct conv* c, uint16_t pointee, bool readonly, void* hv, uint32_t count, bool is_string)
+static uint32_t h2g_ptr_to(struct conv* c, uint16_t pointee, bool readonly, void* hv, uint32_t count, bool is_string,
+	bool counted)
 {
 	if (hv == NULL || c->err)
 		return 0;
@@ -1418,18 +1537,28 @@ static uint32_t h2g_ptr_to(struct conv* c, uint16_t pointee, bool readonly, void
 			return indeterminate_pointer(hv);
 		if (c->host_temp)
 			return lend_raw(c, hv, readonly);
-		// most likely a string in a library's read-only data
+		// most likely a string in a library's read-only data, or in a file the library has mapped (fontconfig's cache, whose
+		// strings are unsigned char *). Without the low heap it can as well be a buffer the library has allocated: then only
+		// what cannot be a buffer of bytes is taken for a string.
 		uint32_t addr = 0;
-		if ((is_string || (pt->flags & EMU_HL_F_CHAR)) && emu_dlsym32_intern_string(hv, &addr) == 0)
+		const bool char_string = (pt->flags & EMU_HL_F_CHAR) != 0 &&
+			(emu_lowheap32_enabled() || (!counted && (readonly || pt->kind == EMU_HL_SINT)));
+		if ((is_string || char_string) && emu_dlsym32_intern_string(hv, &addr) == 0)
 			return addr;
 		// or a constant table in it
 		if (readonly && pt->kind != EMU_HL_VOID && pt->kind != EMU_HL_OPAQUE &&
 		    (addr = copy_of_const(hv, (size_t)pt->size[HOST] * (count ? count : 1))) != 0)
 			return addr;
-		conv_fail(c, "a host pointer above 4 GiB", pt->name);
+		if (!emu_lowheap32_enabled() && pt->kind != EMU_HL_VOID && pt->kind != EMU_HL_OPAQUE && pt->size[GABI] != 0)
+			goto make_twin;
+		conv_fail(c, "a host pointer above 4 GiB", emu_hl_name(c->lib, pt->name));
 		return 0;
 	}
+make_twin:
+	;
 	struct twin* t = find_containing((uintptr_t)hv, true);
+	if (t != NULL && t->raw) // what follows a lent buffer (lend_raw) is not part of it
+		t = NULL;
 	if (t != NULL && t->owner == TWIN_HOST && (uintptr_t)hv == (uintptr_t)t->host &&
 	    (t->lib != lib || t->type != pointee) && ty(t->lib, t->type)->size[HOST] < pt->size[HOST]) {
 		// host memory used again for something larger: the old copy is stale
@@ -1441,7 +1570,7 @@ static uint32_t h2g_ptr_to(struct conv* c, uint16_t pointee, bool readonly, void
 			t->readonly = false;
 		const int64_t off = twin_map(t, (uintptr_t)hv - (uintptr_t)t->host, HOST, GABI);
 		if (off < 0) {
-			conv_fail(c, "a host pointer into the middle of a converted value", pt->name);
+			conv_fail(c, "a host pointer into the middle of a converted value", emu_hl_name(c->lib, pt->name));
 			return 0;
 		}
 		if (count > t->count && t->owner == TWIN_HOST && off == 0) {
@@ -1815,6 +1944,11 @@ static void finish(struct conv* c)
 	free(c->list);
 	c->list = NULL;
 	c->n = c->cap = 0;
+	while (c->open_arrays != NULL) {
+		struct open_array* a = c->open_arrays;
+		c->open_arrays = a->next;
+		free(a);
+	}
 	if (--g_inflight == 0)
 		dead_free();
 }
@@ -1830,21 +1964,56 @@ static void note_kept(struct conv* c)
 	}
 }
 
-// How many elements of `size` bytes from guest address `addr` are readable, up to `max`: for an array whose length
-// only the library knows (it reads no more of it than it needs)
-static uint32_t readable_count(uint32_t addr, uint32_t size, uint32_t max)
+// An array argument whose length only the library knows: the host's copy of up to `max` elements at guest address gv.
+// What follows the array is unrelated memory that other threads use meanwhile, and may unmap between any two reads. So
+// the guest's bytes are taken with copies that stop where the memory does, and the result is a plain copy of the call's
+// own, not a twin: a twin would stand for the memory after the array as well, and another thread's pointer into that
+// would be converted as if it pointed into this array. The library only reads such an array: nothing is written back.
+static void* open_array_arg(struct conv* c, uint16_t ptr_type, uint32_t gv, uint32_t max)
 {
-	if (addr == 0 || size == 0)
-		return 1;
-	const uint64_t end = (uint64_t)addr + (uint64_t)size * max;
-	uint64_t ok = addr;
-	char probe;
-	while (ok < end && ok < EMU_GUEST32_TOP && emu_copy_from_guest(&probe, (const void*)(uintptr_t)ok, 1) == 0)
-		ok = (ok | 4095u) + 1;
-	if (ok > end)
-		ok = end;
-	const uint32_t n = (uint32_t)((ok - addr) / size);
-	return n ? n : 1;
+	const uint16_t elem = ty(c->lib, ptr_type)->ref;
+	const struct emu_hl_type* e = ty(c->lib, elem);
+	// bytes that need no conversion, or the guest's copy of an array the library itself has
+	if (gv == 0 || passes_as_is(c->lib, elem) || e->size[GABI] == 0 || find_containing(gv, false) != NULL)
+		return g2h_ptr(c, ptr_type, gv, 1, false);
+	const uint32_t gs = e->size[GABI], hs = e->size[HOST];
+	uint64_t size = (uint64_t)max * gs;
+	if (size > EMU_GUEST32_TOP - gv)
+		size = EMU_GUEST32_TOP - gv;
+	uint8_t* g = NULL;
+	size_t done = 0, cap = 0;
+	while (done < size) {
+		const uint32_t at = gv + (uint32_t)done;
+		size_t n = 4096u - (at & 4095u);
+		if (n > size - done)
+			n = size - done;
+		if (done + n > cap) {
+			cap = cap ? 2 * cap : 2 * 4096u;
+			uint8_t* ng = realloc(g, cap);
+			if (ng == NULL) {
+				free(g);
+				conv_fail(c, "out of memory for an array of", emu_hl_name(c->lib, e->name));
+				return NULL;
+			}
+			g = ng;
+		}
+		if (emu_copy_from_guest(g + done, (const void*)(uintptr_t)at, n) != 0)
+			break;
+		done += n;
+	}
+	struct open_array* a = calloc(1, sizeof(*a) + done / gs * hs);
+	if (a == NULL) {
+		free(g);
+		conv_fail(c, "out of memory for an array of", emu_hl_name(c->lib, e->name));
+		return NULL;
+	}
+	a->next = c->open_arrays;
+	c->open_arrays = a;
+	for (size_t i = 0; i < done / gs && c->err == 0; i++)
+		g2h_value(c, elem, g + i * gs, (uint8_t*)a->elems + i * hs, NULL, 1, false);
+	free(g);
+	// no element can be read: as any other pointer to nothing (g2h_ptr_to)
+	return done >= gs ? (void*)a->elems : (void*)(uintptr_t)gv;
 }
 
 // What the integer argument `argno` (1-based) of f points to, as the host has it now
@@ -1927,7 +2096,7 @@ int emu_hostlib32_call(const struct emu_hl_library* lib, uint16_t fn_type, const
 		case EMU_HL_UNION:
 			if (!aggregate_as_integer(lib, ti, false)) {
 				v = 0;
-				conv_fail(&c, "cannot pass", t->name);
+				conv_fail(&c, "cannot pass", emu_hl_name(lib, t->name));
 				break;
 			}
 			v = 0;
@@ -1940,12 +2109,12 @@ int emu_hostlib32_call(const struct emu_hl_library* lib, uint16_t fn_type, const
 				count = a->value;
 			else if (ann_find(anns, nanns, i + 1, EMU_HL_A_COUNT_ARG) != NULL)
 				count = count_of_args(anns, nanns, i + 1, f->count, words, at);
-			else if ((a = ann_find(anns, nanns, i + 1, EMU_HL_A_COUNT_UPTO)) != NULL)
-				count = readable_count(w[0], ty(lib, t->ref)->size[GABI], a->value);
 			const bool keep = ann_find(anns, nanns, i + 1, EMU_HL_A_KEEP) != NULL;
 			const bool out_only = ann_find(anns, nanns, i + 1, EMU_HL_A_OUT) != NULL;
 			if (ann_find(anns, nanns, i + 1, EMU_HL_A_ASIS) != NULL) {
 				v = w[0];
+			} else if ((a = ann_find(anns, nanns, i + 1, EMU_HL_A_COUNT_UPTO)) != NULL) {
+				v = (uint64_t)(uintptr_t)open_array_arg(&c, ti, w[0], a->value);
 			} else if (out_only && w[0] != 0 && !passes_as_is(lib, t->ref) && ty(lib, t->ref)->kind != EMU_HL_FUNCTION &&
 			    find_containing(w[0], false) == NULL) {
 				// written only: a blank host copy
@@ -1976,7 +2145,7 @@ int emu_hostlib32_call(const struct emu_hl_library* lib, uint16_t fn_type, const
 		}
 		default:
 			v = 0;
-			conv_fail(&c, "cannot pass", t->name);
+			conv_fail(&c, "cannot pass", emu_hl_name(lib, t->name));
 		}
 		emu_host_call_add(&call, is_fp, v);
 	}
@@ -1988,6 +2157,15 @@ int emu_hostlib32_call(const struct emu_hl_library* lib, uint16_t fn_type, const
 	unlock();
 
 	const struct emu_aapcs64_ret ret = emu_host_call_run(&call, fn);
+
+	// the call advanced the host Display (its request counter): bring the guest's shadow of it up to date
+	for (uint32_t i = 0; i < f->count; i++) {
+		const struct emu_hl_type* t = ty(lib, lib->params[f->first + i]);
+		void* host;
+		if (t->kind == EMU_HL_POINTER && shadow_kind_of(lib, t->ref) == EMU_SHADOW_X11_DISPLAY &&
+		    emu_arena32_shadow_get(words[at[i]], EMU_SHADOW_X11_DISPLAY, &host, NULL))
+			(void)emu_x11_display_refresh(host, (void*)(uintptr_t)words[at[i]]);
+	}
 
 	lock();
 	// out arguments that received a pointer to an array: its length
@@ -2042,11 +2220,15 @@ int emu_hostlib32_call(const struct emu_hl_library* lib, uint16_t fn_type, const
 	}
 	case EMU_HL_POINTER: {
 		uint32_t count = 1;
+		bool counted = false;
 		const struct emu_hl_ann* a = ann_find(anns, nanns, 0, EMU_HL_A_COUNT_CONST);
-		if (a != NULL)
+		if (a != NULL) {
 			count = a->value;
-		else if ((a = ann_find(anns, nanns, 0, EMU_HL_A_COUNT_DEREF)) != NULL)
+			counted = true;
+		} else if ((a = ann_find(anns, nanns, 0, EMU_HL_A_COUNT_DEREF)) != NULL) {
 			count = deref_count(lib, f, words, at, a->value);
+			counted = true;
+		}
 		++g_epoch;
 		if (ann_find(anns, nanns, 0, EMU_HL_A_ASIS) != NULL) {
 			if (ret.x0 >= EMU_GUEST32_TOP)
@@ -2054,7 +2236,7 @@ int emu_hostlib32_call(const struct emu_hl_library* lib, uint16_t fn_type, const
 			st->eax = (uint32_t)ret.x0;
 		} else {
 			st->eax = h2g_ptr(&c, f->ref, (void*)(uintptr_t)ret.x0, count,
-				ann_find(anns, nanns, 0, EMU_HL_A_STRING) != NULL);
+				ann_find(anns, nanns, 0, EMU_HL_A_STRING) != NULL, counted);
 		}
 		break;
 	}
@@ -2096,9 +2278,9 @@ struct cb_ret emu_hostlib32_callback(uint32_t index, const uint64_t* gp, const u
 		if (is_fp)
 			call.fp_args |= 1ull << i;
 		if (is_fp && GABI != EMU_HL_ABI_I386 && t->size[GABI] > 8) {
-			conv_fail(&c, "cannot convert", t->name); // ppc's long double: two doubles
+			conv_fail(&c, "cannot convert", emu_hl_name(lib, t->name)); // ppc's long double: two doubles
 		} else if (t->kind == EMU_HL_POINTER) {
-			words[nwords++] = h2g_ptr(&c, lib->params[f->first + i], (void*)(uintptr_t)v, 1, false);
+			words[nwords++] = h2g_ptr(&c, lib->params[f->first + i], (void*)(uintptr_t)v, 1, false, false);
 		} else if (t->size[GABI] > 4) {
 			words[nwords++] = (uint32_t)v;
 			words[nwords++] = (uint32_t)(v >> 32);
@@ -2153,6 +2335,21 @@ struct cb_ret emu_hostlib32_callback(uint32_t index, const uint64_t* gp, const u
 }
 #endif
 
+int emu_hostlib32_push_guest_copy(const struct emu_hl_library* lib, uint32_t guest)
+{
+	struct conv c = { .lib = lib, .name = "a guest copy" };
+	pthread_once(&g_hook_once, register_hook);
+	lock();
+	g_inflight++;
+	++g_epoch;
+	struct twin* t = find_containing(guest, false);
+	if (t != NULL && t->owner == TWIN_HOST)
+		sync_g2h(&c, t);
+	finish(&c);
+	unlock();
+	return c.err;
+}
+
 uint32_t emu_hostlib32_host_object(const struct emu_hl_library* lib, const char* type_name, void* host)
 {
 	const int found = emu_hl_type_named(lib, type_name);
@@ -2165,16 +2362,20 @@ uint32_t emu_hostlib32_host_object(const struct emu_hl_library* lib, const char*
 	g_inflight++;
 	++g_epoch;
 	uint32_t addr = 0;
-	struct twin* t = find_containing((uintptr_t)host, true);
-	if (t != NULL && t->host == host && t->type == ti) {
-		conv_note(&c, t);
-		addr = t->guest;
+	if (ty(lib, ti)->kind == EMU_HL_OPAQUE) {
+		addr = (uintptr_t)host < EMU_GUEST32_TOP ? (uint32_t)(uintptr_t)host : handle_of(&c, ti, host);
 	} else {
-		t = twin_new(&c, ti, 1, TWIN_HOST, 0, host);
-		if (t != NULL) {
-			twin_keep(t, true);
+		struct twin* t = find_containing((uintptr_t)host, true);
+		if (t != NULL && t->host == host && t->type == ti) {
 			conv_note(&c, t);
 			addr = t->guest;
+		} else {
+			t = twin_new(&c, ti, 1, TWIN_HOST, 0, host);
+			if (t != NULL) {
+				twin_keep(t, true);
+				conv_note(&c, t);
+				addr = t->guest;
+			}
 		}
 	}
 	finish(&c);

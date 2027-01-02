@@ -22,6 +22,12 @@ LAUNCH=/System/Library/Frameworks/Carbon.framework/Versions/A/Support/LaunchCFMA
 mkdir -p "$WORK"
 "$HERE/build.sh" "$WORK" > /dev/null
 cd "$WORK"
+# (the first command after the container stopped can fail while it starts)
+darling shell true > /dev/null 2>&1 || sleep 3
+# The screen has 1 bit a pixel, the depth Automatic gives this program (no colour resources), whatever a run of another fixture left
+# in the preferences: the fixture's DrawThemeFocusRect draws in the Window Manager port, which is the screen.
+darling shell defaults write org.darlinghq.classic ClassicScreenDepth -int 1 > /dev/null 2>&1 || { echo "FAIL: cfm68k: the screen depth cannot be written"; exit 1; }
+trap 'darling shell defaults delete org.darlinghq.classic ClassicScreenDepth > /dev/null 2>&1' EXIT
 set +e
 DARLING_M68K_TRACE=traps DARLING_M68K_MODEL=$MODEL timeout 180 darling shell "$LAUNCH" "/Volumes/SystemRoot$WORK/cfm68k" > "$WORK/run.log" 2>&1
 rc=$?

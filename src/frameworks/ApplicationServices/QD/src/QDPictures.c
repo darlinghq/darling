@@ -5,11 +5,11 @@
 //
 // Supported opcodes: the header and no-op records, comments (given to the comment procedure of the port), clip, colors, pen and
 // pattern state, rectangle, oval, round rectangle, arc and line drawing, and the pixel opcodes PackBitsRect, PackBitsRgn,
+// the four text-drawing opcodes LongText, DHText, DVText and DHDVText,
 // DirectBitsRect and DirectBitsRgn (1-8 bit indexed with a color table, 16 and 32 bit direct;
 // the region of the *Rgn forms is skipped), the unpacked BitsRect and BitsRgn, and the QuickTime opcodes CompressedQuickTime and
-// UncompressedQuickTime for images that ImageIO decodes (TIFF, JPEG, PNG, GIF, BMP; the matrix
-// is taken as the identity, the matte and the mask are skipped). Text opcodes are skipped (playback draws no
-// text). Any other opcode stops the playback with QDError set to
+// UncompressedQuickTime for images that QuickTime's Image Compression Manager decompresses (the matrix
+// is taken as the identity, the matte and the mask are skipped). Any other opcode stops the playback with QDError set to
 // pictureDataErr; what was drawn before it stays drawn. A version 1 picture has the same opcodes and operands, but its opcodes
 // are single bytes and nothing pads its operands to even offsets.
 // Reference: Imaging With QuickDraw, Appendix A; Inside Macintosh volume I, QuickDraw, "Pictures" (the version 1 format).
@@ -21,7 +21,9 @@
 #include <CarbonCore/Resources.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreGraphics/CoreGraphics.h>
-#include <ImageIO/ImageIO.h>
+#include <dlfcn.h>
+#include <pthread.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -54,6 +56,7 @@ void RGBForeColor(const RGBColor *);
 void RGBBackColor(const RGBColor *);
 void MoveTo(short, short);
 void LineTo(short, short);
+void DrawText(const void *, short, short);
 void FrameRect(const Rect *);
 void PaintRect(const Rect *);
 void EraseRect(const Rect *);
@@ -103,6 +106,38 @@ void PicComment(short kind, short dataSize, Handle dataHandle)
 // While a picture is measured (_QDPictureGetPixelDepth) the deepest pixel map that it holds is noted
 static __thread short gMeasuredDepth;
 
+// While Picture Utilities examine a picture, what is played is told to this
+static __thread struct QDPictStats *gStats;
+
+// The colors that a drawing with a pattern puts down: the foreground where the pattern has a bit, the background where not
+static void note_pattern(const struct QDPort *port, const QDPattern *pat)
+{
+	if (!gStats) return;
+	unsigned any = 0, all = 0xFF;
+	for (int i = 0; i < 8; i++) { any |= pat->pat[i]; all &= pat->pat[i]; }
+	if (any) QDPictStatsColor(gStats, port->fgColor);
+	if (all != 0xFF) QDPictStatsColor(gStats, port->bkColor);
+}
+
+// The shape opcodes are frame, paint, erase, invert and fill (the low nibble)
+static void note_shape(const struct QDPort *port, int kind, unsigned op, const QDPattern *fill)
+{
+	if (!gStats) return;
+	QDPictStatsShape(gStats, kind);
+	switch (op & 0xF) {
+		case 0: case 1: note_pattern(port, &port->penPat); break;
+		case 2: note_pattern(port, &port->bkPat); break;
+		case 4: note_pattern(port, fill); break;
+	}
+}
+
+static void note_text(const struct QDPort *port)
+{
+	if (!gStats) return;
+	QDPictStatsText(gStats, port->txFont, port->txFace, port->txSize);
+	QDPictStatsColor(gStats, port->fgColor);
+}
+
 struct reader { const uint8_t *p, *end; Boolean bad; };
 
 static unsigned u8(struct reader *r) { if (r->p + 1 > r->end) { r->bad = true; return 0; } return *r->p++; }
@@ -142,6 +177,11 @@ static Rect map_rect(const struct mapping *m, Rect r)
 }
 
 // Unpacks one PackBits row of `want` bytes (`unit` 1: bytes, 2: 16-bit words).
+// QUIRK: a row need not unpack to exactly the bytes it has. A repeat that goes past the end of the row is cut there, and a row
+// whose data ends before the row is full is no error: its other bytes stay as the row before left them. A literal run that goes
+// past the end is still refused. Not in Inside Macintosh. Evidence: black-box observation on Mac OS X 10.14.4 (i386, tier 2):
+// pictures with such repeats and short rows draw and leave QDError() at noErr. What the rest of a short row gets there follows
+// no rule we know: keeping the row before is a GUESS. Test: tests/src/qd_picture_row_length.c
 static Boolean unpack_row(struct reader *r, size_t rowBytes, uint8_t *out, size_t want, int unit)
 {
 	size_t count = rowBytes > 250 ? u16(r) : u8(r);
@@ -158,14 +198,14 @@ static Boolean unpack_row(struct reader *r, size_t rowBytes, uint8_t *out, size_
 			n += len;
 		} else if (flag != -128) {
 			size_t len = (size_t) (1 - flag);
-			if (r->p + unit > end || n + len * unit > want) return false;
-			for (size_t i = 0; i < len; i++, n += unit)
+			if (r->p + unit > end) return false;
+			for (size_t i = 0; i < len && n + unit <= want; i++, n += unit)
 				memcpy(out + n, r->p, unit);
 			r->p += unit;
 		}
 	}
 	r->p = end;
-	return n == want;
+	return true;
 }
 
 static Boolean pixels(struct reader *r, unsigned op, struct QDPort *port, const struct mapping *m)
@@ -199,6 +239,10 @@ static Boolean pixels(struct reader *r, unsigned op, struct QDPort *port, const 
 	}
 	if (pixelSize > gMeasuredDepth)
 		gMeasuredDepth = (short) pixelSize;
+	if (gStats) {
+		QDPictStatsShape(gStats, isPixMap ? kQDPictPixMap : kQDPictBitMap);
+		QDPictStatsDepth(gStats, (short) pixelSize);
+	}
 	Rect src = rect(r), dst = rect(r);
 	u16(r); // transfer mode: the picture is copied
 	if (op == 0x91 || op == 0x99 || op == 0x9B) skip(r, u16(r) - 2); // mask region
@@ -217,7 +261,7 @@ static Boolean pixels(struct reader *r, unsigned op, struct QDPort *port, const 
 		return false;
 	}
 	struct QDPort *t = PORT_FROM(tmp);
-	uint8_t *row = malloc(rowBytes * 4 + 8);
+	uint8_t *row = calloc(1, rowBytes * 4 + 8);
 	Boolean ok = row != NULL;
 	for (int y = 0; ok && y < height; y++) {
 		size_t want = rowBytes;
@@ -263,6 +307,7 @@ static Boolean pixels(struct reader *r, unsigned op, struct QDPort *port, const 
 				if (cmpCount == 4) alpha = row[x];
 				c.red = row[base + x] * 0x101; c.green = row[base + width + x] * 0x101; c.blue = row[base + 2 * width + x] * 0x101;
 			}
+			if (gStats) QDPictStatsColor(gStats, c);
 			out[0] = alpha; out[1] = c.red >> 8; out[2] = c.green >> 8; out[3] = c.blue >> 8;
 			out += 4;
 		}
@@ -279,10 +324,36 @@ static Boolean pixels(struct reader *r, unsigned op, struct QDPort *port, const 
 }
 
 
+// The Image Compression Manager of QuickTime decompresses the images of pictures: when QuickTime is installed, DrawPicture
+// hands the compressed image of a picture to it (Inside Macintosh: QuickTime, "Image Compression Manager", DecompressImage).
+// QuickDraw sits below QuickTime and is not linked with it (neither is the QD framework of Mac OS X 10.14, by its load
+// commands), so the two calls are looked up in QuickTime when the first such image is drawn. Without QuickTime the image
+// cannot be drawn.
+typedef OSErr (*DecompressImageProc)(Ptr data, Handle desc, PixMapHandle dst, const Rect *srcRect, const Rect *dstRect,
+	short mode, RgnHandle mask);
+typedef OSErr (*DescriptionToNativeProc)(Handle desc);
+static DecompressImageProc gDecompressImage;
+static DescriptionToNativeProc gDescriptionToNative;
+static pthread_once_t gICMOnce = PTHREAD_ONCE_INIT;
+
+static void findICM(void)
+{
+	void *quicktime = dlopen("/System/Library/Frameworks/QuickTime.framework/Versions/A/QuickTime", RTLD_LAZY | RTLD_LOCAL);
+	if (quicktime == NULL) return;
+	DecompressImageProc decompress = (DecompressImageProc) dlsym(quicktime, "DecompressImage");
+	DescriptionToNativeProc toNative = (DescriptionToNativeProc) dlsym(quicktime, "EndianImageDescription_BtoN");
+	if (decompress != NULL && toNative != NULL) {
+		gDecompressImage = decompress;
+		gDescriptionToNative = toNative;
+	}
+}
+
 // The QuickTime picture opcodes 0x8200 (CompressedQuickTime) and 0x8201 (UncompressedQuickTime): a record with the
 // transformation matrix, an optional matte, the transfer mode, the source rectangle, the accuracy, a mask region and
-// then an image description followed by the image data. An image of a format ImageIO reads is drawn at the source
-// rectangle; any other codec (or damage) makes the picture unsupported.
+// then an image description followed by the image data. The image description (big-endian in the picture) is put into a
+// handle in native byte order, and DecompressImage draws the image into a 32-bit world of the size of the source rectangle,
+// which is then drawn at the source rectangle; an image the Image Compression Manager cannot decompress (or damage) makes
+// the picture unsupported.
 static Boolean quicktime_image(struct reader *r, struct QDPort *port, const struct mapping *m)
 {
 	uint32_t size = u32(r);
@@ -300,7 +371,7 @@ static Boolean quicktime_image(struct reader *r, struct QDPort *port, const stru
 	skip(&b, matteSize);
 	skip(&b, maskSize);
 	uint32_t descriptionSize = u32(&b);
-	if (b.bad || descriptionSize < 46 || (size_t) (b.end - b.p) < descriptionSize - 4) return false;
+	if (b.bad || descriptionSize < 86 || (size_t) (b.end - b.p) < descriptionSize - 4) return false;
 	const uint8_t *description = b.p - 4;
 	b.p = description + 44;
 	uint32_t dataSize = u32(&b);
@@ -311,43 +382,94 @@ static Boolean quicktime_image(struct reader *r, struct QDPort *port, const stru
 	int width = src.right - src.left, height = src.bottom - src.top;
 	if (width <= 0 || height <= 0 || dataSize == 0) return false;
 
-	CFDataRef data = CFDataCreate(NULL, b.p, dataSize);
-	CGImageSourceRef source = data ? CGImageSourceCreateWithData(data, NULL) : NULL;
-	CGImageRef image = source ? CGImageSourceCreateImageAtIndex(source, 0, NULL) : NULL;
-	if (source) CFRelease(source);
-	if (data) CFRelease(data);
-	if (!image) return false;
+	pthread_once(&gICMOnce, findICM);
+	if (gDecompressImage == NULL) return false;
+
+	// the description with the data size that was found, in native byte order
+	Handle desc = NewHandle((Size) descriptionSize);
+	if (desc == NULL) return false;
+	memcpy(*desc, description, descriptionSize);
+	uint8_t *sizeField = (uint8_t *) *desc + 44;
+	sizeField[0] = dataSize >> 24; sizeField[1] = dataSize >> 16; sizeField[2] = dataSize >> 8; sizeField[3] = dataSize;
+	if (gDescriptionToNative(desc) != noErr) { DisposeHandle(desc); return false; }
 
 	GWorldPtr tmp = NULL;
 	Rect bounds;
 	SetRect(&bounds, 0, 0, width, height);
-	if (NewGWorld(&tmp, 32, &bounds, NULL, NULL, 0) != noErr) { CGImageRelease(image); return false; }
+	if (_QDNewSystemGWorld(&tmp, 32, &bounds) != noErr) { DisposeHandle(desc); return false; }
 	struct QDPort *t = PORT_FROM(tmp);
-	CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-	// the pixels of a port are 0xFF, red, green, blue in memory; the image is drawn over white
-	CGContextRef context = CGBitmapContextCreate(t->pixels, width, height, 8, t->rowBytes, space, kCGBitmapByteOrder32Big | kCGImageAlphaNoneSkipFirst);
-	CGColorSpaceRelease(space);
-	Boolean ok = context != NULL;
+	CGrafPtr savedPort;
+	GDHandle savedDevice;
+	GetGWorld(&savedPort, &savedDevice);
+	SetGWorld(tmp, NULL);
+	Boolean ok = gDecompressImage((Ptr) b.p, desc, GetGWorldPixMap(tmp), NULL, &bounds, srcCopy, NULL) == noErr;
+	SetGWorld(savedPort, savedDevice);
+	DisposeHandle(desc);
 	if (ok) {
-		CGContextSetRGBFillColor(context, 1, 1, 1, 1);
-		CGContextFillRect(context, CGRectMake(0, 0, width, height));
-		CGContextDrawImage(context, CGRectMake(0, 0, width, height), image);
-		CGContextRelease(context);
-		// the unused byte of the pixels (see gUnusedByteZero): Quartz has made it 0xFF
-		const uint8_t unused = imageUnusedByte();
-		if (unused != 0xFF) {
+		if (gStats) {
+			QDPictStatsShape(gStats, kQDPictPixMap);
+			QDPictStatsDepth(gStats, 32);
 			for (int y = 0; y < height; y++) {
-				uint8_t *p = (uint8_t *) t->pixels + (size_t) y * t->rowBytes;
-				for (int x = 0; x < width; x++)
-					p[4 * x] = unused;
+				const uint8_t *p = (const uint8_t *) t->pixels + (size_t) y * t->rowBytes;
+				for (int x = 0; x < width; x++, p += 4) {
+					RGBColor c = { (unsigned short) (p[1] * 0x101), (unsigned short) (p[2] * 0x101), (unsigned short) (p[3] * 0x101) };
+					QDPictStatsColor(gStats, c);
+				}
 			}
+		}
+		// the unused byte of the pixels (see gUnusedByteZero)
+		const uint8_t unused = imageUnusedByte();
+		for (int y = 0; y < height; y++) {
+			uint8_t *p = (uint8_t *) t->pixels + (size_t) y * t->rowBytes;
+			for (int x = 0; x < width; x++)
+				p[4 * x] = unused;
 		}
 		Rect target = map_rect(m, src), from = bounds;
 		CopyBits((const BitMap *) &t->pixMap, (const BitMap *) &port->pixMap, &from, &target, 0, NULL);
 	}
 	DisposeGWorld(tmp);
-	CGImageRelease(image);
 	return ok;
+}
+
+/* Passes over an operation that draws nothing here, by the data size that the table of picture opcodes gives it (Imaging With
+   QuickDraw, appendix A, "Picture Opcodes"): the reserved opcodes, which a later system or another program may have written, and
+   the state of text and highlighting that is not implemented (PnLocHFrac, ChExtra, HiliteMode, HiliteColor, lineJustify,
+   glyphState). Opcodes $0017 to $0019 have no size in the table. False for an opcode that this does not know how to pass over. */
+static bool pass_over(struct reader *r, unsigned op)
+{
+	uint32_t n;
+
+	if (op == 0x001C || (op >= 0x003D && op <= 0x003F) || (op >= 0x004D && op <= 0x004F) || (op >= 0x005D && op <= 0x005F)
+		|| (op >= 0x007D && op <= 0x007F) || (op >= 0x008D && op <= 0x008F) || (op >= 0x00B0 && op <= 0x00CF)
+		|| (op >= 0x8000 && op <= 0x80FF))
+		n = 0;
+	else if (op == 0x0015 || op == 0x0016)
+		n = 2;
+	else if (op >= 0x006D && op <= 0x006F)
+		n = 4;
+	else if (op == 0x001D)
+		n = 6;
+	else if ((op >= 0x0035 && op <= 0x0037) || (op >= 0x0045 && op <= 0x0047) || (op >= 0x0055 && op <= 0x0057))
+		n = 8;
+	else if (op >= 0x0065 && op <= 0x0067)
+		n = 12;
+	else if ((op >= 0x0024 && op <= 0x0027) || (op >= 0x002D && op <= 0x002F) || (op >= 0x0092 && op <= 0x0097)
+		|| (op >= 0x009C && op <= 0x009F) || (op >= 0x00A2 && op <= 0x00AF))
+		n = u16(r);
+	else if ((op >= 0x0075 && op <= 0x0077) || (op >= 0x0085 && op <= 0x0087)) {
+		/* a polygon or a region: its size counts the size word */
+		n = u16(r);
+		if (n < 2)
+			return false;
+		n -= 2;
+	} else if ((op >= 0x00D0 && op <= 0x00FE) || (op >= 0x8100 && op <= 0x81FF) || (op >= 0x8202 && op <= 0xFFFF))
+		n = u32(r);
+	else if (op >= 0x0100 && op <= 0x7FFF && op != 0x02FF && op != 0x0C00)
+		n = 2 * (op >> 8);
+	else
+		return false;
+	skip(r, n);
+	return !r->bad;
 }
 
 static QDErr play(const uint8_t *data, size_t size, const Rect *dstRect)
@@ -362,6 +484,7 @@ static QDErr play(const uint8_t *data, size_t size, const Rect *dstRect)
 	if (version1) skip(&r, 2);
 	else if (u16(&r) != 0x0011 || u16(&r) != 0x02FF) return kQDPictUnsupportedOpcode;
 	Point pen = {0, 0};
+	Point textAt = {0, 0};  // the initial PICT text location; DHText, DVText and DHDVText offset it
 	CQDProcsPtr procs = port->grafProcs;
 	short ovalH = 0, ovalW = 0;   // OvSize, for the round rectangles
 	QDPattern fill;
@@ -378,15 +501,34 @@ static QDErr play(const uint8_t *data, size_t size, const Rect *dstRect)
 		switch (op) {
 			case 0x0000: case 0x001E: break;                        // NOP, DefHilite
 			case 0x001F: skip(&r, 6); break;                        // OpColor: the color of the blend modes
-			case 0x0010: skip(&r, 8); break;                        // TxRatio: the scale of the text, which is skipped
+			case 0x0010: skip(&r, 8); break;                        // TxRatio: the scale of text (not yet implemented)
 			case 0x000B: ovalH = (short) u16(&r); ovalW = (short) u16(&r); break;   // OvSize
 			case 0x0006: case 0x000E: case 0x000F: skip(&r, 4); break; // SpExtra, OvSize, the color constants: no effect on the playback
 			case 0x00FF: return noErr;                              // OpEndPic
-			case 0x0C00:                                            // HeaderOp
-				skip(&r, 24);
+			case 0x0C00: {                                          // HeaderOp
+				if (gStats && r.end - r.p >= 24 && (int16_t) ((r.p[0] << 8) | r.p[1]) == -2) {
+					struct reader h = {r.p + 4, r.end, false};
+					Fixed hRes = (Fixed) u32(&h), vRes = (Fixed) u32(&h);
+					Rect source = rect(&h);
+					QDPictStatsHeader(gStats, hRes, vRes, &source);
+				}
+				// The extended version 2 header (version -2, OpenCPicture and OpenPicture): resolutions and the optimal
+				// source rectangle, in whose coordinates the operations that follow are.
+				short headerVersion = (short) u16(&r);
+				skip(&r, 10);
+				Rect source = rect(&r);
+				skip(&r, 4);
+				// QUIRK: the source rectangle fills the destination rectangle; picFrame (that rectangle at 72 dpi, as
+				// recorded) plays no part, not even when the application has changed it. Not said in Inside Macintosh,
+				// which has DrawPicture scale picFrame into the destination. Evidence: black-box observation on Mac OS X
+				// 10.14.4 (tier 2) with OpenCPicture at 144 and 72 dpi and OpenPicture.
+				// Test: tests/src/qd_picture_source_rect.c
+				if (headerVersion == -2 && !r.bad && source.right > source.left && source.bottom > source.top)
+					m.frame = source;
 				if (procs && procs->opcodeProc) procs->opcodeProc(&m.frame, &m.dst, 0x0C00, 0x02FF);
 				else StdOpcode(&m.frame, &m.dst, 0x0C00, 0x02FF);
 				break;
+			}
 			case 0x0001: { unsigned n = u16(&r); skip(&r, n - 2); break; } // Clip: the frame clips
 			case 0x0003: TextFont((short) u16(&r)); break;
 			case 0x0004: TextFace((StyleParameter) u8(&r)); break;
@@ -399,17 +541,18 @@ static QDErr play(const uint8_t *data, size_t size, const Rect *dstRect)
 			case 0x000A: for (int i = 0; i < 8; i++) fill.pat[i] = (UInt8) u8(&r); break;
 			case 0x001A: { RGBColor c; c.red = u16(&r); c.green = u16(&r); c.blue = u16(&r); RGBForeColor(&c); break; }
 			case 0x001B: { RGBColor c; c.red = u16(&r); c.green = u16(&r); c.blue = u16(&r); RGBBackColor(&c); break; }
-			case 0x0020: { Point a = point(&r), b = point(&r); MoveTo(mx(&m, a.h), my(&m, a.v)); LineTo(mx(&m, b.h), my(&m, b.v)); pen = b; break; }
-			case 0x0021: { Point b = point(&r); MoveTo(mx(&m, pen.h), my(&m, pen.v)); LineTo(mx(&m, b.h), my(&m, b.v)); pen = b; break; }
-			case 0x0022: { Point a = point(&r); int dh = (int8_t) u8(&r), dv = (int8_t) u8(&r); MoveTo(mx(&m, a.h), my(&m, a.v)); LineTo(mx(&m, a.h + dh), my(&m, a.v + dv)); pen.h = a.h + dh; pen.v = a.v + dv; break; }
-			case 0x0023: { int dh = (int8_t) u8(&r), dv = (int8_t) u8(&r); MoveTo(mx(&m, pen.h), my(&m, pen.v)); LineTo(mx(&m, pen.h + dh), my(&m, pen.v + dv)); pen.h += dh; pen.v += dv; break; }
-			case 0x0030: { Rect x = map_rect(&m, rect(&r)); FrameRect(&x); break; }
-			case 0x0031: { Rect x = map_rect(&m, rect(&r)); PaintRect(&x); break; }
-			case 0x0032: { Rect x = map_rect(&m, rect(&r)); EraseRect(&x); break; }
-			case 0x0033: { Rect x = map_rect(&m, rect(&r)); InvertRect(&x); break; }
-			case 0x0034: { Rect x = map_rect(&m, rect(&r)); FillRect(&x, &fill); break; }
+			case 0x0020: { Point a = point(&r), b = point(&r); note_shape(port, kQDPictLine, 0, &fill); MoveTo(mx(&m, a.h), my(&m, a.v)); LineTo(mx(&m, b.h), my(&m, b.v)); pen = b; break; }
+			case 0x0021: { Point b = point(&r); note_shape(port, kQDPictLine, 0, &fill); MoveTo(mx(&m, pen.h), my(&m, pen.v)); LineTo(mx(&m, b.h), my(&m, b.v)); pen = b; break; }
+			case 0x0022: { Point a = point(&r); int dh = (int8_t) u8(&r), dv = (int8_t) u8(&r); note_shape(port, kQDPictLine, 0, &fill); MoveTo(mx(&m, a.h), my(&m, a.v)); LineTo(mx(&m, a.h + dh), my(&m, a.v + dv)); pen.h = a.h + dh; pen.v = a.v + dv; break; }
+			case 0x0023: { int dh = (int8_t) u8(&r), dv = (int8_t) u8(&r); note_shape(port, kQDPictLine, 0, &fill); MoveTo(mx(&m, pen.h), my(&m, pen.v)); LineTo(mx(&m, pen.h + dh), my(&m, pen.v + dv)); pen.h += dh; pen.v += dv; break; }
+			case 0x0030: { Rect x = map_rect(&m, rect(&r)); note_shape(port, kQDPictRect, op, &fill); FrameRect(&x); break; }
+			case 0x0031: { Rect x = map_rect(&m, rect(&r)); note_shape(port, kQDPictRect, op, &fill); PaintRect(&x); break; }
+			case 0x0032: { Rect x = map_rect(&m, rect(&r)); note_shape(port, kQDPictRect, op, &fill); EraseRect(&x); break; }
+			case 0x0033: { Rect x = map_rect(&m, rect(&r)); note_shape(port, kQDPictRect, op, &fill); InvertRect(&x); break; }
+			case 0x0034: { Rect x = map_rect(&m, rect(&r)); note_shape(port, kQDPictRect, op, &fill); FillRect(&x, &fill); break; }
 			case 0x0040: case 0x0041: case 0x0042: case 0x0043: case 0x0044: {   // round rectangles
 				Rect x = map_rect(&m, rect(&r));
+				note_shape(port, kQDPictRRect, op, &fill);
 				short ow = scaled_size(&m, ovalW, true), oh = scaled_size(&m, ovalH, false);
 				switch (op) {
 					case 0x0040: FrameRoundRect(&x, ow, oh); break;
@@ -422,6 +565,7 @@ static QDErr play(const uint8_t *data, size_t size, const Rect *dstRect)
 			}
 			case 0x0050: case 0x0051: case 0x0052: case 0x0053: case 0x0054: {   // ovals
 				Rect x = map_rect(&m, rect(&r));
+				note_shape(port, kQDPictOval, op, &fill);
 				switch (op) {
 					case 0x0050: FrameOval(&x); break;
 					case 0x0051: PaintOval(&x); break;
@@ -434,6 +578,7 @@ static QDErr play(const uint8_t *data, size_t size, const Rect *dstRect)
 			case 0x0060: case 0x0061: case 0x0062: case 0x0063: case 0x0064: {   // arcs
 				Rect x = map_rect(&m, rect(&r));
 				short start = (short) u16(&r), arc = (short) u16(&r);
+				note_shape(port, kQDPictArc, op, &fill);
 				switch (op) {
 					case 0x0060: FrameArc(&x, start, arc); break;
 					case 0x0061: PaintArc(&x, start, arc); break;
@@ -443,12 +588,51 @@ static QDErr play(const uint8_t *data, size_t size, const Rect *dstRect)
 				}
 				break;
 			}
-			case 0x0028: skip(&r, 4); skip(&r, u8(&r)); break;  // LongText
-			case 0x0029: case 0x002A: skip(&r, 1); skip(&r, u8(&r)); break; // DHText, DVText
-			case 0x002B: skip(&r, 2); skip(&r, u8(&r)); break;  // DHDVText
-			case 0x002C: { unsigned n = u16(&r); skip(&r, n); break; }        // fontName
+			case 0x0028: {                                                   // LongText
+				textAt = point(&r);
+				unsigned n = u8(&r);
+				const uint8_t *text = r.p;
+				skip(&r, n);
+				if (!r.bad) { note_text(port); MoveTo(mx(&m, textAt.h), my(&m, textAt.v)); DrawText(text, 0, (short) n); }
+				break;
+			}
+			case 0x0029: {                                                   // DHText
+				unsigned dh = u8(&r), n = u8(&r);
+				const uint8_t *text = r.p;
+				skip(&r, n);
+				textAt.h += dh;
+				if (!r.bad) { note_text(port); MoveTo(mx(&m, textAt.h), my(&m, textAt.v)); DrawText(text, 0, (short) n); }
+				break;
+			}
+			case 0x002A: {                                                   // DVText
+				unsigned dv = u8(&r), n = u8(&r);
+				const uint8_t *text = r.p;
+				skip(&r, n);
+				textAt.v += dv;
+				if (!r.bad) { note_text(port); MoveTo(mx(&m, textAt.h), my(&m, textAt.v)); DrawText(text, 0, (short) n); }
+				break;
+			}
+			case 0x002B: {                                                   // DHDVText
+				unsigned dh = u8(&r), dv = u8(&r), n = u8(&r);
+				const uint8_t *text = r.p;
+				skip(&r, n);
+				textAt.h += dh;
+				textAt.v += dv;
+				if (!r.bad) { note_text(port); MoveTo(mx(&m, textAt.h), my(&m, textAt.v)); DrawText(text, 0, (short) n); }
+				break;
+			}
+			case 0x002C: {                                                   // fontName: the old font number and the name
+				unsigned n = u16(&r);
+				const uint8_t *bytes = r.p;
+				skip(&r, n);
+				if (gStats && !r.bad && n >= 3 && 3u + bytes[2] <= n)
+					QDPictStatsFontName(gStats, (short) (bytes[0] << 8 | bytes[1]), bytes + 2);
+				break;
+			}
 			case 0x00A0: {                                                    // ShortComment
 				short kind = (short) u16(&r);
+				if (gStats && !r.bad) QDPictStatsComment(gStats, kind);
+				if (!r.bad) QDMatchPictureComment(kind, 0, NULL);
 				if (procs && procs->commentProc) procs->commentProc(kind, 0, NULL);
 				else StdComment(kind, 0, NULL);
 				break;
@@ -459,7 +643,10 @@ static QDErr play(const uint8_t *data, size_t size, const Rect *dstRect)
 				const uint8_t *bytes = r.p;
 				skip(&r, n);
 				if (r.bad) break;
-				Handle h = NewHandle((Size) n);
+				if (gStats) QDPictStatsComment(gStats, kind);
+				QDMatchPictureComment(kind, n, bytes);
+				// the comment's data goes to the program's comment procedure, which reads it
+				Handle h = _RecordNewMMHandle(n);
 				if (!h) return cNoMemErr;
 				if (n) memcpy(*h, bytes, n);
 				if (procs && procs->commentProc) procs->commentProc(kind, (short) n, h);
@@ -472,9 +659,17 @@ static QDErr play(const uint8_t *data, size_t size, const Rect *dstRect)
 				break;
 			case 0x8200: case 0x8201:
 				if (!quicktime_image(&r, port, &m)) return kQDPictUnsupportedOpcode;
+				// QUIRK: nothing that follows a CompressedQuickTime record in a picture is drawn: not the text that pictures
+				// made with QuickTime carry for readers without it ("... decompressor are needed to see this picture"), not
+				// shapes, not a second image. What came before the record stays. Not documented. Evidence: black-box
+				// observation on Mac OS X 10.14.4 (tier 2) with pictures made up of these records, rectangles and text.
+				// Test: tests/src/qd_picture_quicktime.c
+				if (op == 0x8200) return noErr;
 				break;
 			default:
-				return kQDPictUnsupportedOpcode;
+				if (!pass_over(&r, op))
+					return kQDPictUnsupportedOpcode;
+				break;
 		}
 	}
 	return kQDPictUnsupportedOpcode;
@@ -540,12 +735,54 @@ PicHandle OpenPicture(const Rect *picFrame)
 	return OpenCPicture(&params);
 }
 
+// The frame of a picture as a rectangle in the byte order of the program: the picture's own data, picFrame with it, is big-endian
+// (the picture format, Inside Macintosh: Imaging With QuickDraw, appendix A; Mojave 10.14.4 i386 reads it so too). Returns outRect.
+Rect *QDGetPictureBounds(PicHandle picH, Rect *outRect)
+{
+	if (!outRect)
+		return NULL;
+	memset(outRect, 0, sizeof(*outRect));
+	if (!picH || !*picH || _RecordGetMMHandleSize((Handle) picH) < (Size) (2 + sizeof(Rect))) {
+		gQDError = paramErr;
+		return outRect;
+	}
+	const uint8_t *frame = (const uint8_t *) *picH + 2;   // after picSize
+	short sides[4];
+
+	for (int i = 0; i < 4; i++)
+		sides[i] = (short) (frame[2 * i] << 8 | frame[2 * i + 1]);
+	SetRect(outRect, sides[1], sides[0], sides[3], sides[2]);
+	return outRect;
+}
+
 void KillPicture(PicHandle myPicture)
 {
 	if (myPicture)
 		_RecordDisposeMMHandle((Handle) myPicture);
 }
 
+
+QDErr QDPictPlayForStats(PicHandle pic, struct QDPictStats *s)
+{
+	if (!pic || !*pic)
+		return paramErr;
+	GWorldPtr scratch = NULL;
+	Rect bounds = { 0, 0, 1, 1 };
+	if (_QDNewSystemGWorld(&scratch, 32, &bounds) != noErr)
+		return cNoMemErr;
+	GrafPtr saved = gCurrentPort;
+	QDErr savedError = gQDError;
+	short savedDepth = gMeasuredDepth;
+	gCurrentPort = (GrafPtr) scratch;
+	gStats = s;
+	QDErr err = play((const uint8_t *) *pic, (size_t) _RecordGetMMHandleSize((Handle) pic), &bounds);
+	gStats = NULL;
+	gMeasuredDepth = savedDepth;
+	gCurrentPort = saved;
+	gQDError = savedError;
+	DisposeGWorld(scratch);
+	return err;
+}
 
 // Not an Apple API, and exported on purpose: the pixel depth of the deepest pixel map (bit map: 1) that a picture
 // draws, for the graphics importer of picture files, which reports it in its image description. 0 for a picture
@@ -560,7 +797,7 @@ short _QDPictureGetPixelDepth(QDPicHandle pic)
 		return 0;
 	GWorldPtr scratch = NULL;
 	Rect bounds = { 0, 0, height, width };
-	if (NewGWorld(&scratch, 32, &bounds, NULL, NULL, 0) != noErr)
+	if (_QDNewSystemGWorld(&scratch, 32, &bounds) != noErr)
 		return 0;
 	GrafPtr saved = gCurrentPort;
 	QDErr savedError = gQDError;
@@ -572,6 +809,152 @@ short _QDPictureGetPixelDepth(QDPicHandle pic)
 	gQDError = savedError;
 	DisposeGWorld(scratch);
 	return depth;
+}
+
+struct QDPict {
+	atomic_uint refCount;
+	CFDataRef data;
+	size_t offset;
+	Rect frame;
+	float xRes, yRes;
+};
+
+static Boolean readPictureHeader(const uint8_t *bytes, size_t size, QDPictRef picture)
+{
+	if (size < 12)
+		return false;
+	struct reader r = { bytes, bytes + size, false };
+	u16(&r);
+	Rect frame = rect(&r);
+	unsigned version = u16(&r);
+	if (version != 0x1101 && (version != 0x0011 || u16(&r) != 0x02FF))
+		return false;
+	if (r.bad || frame.left > frame.right || frame.top > frame.bottom)
+		return false;
+	picture->frame = frame;
+	picture->xRes = picture->yRes = 72;
+	if (version == 0x0011 && r.end - r.p >= 26 && u16(&r) == 0x0C00 && (SInt16) u16(&r) == -2) {
+		skip(&r, 2);
+		picture->xRes = (Fixed) u32(&r) / 65536.0f;
+		picture->yRes = (Fixed) u32(&r) / 65536.0f;
+	}
+	return true;
+}
+
+QDPictRef QDPictCreateWithProvider(CGDataProviderRef provider)
+{
+	if (!provider)
+		return NULL;
+	CFDataRef data = CGDataProviderCopyData(provider);
+	if (!data)
+		return NULL;
+	QDPictRef picture = calloc(1, sizeof(*picture));
+	if (!picture) {
+		CFRelease(data);
+		return NULL;
+	}
+	size_t size = (size_t) CFDataGetLength(data);
+	const uint8_t *bytes = CFDataGetBytePtr(data);
+	// A PICT file can prefix the picture data with a 512-byte file header.
+	if (!readPictureHeader(bytes, size, picture)) {
+		const size_t headerSize = 512;
+		if (size <= headerSize || !readPictureHeader(bytes + headerSize, size - headerSize, picture)) {
+			CFRelease(data);
+			free(picture);
+			return NULL;
+		}
+		picture->offset = headerSize;
+	}
+	atomic_init(&picture->refCount, 1);
+	picture->data = data;
+	return picture;
+}
+
+QDPictRef QDPictCreateWithURL(CFURLRef url)
+{
+	if (!url)
+		return NULL;
+	CGDataProviderRef provider = CGDataProviderCreateWithURL(url);
+	if (!provider)
+		return NULL;
+	QDPictRef picture = QDPictCreateWithProvider(provider);
+	CGDataProviderRelease(provider);
+	return picture;
+}
+
+QDPictRef QDPictRetain(QDPictRef pictRef)
+{
+	if (pictRef)
+		atomic_fetch_add_explicit(&pictRef->refCount, 1, memory_order_relaxed);
+	return pictRef;
+}
+
+void QDPictRelease(QDPictRef pictRef)
+{
+	if (pictRef && atomic_fetch_sub_explicit(&pictRef->refCount, 1, memory_order_acq_rel) == 1) {
+		CFRelease(pictRef->data);
+		free(pictRef);
+	}
+}
+
+CGRect QDPictGetBounds(QDPictRef pictRef)
+{
+	if (!pictRef)
+		return CGRectZero;
+	Rect r = pictRef->frame;
+	return CGRectMake(r.left, r.top, r.right - r.left, r.bottom - r.top);
+}
+
+void QDPictGetResolution(QDPictRef pictRef, float *xRes, float *yRes)
+{
+	if (!pictRef)
+		return;
+	if (xRes)
+		*xRes = pictRef->xRes;
+	if (yRes)
+		*yRes = pictRef->yRes;
+}
+
+OSStatus QDPictDrawToCGContext(CGContextRef ctx, CGRect destination, QDPictRef pictRef)
+{
+	if (!ctx || !pictRef)
+		return paramErr;
+	int width = pictRef->frame.right - pictRef->frame.left;
+	int height = pictRef->frame.bottom - pictRef->frame.top;
+	if (width == 0 || height == 0 || CGRectIsEmpty(destination))
+		return noErr;
+	if (width > INT16_MAX || height > INT16_MAX)
+		return paramErr;
+	Rect bounds;
+	SetRect(&bounds, 0, 0, (short) width, (short) height);
+	GWorldPtr world;
+	OSStatus status = _QDNewSystemGWorld(&world, 32, &bounds);
+	if (status != noErr)
+		return status;
+
+	GrafPtr saved = gCurrentPort;
+	QDErr savedError = gQDError;
+	gCurrentPort = (GrafPtr) world;
+	status = play(CFDataGetBytePtr(pictRef->data) + pictRef->offset,
+		(size_t) CFDataGetLength(pictRef->data) - pictRef->offset, &bounds);
+	gCurrentPort = saved;
+	gQDError = savedError;
+	if (status == noErr) {
+		CGContextRef raster;
+		status = CreateCGContextForPort(world, &raster);
+		if (status == noErr) {
+			CGImageRef image = CGBitmapContextCreateImage(raster);
+			if (image) {
+				CGContextDrawImage(ctx, destination, image);
+				CGImageRelease(image);
+			} else {
+				status = memFullErr;
+			}
+			CGContextRelease(raster);
+		}
+	}
+	DisposeGWorld(world);
+	return status;
 }
 
 #endif /* !__LP64__ */

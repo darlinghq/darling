@@ -13,6 +13,9 @@
 	.set _Close, 0xA001
 	.set LNEW, 0x0044
 	.set LDISPOSE, 0x0028
+	.set LADDROW, 0x0008
+	.set LCLICK, 0x0018
+	.set LLASTCLICK, 0x0040
 
 	.set JT_OFFSET, 32
 	.set JT_ENTRIES, 1
@@ -40,7 +43,8 @@
 	.set R_LISTARG, 12		| long: the list the definition got
 	.set R_RECT, 16			| 8 bytes: the cell rectangle it got (cell 0,0: 10,10 to 26,110)
 	.set R_CLOSED, 24		| word: 1 if the definition got lCloseMsg when the list was disposed of
-	.set RECORD_SIZE, 28
+	.set R_LASTCLICK, 28		| long: LLastClick after an LClick on the second row (v 1, h 0)
+	.set RECORD_SIZE, 32
 	.set RECORD_MAGIC, 0x4C535432
 
 	.set PB_SIZE, 128

@@ -43,6 +43,7 @@ NSString *const MPMediaItemPropertyRating = @"rating";
 NSString *const MPMediaItemPropertyTitle = @"title";
 
 NSString *const MPNowPlayingInfoPropertyElapsedPlaybackTime = @"MPNowPlayingInfoPropertyElapsedPlaybackTime";
+NSString *const MPNowPlayingInfoPropertyCurrentPlaybackDate = @"MPNowPlayingInfoPropertyCurrentPlaybackDate";
 NSString *const MPNowPlayingInfoPropertyMediaType = @"MPNowPlayingInfoPropertyMediaType";
 NSString *const MPNowPlayingInfoPropertyPlaybackProgress = @"MPNowPlayingInfoPropertyPlaybackProgress";
 NSString *const MPNowPlayingInfoPropertyPlaybackRate = @"MPNowPlayingInfoPropertyPlaybackRate";
@@ -712,6 +713,13 @@ static void MPMediaRemoteAtExit(void) {
     }
     return self;
 }
+
+@end
+
+// The service never sends a rating command, so no such event is made here.
+@implementation MPRatingCommandEvent
+
+@synthesize rating = _rating;
 
 @end
 

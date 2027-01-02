@@ -31,12 +31,21 @@
 - (instancetype)initWithWhite:(CGFloat)white alpha:(CGFloat)alpha;
 - (instancetype)initWithCGColor:(CGColorRef)color;
 
-+ (UIColor *)blackColor;
-+ (UIColor *)whiteColor;
-+ (UIColor *)clearColor;
-+ (UIColor *)redColor;
-+ (UIColor *)greenColor;
-+ (UIColor *)blueColor;
+@property (class, nonatomic, readonly) UIColor *blackColor;
+@property (class, nonatomic, readonly) UIColor *whiteColor;
+@property (class, nonatomic, readonly) UIColor *clearColor;
+@property (class, nonatomic, readonly) UIColor *redColor;
+@property (class, nonatomic, readonly) UIColor *greenColor;
+@property (class, nonatomic, readonly) UIColor *blueColor;
+@property (class, nonatomic, readonly) UIColor *darkGrayColor;
+@property (class, nonatomic, readonly) UIColor *lightGrayColor;
+@property (class, nonatomic, readonly) UIColor *grayColor;
+@property (class, nonatomic, readonly) UIColor *cyanColor;
+@property (class, nonatomic, readonly) UIColor *yellowColor;
+@property (class, nonatomic, readonly) UIColor *magentaColor;
+@property (class, nonatomic, readonly) UIColor *orangeColor;
+@property (class, nonatomic, readonly) UIColor *purpleColor;
+@property (class, nonatomic, readonly) UIColor *brownColor;
 
 - (UIColor *)colorWithAlphaComponent:(CGFloat)alpha;
 
@@ -45,14 +54,18 @@
 @property (nonatomic, readonly) CGFloat blueComponent;
 @property (nonatomic, readonly) CGFloat alphaComponent;
 
-@property (nonatomic, readonly) CGColorRef CGColor;
+@property (nonatomic, readonly, nonnull) CGColorRef CGColor;
 
 - (BOOL)getRed:(CGFloat *)red green:(CGFloat *)green blue:(CGFloat *)blue alpha:(CGFloat *)alpha;
 - (BOOL)getWhite:(CGFloat *)white alpha:(CGFloat *)alpha;
 
 - (void)set;
 - (void)setFill;
+- (void)setStroke;
 
+@end
+
+@interface UIColor (UINibCoding) <NSSecureCoding>
 @end
 
 #endif /* UIKIT_UIColor_H */

@@ -60,6 +60,8 @@ typedef NS_ENUM(NSInteger, DPScope) {
 @property (copy) NSString *help;
 // What applies while the key is not set, as the popup's first item reads it ("Off", "Automatic").
 @property (copy) NSString *defaultText;
+// The whole title of the popup's first item, when it is not "Default (defaultText)".
+@property (copy) NSString *defaultTitle;
 // DPKindBool, DPKindChoice: the values and their titles (a boolean has none).
 @property (copy) NSArray<NSString *> *choices;
 @property (copy) NSArray<NSString *> *choiceTitles;
@@ -85,7 +87,8 @@ typedef NS_ENUM(NSInteger, DPScope) {
 - (NSString *)textForValue:(id)value;
 - (id)valueForText:(NSString *)text error:(NSString **)error;
 
-// For booleans and choices: the index in a popup (0 is the default, then the choices) and back.
+// For booleans and choices: the index in a popup (0 is the default, then the choices) and back. A
+// choice that is stored as a number (`defaults write ... -int`) is found by its decimal text.
 - (NSInteger)popupIndexForValue:(id)value;
 - (id)valueForPopupIndex:(NSInteger)index;
 - (NSArray<NSString *> *)popupTitles;

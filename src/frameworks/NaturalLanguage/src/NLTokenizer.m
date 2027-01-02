@@ -170,7 +170,7 @@ static void NLTokenizerTokensMeetingRange(NSString *string, NLTokenUnit unit, NS
 }
 
 - (void)enumerateTokensInRange:(NSRange)range
-                    usingBlock:(void (^)(NSRange tokenRange, NLTokenizerAttributes flags, BOOL *stop))block
+                    usingBlock:(void (NS_NOESCAPE ^)(NSRange tokenRange, NLTokenizerAttributes flags, BOOL *stop))block
 {
     if (!block) {
         return;

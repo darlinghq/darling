@@ -6,6 +6,9 @@ remove_sdk_framework(PackageKit
 
 add_definitions(-fobjc-arc)
 
+# Install requests run the installer engine
+include_directories(${CMAKE_SOURCE_DIR}/src/external/installer/src/engine)
+
 set(pk_sources
 	src/functions.c
 	src/PKAddExtendedAttributesInstallOperation.m
@@ -170,5 +173,6 @@ add_framework(PackageKit
 		xar
 		archive
 		lzma
+		darling-installer
 )
 

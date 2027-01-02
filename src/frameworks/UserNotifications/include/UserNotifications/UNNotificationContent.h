@@ -32,6 +32,10 @@ typedef NS_ENUM(NSUInteger, UNNotificationInterruptionLevel) {
     UNNotificationInterruptionLevelCritical = 3
 };
 
+/* Adopted by the intents that describe a communication (macOS 12). */
+@protocol UNNotificationContentProviding <NSObject>
+@end
+
 @interface UNNotificationContent : NSObject <NSCopying, NSMutableCopying, NSSecureCoding> {
 @package
     NSArray<UNNotificationAttachment *> *_attachments;
@@ -68,6 +72,8 @@ typedef NS_ENUM(NSUInteger, UNNotificationInterruptionLevel) {
 @property(readonly, copy) NSString *targetContentIdentifier;
 @property(readonly) double relevanceScore;
 @property(readonly, copy) NSString *filterCriteria;
+
+- (UNNotificationContent *)contentByUpdatingWithProvider:(id<UNNotificationContentProviding>)provider error:(NSError **)outError;
 
 @end
 

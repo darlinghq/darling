@@ -22,14 +22,17 @@ except OSError:
 if len(data) != 32:
     bad.append("the result record is %d bytes, not 32 (the application did not reach its end)" % len(data))
 else:
-    magic, rgn, pin, pout, pin2, pout2, left, cin, cout = struct.unpack(">4sLHHHHHHH", data[:22])
+    magic, rgn, pin, pout, pin2, pout2, left, cin, cout, defined, din, dcorner, dright = struct.unpack(">4sLHHHHHHHLHHH", data)
     if magic != b"RGNC":
         bad.append("bad magic %r" % magic)
-    want = dict(pin=1, pout=0, pin2=1, pout2=0, left=112, cin=1, cout=0)
-    got = dict(pin=pin, pout=pout, pin2=pin2, pout2=pout2, left=left, cin=cin, cout=cout)
+    want = dict(pin=1, pout=0, pin2=1, pout2=0, left=112, cin=1, cout=0, din=1, dcorner=0, dright=53)
+    got = dict(pin=pin, pout=pout, pin2=pin2, pout2=pout2, left=left, cin=cin, cout=cout,
+               din=din, dcorner=dcorner, dright=dright)
     for k in want:
         if got[k] != want[k]:
             bad.append("%s is %d, expected %d (region handle 0x%08X) with %s-bit addressing" % (k, got[k], want[k], rgn, bits))
+    if defined == 0:
+        bad.append("NewRgn returned NIL for the region defined by drawing")
 if bad:
     print("FAIL: rgncl1")
     for b in bad:

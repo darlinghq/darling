@@ -18,7 +18,24 @@
 */
 
 #include <Foundation/Foundation.h>
+#import <AVFoundation/AVAssetExportSession.h>
+#include <pthread.h>
 
-@interface AVAssetExportSessionInternal : NSObject
+@interface AVAssetExportSessionInternal : NSObject {
+@public
+	AVAsset *asset;
+	AVFileType outputFileType;
+	NSURL *outputURL;
+	BOOL optimize;
+	CMTimeRange timeRange;
+	long long fileLengthLimit;
+	NSArray *metadata;
+	AVAudioMix *audioMix;
+	AVVideoComposition *videoComposition;
+	pthread_mutex_t lock; // protects the rest
+	AVAssetExportSessionStatus status;
+	NSError *error;
+	float progress;
+}
 
 @end

@@ -8,7 +8,7 @@ seg1_start:
 	.word 0, 1
 main:
 	lea G_RECORD(a5),a0
-	moveq #RECORD_SIZE / 4,d0
+	moveq #RECORD_SIZE / 4 - 1,d0
 1:	clr.l (a0)+
 	dbra d0,1b
 	move.l #RECORD_MAGIC,G_RECORD + R_MAGIC(a5)
@@ -55,6 +55,18 @@ main:
 	move.b d0,G_RECORD + R_EQ + 1(a5)
 
 	move.w #4,G_RECORD + R_STAGE(a5)
+	| PtToAngle uses the proportions of the rectangle: cardinal points and its top-right corner.
+	lea angle_points(pc),a0
+	lea G_RECORD + R_ANGLES(a5),a1
+	moveq #4,d0
+10:	pea angle_rect(pc)
+	move.l (a0)+,-(sp)
+	move.l a1,-(sp)
+	.word _PtToAngle
+	addq.l #2,a1
+	dbra d0,10b
+
+	move.w #5,G_RECORD + R_STAGE(a5)
 	bsr write_result
 	.word _ExitToShell
 
@@ -100,3 +112,6 @@ set_name:
 	.even
 result_name:	.byte 10
 	.ascii "PT1.result"
+	.even
+angle_rect:	.word 0, 0, 40, 100
+angle_points:	.long 0x00000032, 0x00140064, 0x00280032, 0x00140000, 0x00000064

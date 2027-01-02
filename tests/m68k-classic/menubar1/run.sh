@@ -24,6 +24,9 @@ rm -f "$WORK"/MBAR1.out
 cd "$WORK"
 # (the first command after the container stopped can fail while it starts)
 darling shell true > /dev/null 2>&1 || sleep 3
+# the screen is pinned to 512x342: its SIZE resource makes Automatic give a 68k program 640x480 (classic_screen.h, GUESS S2)
+darling shell defaults write org.darlinghq.classic ClassicScreenSize -string 512x342 > /dev/null 2>&1 || { echo "FAIL: menubar1: the screen size cannot be written"; exit 1; }
+trap 'darling shell defaults delete org.darlinghq.classic ClassicScreenSize > /dev/null 2>&1' EXIT
 WLI=$HERE/../../../src/external/cocotron/tests/appkit-global-menu
 if [ "${DARLING_APPKIT_BACKEND:-}" = wayland ]; then
 	wayland-scanner client-header "$WLI/wl-input.xml" "$WORK/wl-input-client.h"
@@ -44,16 +47,9 @@ if [ -s "$WORK/MBAR1.out" ]; then
 	sleep 3
 	# the menu bar's window: the one of the program, 22 points high, with its top left on the host display (X11), or the layer surface (Wayland)
 	if [ "${DARLING_APPKIT_BACKEND:-}" = wayland ]; then
-		# a layer-shell surface along the top of the output, which keeps 22 points free: no toplevel in sway's tree, the workspace is
-		# 22 points lower
-		origin=$(swaymsg -t get_tree 2> /dev/null | python3 -I -c '
-import json, sys
-def walk(n):
-    if n.get("type") == "workspace" and n["rect"]["y"] == 22:
-        print(n["rect"]["x"], 0); sys.exit()
-    for k in ("nodes", "floating_nodes"):
-        for c in n.get(k, []): walk(c)
-walk(json.load(sys.stdin))')
+		# a layer-shell surface, which sway's tree does not list. The program's screen is pinned to 512x342, a part in the middle of
+		# the output, and the bar lies along the top of that part
+		origin="$(((OW - 512) / 2)) $(((OH - 342) / 2))"
 		send() { echo "$*" >&"${WLINPUT[1]}"; read -r -t 5 ack <&"${WLINPUT[0]}"; }
 		move() { send move $((OX + $2)) $((OY + $1)); }
 		press() { send down; }

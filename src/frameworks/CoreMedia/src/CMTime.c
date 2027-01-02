@@ -133,11 +133,20 @@ CMTime CMTimeMakeWithSeconds(Float64 seconds, int32_t preferredTimescale)
 
 	if (isnan(seconds)) {
 		// QUIRK: a NaN number of seconds gives a valid, rounded time whose
-		// value is the smallest int64 and whose timescale is the one asked
-		// for, rather than an invalid time. Not documented. Evidence:
-		// black-box observation on macOS 26.7.3 (tier 2).
+		// timescale is the one asked for, rather than an invalid time. Not
+		// documented. Its value is what the CPU makes of converting NaN to
+		// an int64: 0 on arm64, the smallest int64 on x86_64. Evidence:
+		// black-box observation of Apple's CoreMedia on macOS 26.1, on both
+		// architectures (tier 2). INT64_MIN was also seen on macOS 26.7.3
+		// (architecture not recorded). INT64_MIN on i386 and ppc is a
+		// default, not observed.
 		// Test: test_quirk_make_with_seconds_nan
-		CMTime t = { .value = INT64_MIN, .timescale = preferredTimescale, .flags = kCMTimeFlags_Valid | kCMTimeFlags_HasBeenRounded, .epoch = 0 };
+#if defined(__aarch64__)
+		int64_t value = 0;
+#else
+		int64_t value = INT64_MIN;
+#endif
+		CMTime t = { .value = value, .timescale = preferredTimescale, .flags = kCMTimeFlags_Valid | kCMTimeFlags_HasBeenRounded, .epoch = 0 };
 		return t;
 	}
 	if (isinf(seconds))

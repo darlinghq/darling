@@ -173,7 +173,7 @@ static NSString *FinderBookmarkPath(NSData *data)
 // and still inside the volume
 static NSURL *FinderFileInVolume(NSString *path, NSURL *volume)
 {
-    NSArray<NSString *> *components = [path componentsSeparatedByString:@"/"];
+    NSArray<NSString *> *components = [path componentsSeparatedByCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"/"]];
     if ([components count] < 2 || [components[0] length] != 0)
         return nil;
     components = [components subarrayWithRange:NSMakeRange(1, [components count] - 1)];

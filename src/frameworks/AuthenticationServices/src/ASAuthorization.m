@@ -24,6 +24,19 @@
 ASAuthorizationScope const ASAuthorizationScopeFullName = @"full_name";
 ASAuthorizationScope const ASAuthorizationScopeEmail = @"email";
 
+// String values from a black-box probe on macOS 26.1 (public symbols, dlsym/NSLog).
+// Test: tests/src/authenticationservices_constants.m
+NSErrorDomain const ASAuthorizationErrorDomain = @"com.apple.AuthenticationServices.AuthorizationError";
+
+ASAuthorizationPublicKeyCredentialAttestationKind const ASAuthorizationPublicKeyCredentialAttestationKindNone = @"none";
+ASAuthorizationPublicKeyCredentialAttestationKind const ASAuthorizationPublicKeyCredentialAttestationKindDirect = @"direct";
+ASAuthorizationPublicKeyCredentialAttestationKind const ASAuthorizationPublicKeyCredentialAttestationKindIndirect = @"indirect";
+ASAuthorizationPublicKeyCredentialAttestationKind const ASAuthorizationPublicKeyCredentialAttestationKindEnterprise = @"enterprise";
+
+ASAuthorizationPublicKeyCredentialUserVerificationPreference const ASAuthorizationPublicKeyCredentialUserVerificationPreferenceDiscouraged = @"discouraged";
+ASAuthorizationPublicKeyCredentialUserVerificationPreference const ASAuthorizationPublicKeyCredentialUserVerificationPreferencePreferred = @"preferred";
+ASAuthorizationPublicKeyCredentialUserVerificationPreference const ASAuthorizationPublicKeyCredentialUserVerificationPreferenceRequired = @"required";
+
 @implementation ASWebAuthenticationSessionCallback
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector

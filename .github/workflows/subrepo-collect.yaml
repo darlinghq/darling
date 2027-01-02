@@ -23,13 +23,12 @@ permissions:
   contents: read
 
 jobs:
-  # The same gate as in actions.yaml: branches of this repository wait for approval in the
-  # ci-approval environment, pushes to the default branch and pull requests from forks do not.
+  # The same gate as in actions.yaml: everything but pushes to the default branch waits for
+  # approval in the ci-approval environment.
   approval:
     name: Approval gate (branches of this repository)
     if: >-
-      !(github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) &&
-      !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)
+      !(github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
     runs-on: ubuntu-latest
     environment: ci-approval
     steps:
@@ -88,7 +87,7 @@ jobs:
   x86_64:
     name: Slice x86_64
     needs: [plan, image]
-    if: ${{ needs.plan.result == 'success' }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.image.result == 'success' }}
     permissions:
       contents: write
     uses: ./.github/workflows/subrepo-arch.yaml
@@ -104,7 +103,7 @@ jobs:
   arm64:
     name: Slice arm64
     needs: [plan, image]
-    if: ${{ needs.plan.result == 'success' }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.image.result == 'success' }}
     permissions:
       contents: write
     uses: ./.github/workflows/subrepo-arch.yaml
@@ -120,7 +119,7 @@ jobs:
   i386:
     name: Slice i386
     needs: [plan, image]
-    if: ${{ needs.plan.result == 'success' }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.image.result == 'success' }}
     permissions:
       contents: write
     uses: ./.github/workflows/subrepo-arch.yaml
@@ -136,7 +135,7 @@ jobs:
   native:
     name: Native ${{ matrix.arch }}
     needs: [plan, image]
-    if: ${{ needs.plan.result == 'success' && needs.plan.outputs.native != '[]' }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.image.result == 'success' && needs.plan.outputs.native != '[]' }}
     strategy:
       fail-fast: false
       matrix:
@@ -247,6 +246,16 @@ jobs:
       with:
         name: deb-native-arm64
         path: dist-arm64
+
+    # debian/rules compiles elfdep from these headers to find the packages' host libraries
+    - name: Fetch the Mach-O headers
+      env:
+        SUBMODULE_BASE: ${{ vars.SUBREPO_SUBMODULE_BASE }}
+      run: |
+        if [ -n "$SUBMODULE_BASE" ]; then
+          git config --global url."$SUBMODULE_BASE".insteadOf "https://github.com/${GITHUB_REPOSITORY_OWNER}/"
+        fi
+        git submodule update --init --depth 1 src/external/cctools-port
 
     - name: Restore every unit
       env:

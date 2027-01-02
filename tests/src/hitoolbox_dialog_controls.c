@@ -345,11 +345,52 @@ int main(void)
 	CHECK(textIs(h[10], "Other") && dataIs(c[10], kControlStaticTextTextTag, "Other"));
 	SetDialogItemText(h[10], "\pAgain");
 	CHECK(textIs(h[10], "Again") && dataIs(c[10], kControlStaticTextTextTag, "Again"));
+	// The control that GetDialogItemAsControl gives for a text item names the item too: its text is set and read through it, and the
+	// control stays a control (its record is not the text's storage)
+	{
+		Str255 text;
+
+		SetDialogItemText((Handle) c[10], "\pByControl");
+		CHECK(textIs(h[10], "ByControl") && dataIs(c[10], kControlStaticTextTextTag, "ByControl"));
+		GetDialogItemText((Handle) c[10], text);
+		CHECK(text[0] == 9 && memcmp(text + 1, "ByControl", 9) == 0);
+		SetDialogItemText((Handle) c[2], "\pq");
+		CHECK(textIs(h[2], "q") && dataIs(c[2], kControlEditTextTextTag, "q"));
+		CHECK(kindIs(c[10], 'stxt') && kindIs(c[2], 'etxt'));
+		SetDialogItemText((Handle) c[2], "\pabc");
+	}
 	// ParamText's ^0 is replaced when the item is drawn: the text of the item and of its control is the one of the resource
 	CHECK(dataIs(c[3], kControlStaticTextTextTag, "Name ^0"));
 	CHECK(textIs(h[3], "Name ^0"));
 	ParamText("\pAnn", NULL, NULL, NULL);
 	CHECK(dataIs(c[3], kControlStaticTextTextTag, "Name ^0") && textIs(h[3], "Name ^0"));
+
+	// AutoSizeDialog grows a static text field to fit its wrapped text, moves the items below it, and grows the window.
+	Rect textBefore, belowBefore, windowBefore, textAfter, belowAfter, windowAfter;
+	GetDialogItem(d, 3, NULL, NULL, &textBefore);
+	GetDialogItem(d, 4, NULL, NULL, &belowBefore);
+	GetWindowBounds(GetDialogWindow(d), kWindowContentRgn, &windowBefore);
+	SetDialogItemText(h[3], "\pThis localized sentence needs several lines in the narrow static text field.");
+	CHECK(AutoSizeDialog(d) == noErr);
+	GetDialogItem(d, 3, NULL, NULL, &textAfter);
+	GetDialogItem(d, 4, NULL, NULL, &belowAfter);
+	GetWindowBounds(GetDialogWindow(d), kWindowContentRgn, &windowAfter);
+	CHECK(textAfter.bottom > textBefore.bottom);
+	CHECK(belowAfter.top - belowBefore.top == textAfter.bottom - textBefore.bottom);
+	CHECK((windowAfter.bottom - windowAfter.top) - (windowBefore.bottom - windowBefore.top)
+		== textAfter.bottom - textBefore.bottom);
+	{
+		Rect controlBounds;
+		GetControlBounds(c[3], &controlBounds);
+		CHECK(controlBounds.top == textAfter.top && controlBounds.bottom == textAfter.bottom);
+	}
+	CHECK(AutoSizeDialog(d) == noErr);
+	{
+		Rect again;
+		GetDialogItem(d, 3, NULL, NULL, &again);
+		CHECK(again.top == textAfter.top && again.bottom == textAfter.bottom);
+	}
+	CHECK(AutoSizeDialog(NULL) == paramErr);
 
 	// Buttons and the other controls keep their text and values
 	CHECK(textIs(h[1], "OK") && GetControlData(c[1], kControlEntireControl, kControlKindTag, 0, NULL, NULL) == noErr);

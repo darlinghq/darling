@@ -251,7 +251,10 @@ static void test_pair_detection(void)
 	uint32_t reg;
 	uint32_t mrs8 = MLDR_A64_MRS_TPIDRRO_EL0 | 8;
 	check(mldr_tsd_read_pair(mrs8, encode_and_not7(8, 8), &reg) && reg == 8, "pair: mrs x8 + and x8, x8, #~7 matches");
-	check(!mldr_tsd_read_pair(mrs8, encode_and_not7(9, 8), &reg), "pair: different destination does not match");
+	// Bun: mrs x8, TPIDRRO_EL0; and x20, x8, #~7 (destination differs from the MRS register)
+	check(mldr_tsd_read_pair(mrs8, encode_and_not7(20, 8), &reg) && reg == 20, "pair: mrs x8 + and x20, x8, #~7 matches, reports x20");
+	check(!mldr_tsd_read_pair(mrs8, encode_and_not7(31, 8), &reg), "pair: AND destination SP is refused");
+	check(!mldr_tsd_read_pair(MLDR_A64_MRS_TPIDRRO_EL0 | 31, encode_and_not7(20, 31), &reg), "pair: MRS and AND source XZR is refused");
 	check(!mldr_tsd_read_pair(mrs8, encode_and_not7(8, 9), &reg), "pair: different source does not match");
 	// AND Xd, Xn, #7 (the CPU number), N=1 immr=0 imms=2
 	uint32_t and7 = 0x92400000u | (0u << 16) | (2u << 10) | (8 << 5) | 8;
@@ -266,6 +269,21 @@ static void test_pair_detection(void)
 	for (uint32_t r = 0; r < 31; r++)
 		ok &= mldr_tsd_read_pair(MLDR_A64_MRS_TPIDRRO_EL0 | r, encode_and_not7(r, r), &reg) && reg == r;
 	check(ok, "pair: matches for x0..x30");
+	ok = 1;
+	for (uint32_t r = 0; r < 31; r++)
+		ok &= mldr_tsd_read_pair(mrs8, encode_and_not7(r, 8), &reg) && reg == r;
+	check(ok, "pair: any destination x0..x30 matches a mrs x8 source");
+}
+
+static void test_distinct_dest_rewrite(void)
+{
+	uint32_t code[] = { MLDR_A64_MRS_TPIDRRO_EL0 | 8, encode_and_not7(20, 8), 0xD503201Fu };
+	check(mldr_tsd_count_reads(code, 3) == 1 && mldr_tsd_rewrite_reads(code, 3, 0x300) == 1, "distinct dest: pair counted and rewritten");
+	struct mrs m = decode_mrs(code[0]);
+	struct ldr_imm l = decode_ldr_x(code[1]);
+	check(m.ok && m.op2 == 2 && m.rt == 8 && l.ok && l.rn == 8 && l.rt == 20 && l.offset == 0x300,
+		"distinct dest: mrs x8, TPIDR_EL0; ldr x20, [x8, #0x300]");
+	check(code[2] == 0xD503201Fu, "distinct dest: following word untouched");
 }
 
 static void test_slot_offset(void)
@@ -535,6 +553,8 @@ static void test_chunk_scanner_and_patching(void)
 		base_buf[off + 24] = encode_and_low12(1, 7, 7);
 		base_buf[off + 25] = MLDR_A64_MRS_TPIDRRO_EL0 | 12;
 		base_buf[off + 26] = encode_and_not7(12, 12);
+		base_buf[off + 27] = MLDR_A64_MRS_TPIDRRO_EL0 | 8; // Bun form: distinct AND destination
+		base_buf[off + 28] = encode_and_not7(20, 8);
 
 		for (int scan_tsd = 0; scan_tsd <= 1; scan_tsd++)
 		{
@@ -604,6 +624,7 @@ int main(void)
 {
 	test_encodings();
 	test_pair_detection();
+	test_distinct_dest_rewrite();
 	test_slot_offset();
 	test_rewrite();
 	test_cpu_encodings();

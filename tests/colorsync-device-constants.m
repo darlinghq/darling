@@ -1,5 +1,7 @@
 // ColorSync device dictionary keys, device classes, profile keys and transform option
-// keys regression test. Expected values are those observed on macOS (see the commit message).
+// keys regression test. Expected values are those observed on macOS (see the commit message), except those of
+// kColorSyncBadDescription, kColorSyncMissingDescription and kColorSyncDoNotValidateProfiles: a program run in a
+// Darling guest read these three from the macOS 26.6.2 (25G83) shared cache.
 // Build as a C/Objective-C executable linked against CoreFoundation and ColorSync:
 //   clang -framework CoreFoundation -framework ColorSync tests/colorsync-device-constants.m -o /tmp/colorsync-test
 // Run it with `darling shell`. Exits non-zero on failure.
@@ -154,6 +156,9 @@ int main(void) {
         { "kColorSyncTransformSrcSpace", &kColorSyncTransformSrcSpace, "ColorSyncTransformSourceSpace" },
         { "kColorSyncTransformUseITU709OETF", &kColorSyncTransformUseITU709OETF, "com.apple.cmm.TransformUseITU709OETF" },
         { "kColorSyncWebSafeColorsProfile", &kColorSyncWebSafeColorsProfile, "com.apple.ColorSync.WebSafeColors" },
+        { "kColorSyncBadDescription", &kColorSyncBadDescription, "This profile has a bad description tag" },
+        { "kColorSyncMissingDescription", &kColorSyncMissingDescription, "This profile has no description tag" },
+        { "kColorSyncDoNotValidateProfiles", &kColorSyncDoNotValidateProfiles, "com.apple.ColorSync.DoNotValidateProfiles" },
     };
 
     int n = sizeof(checks) / sizeof(checks[0]);

@@ -75,14 +75,14 @@ main:
 
 	| NewWindow(NIL, (0, 0, 342, 512), "", TRUE, plainDBox, -1, FALSE, 0), painted black: the menu is seen against it
 	move.w #3,G_R + R_STAGE(a5)
-	move.l #0x00000000,G_RECT(a5)
-	move.l #0x01560200,G_RECT + 4(a5)
+	move.l #(WIN_TOP << 16) + WIN_LEFT,G_RECT(a5)
+	move.l #((342 + WIN_TOP) << 16) + (512 + WIN_LEFT),G_RECT + 4(a5)
 	clr.l -(sp)
 	clr.l -(sp)
 	pea G_RECT(a5)
 	pea title_none(pc)
 	move.b #1,-(sp)
-	move.w #PLAIN_DBOX,-(sp)
+	move.w #WIN_PROC,-(sp)
 	move.l #-1,-(sp)
 	clr.b -(sp)
 	clr.l -(sp)

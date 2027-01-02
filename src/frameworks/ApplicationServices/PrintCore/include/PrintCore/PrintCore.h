@@ -256,7 +256,8 @@ void* PMPrinterUsesTCP(void);
 void* PMPrinterWritePostScriptToURL(void);
 void* PMServerCopyJobLog(void);
 void* PMServerCreateDeviceList(void);
-void* PMServerCreatePrinterList(void);
+// server: kPMServerLocal
+OSStatus PMServerCreatePrinterList(PMServer server, CFArrayRef* printerList);
 void* PMServerFavoritesListHasChanged(void);
 void* PMServerLaunchPrinterBrowser(void);
 void* PMServerPrinterListHasChanged(void);
@@ -383,6 +384,7 @@ void* PMWorkflowSubmitPDFWithSettings(void);
 void* PMWriteCFDataToFile(void);
 void* PMXMLToTicket(void);
 void* PMfprintf(void);
+void* _PMLog(void);
 void* _ZN12PMBaseObject14SetAppReadOnlyEh(void);
 void* _ZN12PMBaseObject15CopyObjectStateEPS_(void);
 void* _ZN12PMBaseObject16CreateEmptyArrayEv(void);

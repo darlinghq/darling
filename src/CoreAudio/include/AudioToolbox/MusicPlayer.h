@@ -7,11 +7,9 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <AudioToolbox/MusicDevice.h>
 #include <AudioToolbox/AUGraph.h>
+#include <CoreMIDI/MIDIServices.h>
 #include <float.h>
 
-// A MIDI endpoint is a number. CoreMIDI declares the same type; Darling's MIDIServices.h does not
-// declare it yet, and a second typedef of the same type is allowed.
-typedef UInt32 MIDIEndpointRef;
 
 #ifdef __cplusplus
 extern "C" {
@@ -413,6 +411,22 @@ MusicEventIteratorHasNextEvent(MusicEventIterator inIterator, Boolean *outHasNex
 
 extern OSStatus
 MusicEventIteratorHasCurrentEvent(MusicEventIterator inIterator, Boolean *outHasCurEvent);
+
+extern OSStatus
+MusicSequenceFileLoad(MusicSequence inSequence, CFURLRef inFileRef,
+	MusicSequenceFileTypeID inFileTypeHint, MusicSequenceLoadFlags inFlags);
+
+extern OSStatus
+MusicSequenceFileLoadData(MusicSequence inSequence, CFDataRef inData,
+	MusicSequenceFileTypeID inFileTypeHint, MusicSequenceLoadFlags inFlags);
+
+extern OSStatus
+MusicSequenceFileCreate(MusicSequence inSequence, CFURLRef inFileRef,
+	MusicSequenceFileTypeID inFileType, MusicSequenceFileFlags inFlags, SInt16 inResolution);
+
+extern OSStatus
+MusicSequenceFileCreateData(MusicSequence inSequence, MusicSequenceFileTypeID inFileType,
+	MusicSequenceFileFlags inFlags, SInt16 inResolution, CFDataRef *outData);
 
 #ifdef __cplusplus
 }

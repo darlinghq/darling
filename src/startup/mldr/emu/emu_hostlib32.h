@@ -47,6 +47,8 @@ extern "C" {
 //   the guest gets a guest copy that stays until the guest passes it to a function that frees it ("release"). Twins
 //   are brought up to date around each call that is passed them (or a pointer into them), through the pointers they
 //   contain; twins the guest owns and the library keeps are brought up to date around every call into the library.
+//   An array argument whose length only the library knows ("upto") is the exception: the library gets a plain copy of
+//   what is readable from its start, which stands for nothing in the guest's memory and goes with the call.
 //   Only the fields one side changed since the last update are written to the other side; bitfields are copied bit
 //   by bit.
 // - A guest function pointer becomes a host function that calls it (a callback), a host function pointer an i386
@@ -108,8 +110,13 @@ int emu_hostlib32_call(const struct emu_hl_library* lib, uint16_t fn_type, const
 
 // For thunks: the guest address of a guest copy of host object `host`, of the type named `type_name` (a typedef the
 // description names, or a type's spelling, e.g. "struct TT_OS2_"), made or brought up to date now; it stays until the
-// host frees the object or the guest frees it through the library. 0 on failure.
+// host frees the object or the guest frees it through the library. For opaque types, returns `host` directly when
+// below 4 GiB or a stable opaque handle otherwise. 0 on failure.
 uint32_t emu_hostlib32_host_object(const struct emu_hl_library* lib, const char* type_name, void* host);
+
+// For thunks: carries what the guest changed in its copy of host data at `guest` over to the host. The conversion of a
+// call does not reach a copy behind a pointer in a struct the guest left as it was. Nothing when there is no such copy.
+int emu_hostlib32_push_guest_copy(const struct emu_hl_library* lib, uint32_t guest);
 
 // For thunks: a host function of the function pointer type `type_name` of lib (a typedef the description names) that
 // calls guest function `guest_fn`. NULL on failure.

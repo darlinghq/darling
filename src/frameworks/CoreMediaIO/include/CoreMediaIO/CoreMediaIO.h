@@ -23,6 +23,9 @@
 
 #import <Foundation/Foundation.h>
 #include <CoreMediaIO/CMIOHardware.h>
+#include <CoreMediaIO/CMIOExtensionProperties.h>
+#include <CoreMediaIO/CMIOExtensionProvider.h>
+#include <CoreMediaIO/CMIOSampleBuffer.h>
 
 
 void* CMIOAddAtExitListener(void);

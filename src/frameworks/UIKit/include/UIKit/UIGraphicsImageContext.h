@@ -32,6 +32,7 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+void UIGraphicsBeginImageContext(CGSize size);
 void UIGraphicsBeginImageContextWithOptions(CGSize size, BOOL opaque, CGFloat scale);
 void UIGraphicsEndImageContext(void);
 UIImage * _Nullable UIGraphicsGetImageFromCurrentImageContext(void);

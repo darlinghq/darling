@@ -159,6 +159,13 @@ NSString* const OSAScriptErrorAppAddressKey = @"OSAScriptErrorAppAddressKey";
 NSString* const OSAScriptErrorAppNameKey = @"OSAScriptErrorAppNameKey";
 NSString* const OSAScriptErrorRangeKey = @"OSAScriptErrorRangeKey";
 
+// Old names; each value must stay identical to its Key constant above.
+NSString* const OSAScriptErrorMessage = @"OSAScriptErrorMessageKey";
+NSString* const OSAScriptErrorNumber = @"OSAScriptErrorNumberKey";
+NSString* const OSAScriptErrorAppName = @"OSAScriptErrorAppNameKey";
+NSString* const OSAScriptErrorBriefMessage = @"OSAScriptErrorBriefMessageKey";
+NSString* const OSAScriptErrorRange = @"OSAScriptErrorRangeKey";
+
 NSString* const OSAStorageScriptType = @"script";
 NSString* const OSAStorageScriptBundleType = @"script bundle";
 NSString* const OSAStorageApplicationType = @"application";

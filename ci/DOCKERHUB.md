@@ -34,11 +34,9 @@ launcher's own messages for what a given host allows.
 
 ## Tags
 
-| Tag | Description |
-|-----|-------------|
-| `latest` | Latest build from `master` |
-| `vX.Y.Z` | Specific release |
-| `git-XXXXXXX` | Specific commit |
+The images published here, including `latest`, are from April 2020. They still need the kernel module, so the
+instructions above don't apply to them. To run a current Darling, build the image yourself as described below,
+and use `darling` instead of `darlinghq/darling` in the commands above.
 
 ## Building locally
 
@@ -47,3 +45,6 @@ git clone --recursive https://github.com/darlinghq/darling.git
 cd darling
 docker build -f ci/Darling.Dockerfile -t darling .
 ```
+
+The Dockerfile is based on Ubuntu 22.04, which has FFmpeg 4.4. Darling's CoreAudio uses the channel layout API
+from FFmpeg 5.1, so the build is likely to fail until the image moves to a newer base.

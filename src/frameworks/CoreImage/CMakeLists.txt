@@ -12,15 +12,17 @@ generate_sdk_framework(CoreImage
     HEADER "include/CoreImage"
 )
 
-add_framework(CoreImage
-    FAT
-    CURRENT_VERSION
-    VERSION ${FRAMEWORK_VERSION}
+include_directories(third_party/qrcodegen ${CMAKE_SOURCE_DIR}/src/frameworks/CoreVideo/private)
 
-    SOURCES
+set(CoreImage_sources
         src/CoreImage.m
+        src/CIRAWFilter.m
+        src/CIPlanarBuffer.m
+        third_party/qrcodegen/qrcodegen.c
         src/CIColorMatrix.m
         src/CIColorInvert.m
+        src/CIFilterSupport.m
+        src/CIFilterBuiltins.m
         src/CIPortraitEffect.m
         src/CIPortraitEffectLight.m
         src/CIPortraitEffectCommercial.m
@@ -385,6 +387,7 @@ add_framework(CoreImage
         src/CIBlendWithBlueMask.m
         src/CIBlendWithAlphaMask.m
         src/CIImage.m
+        src/CIImageNode.m
         src/CIReedSolomon.m
         src/CIStretch.m
         src/CIGammaAdjust.m
@@ -439,6 +442,16 @@ add_framework(CoreImage
         src/CIToneCurve.m
         src/CIEnhancementCalculation.m
         src/constants.m
+        src/CIExportedConstants.m
+)
+
+add_framework(CoreImage
+    FAT
+    CURRENT_VERSION
+    VERSION ${FRAMEWORK_VERSION}
+
+    SOURCES
+        ${CoreImage_sources}
 
     DEPENDENCIES
         system
@@ -446,4 +459,67 @@ add_framework(CoreImage
         Foundation
         CoreGraphics
         CoreVideo
+        ImageIO
+        IOSurface
 )
+
+if (DARLING_PPC AND COMPONENT_gui)
+    set(ci_ppc_mirror "${CMAKE_CURRENT_BINARY_DIR}/ppc-mirror/coreimage")
+    set(ci_cv_ppc_mirror "${CMAKE_CURRENT_BINARY_DIR}/ppc-mirror/corevideo-include")
+    set(ci_iio_ppc_mirror "${CMAKE_CURRENT_BINARY_DIR}/ppc-mirror/imageio-include")
+    set(cf_ppc_mirror_dir "${CMAKE_BINARY_DIR}/src/external/corefoundation/ppc-mirror")
+    set(fnd_ppc_mirror "${CMAKE_BINARY_DIR}/src/external/foundation/ppc-mirror/foundation")
+    set(o2_ppc_mirror "${CMAKE_BINARY_DIR}/src/external/cocotron/Onyx2D/ppc-mirror/onyx2d")
+    set(cg_ppc_mirror "${CMAKE_BINARY_DIR}/src/external/cocotron/CoreGraphics/ppc-mirror/coregraphics")
+    set(coreimage_ppc_sources "")
+    foreach (source IN LISTS CoreImage_sources)
+        list(APPEND coreimage_ppc_sources "${ci_ppc_mirror}/${source}")
+    endforeach ()
+    darling_ppc_mirror(coreimage_ppc_mirror_target "${CMAKE_CURRENT_SOURCE_DIR}" "${ci_ppc_mirror}"
+        BYPRODUCTS ${coreimage_ppc_sources})
+    darling_ppc_mirror(coreimage_cv_ppc_mirror_target "${CMAKE_SOURCE_DIR}/src/frameworks/CoreVideo/include"
+        "${ci_cv_ppc_mirror}")
+    darling_ppc_mirror(coreimage_iio_ppc_mirror_target "${CMAKE_SOURCE_DIR}/src/frameworks/ImageIO/include"
+        "${ci_iio_ppc_mirror}")
+    darling_ppc_library(CoreImage
+        SOURCES ${coreimage_ppc_sources}
+        COMPILE_DEPENDS "${ci_ppc_mirror}.stamp" "${ci_cv_ppc_mirror}.stamp" "${ci_iio_ppc_mirror}.stamp"
+            "${cf_ppc_mirror_dir}/corefoundation.stamp" "${fnd_ppc_mirror}.stamp"
+            "${o2_ppc_mirror}.stamp" "${cg_ppc_mirror}.stamp"
+        DEFINITIONS -DDEPLOYMENT_TARGET_MACOSX=1 -D__CONSTANT_CFSTRINGS__=1 -D__CONSTANT_STRINGS__=1
+            -DOBJC_OLD_DISPATCH_PROTOTYPES=1
+        INCLUDE_DIRECTORIES
+            "${ci_ppc_mirror}/src" "${ci_ppc_mirror}/include" "${ci_cv_ppc_mirror}" "${ci_iio_ppc_mirror}"
+            "${ci_ppc_mirror}/third_party/qrcodegen"
+            "${cg_ppc_mirror}/include" "${o2_ppc_mirror}/include"
+            "${cf_ppc_mirror_dir}/corefoundation" "${cf_ppc_mirror_dir}/corefoundation/include"
+            "${fnd_ppc_mirror}/include" "${fnd_ppc_mirror}/include/Foundation"
+        COMPILE_OPTIONS
+            -x objective-c -std=gnu99 -fnext-runtime -fobjc-exceptions -fconstant-cfstrings
+            -include math.h -include stdlib.h -include CoreFoundation/CoreFoundation.h -include Foundation/Foundation.h
+        OUTPUT_NAME CoreImage
+        INSTALL_NAME /System/Library/Frameworks/CoreImage.framework/Versions/A/CoreImage
+        COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
+        CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
+        LIBRARIES system objc Foundation CoreFoundation CoreGraphics ImageIO
+        STATIC_LIBGCC)
+    add_dependencies(CoreImage_ppc coreimage_ppc_mirror_target coreimage_cv_ppc_mirror_target
+        coreimage_iio_ppc_mirror_target coregraphics_ppc_mirror_target onyx2d_ppc_mirror_target
+        cf_ppc_mirror foundation_ppc_mirror_target)
+    darling_ppc_merge(CoreImage CoreImage)
+endif ()
+
+if (ENABLE_TESTS)
+	set(DARLING_TEST_RUNNER "darling;exec" CACHE STRING
+		"Command list used to execute Darwin regression programs")
+	foreach (arch IN ITEMS x86_64 i386)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif ()
+		set(test coreimage_detector_constants_${arch})
+		add_darling_executable(${test} ARCHS ${arch} SOURCES ${CMAKE_SOURCE_DIR}/tests/src/coreimage_detector_constants.m)
+		target_link_libraries(${test} objc Foundation CoreImage)
+		add_test(NAME ${test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${test}>)
+		set_tests_properties(${test} PROPERTIES TIMEOUT 90)
+	endforeach ()
+endif ()

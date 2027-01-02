@@ -42,6 +42,7 @@ int main(void)
 		CHECK_STRING(kCIAttributeSliderMin, "CIAttributeSliderMin");
 		CHECK_STRING(kCIAttributeSliderMax, "CIAttributeSliderMax");
 		CHECK_STRING(kCIAttributeType, "CIAttributeType");
+		CHECK_STRING(kCIAttributeIdentity, "CIAttributeIdentity");
 
 		CHECK_STRING(kCIAttributeTypeAngle, "CIAttributeTypeAngle");
 		CHECK_STRING(kCIAttributeTypeBoolean, "CIAttributeTypeBoolean");

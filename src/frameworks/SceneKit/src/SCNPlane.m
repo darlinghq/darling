@@ -19,6 +19,8 @@
 
 #import <SceneKit/SCNPlane.h>
 #import <darling-stub-forwarding.h>
+#import <SceneKit/SceneKitTypes.h>
+#include <math.h>
 
 @implementation SCNPlane
 
@@ -31,6 +33,32 @@
     plane.width = width;
     plane.height = height;
     return plane;
+}
+
+// Centred, in the x and y axes; a width or height of zero or less is an empty geometry.
+// https://developer.apple.com/documentation/scenekit/scnplane
+- (BOOL)getBoundingBoxMin:(SCNVector3 *)min max:(SCNVector3 *)max
+{
+    if (_hasBoundingBoxOverride)
+        return [super getBoundingBoxMin:min max:max];
+    BOOL found = _width > 0 && _height > 0;
+    if (min)
+        *min = found ? ((SCNVector3){ -_width / 2, -_height / 2, 0 }) : SCNVector3Zero;
+    if (max)
+        *max = found ? ((SCNVector3){ _width / 2, _height / 2, 0 }) : SCNVector3Zero;
+    return found;
+}
+
+- (BOOL)getBoundingSphereCenter:(SCNVector3 *)center radius:(CGFloat *)radius
+{
+    if (_hasBoundingBoxOverride)
+        return [super getBoundingSphereCenter:center radius:radius];
+    BOOL found = [self getBoundingBoxMin:NULL max:NULL];
+    if (center)
+        *center = SCNVector3Zero;
+    if (radius)
+        *radius = found ? sqrt(_width * _width + _height * _height) / 2 : 0;
+    return found;
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector

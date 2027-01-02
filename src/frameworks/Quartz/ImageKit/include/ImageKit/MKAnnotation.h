@@ -17,8 +17,5 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
-
-@protocol MKAnnotation
-
-@end
+// The protocol is MapKit's; declaring it again here would hide its members.
+#import <MapKit/MKAnnotation.h>

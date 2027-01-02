@@ -25,6 +25,9 @@
 	.set _CalcVisBehind, 0xA90A
 	.set _PaintOne, 0xA90C
 	.set _PaintBehind, 0xA90D
+	.set _CheckUpdate, 0xA911
+	.set _SetPort, 0xA873
+	.set _InvalRect, 0xA928
 
 | The jump table: one routine in segment 1.
 	.set JT_OFFSET, 32
@@ -56,11 +59,21 @@
 	.set R_BEHIND_A, 18		| after PaintBehind(B, rgn): update events for A
 	.set R_BEHIND_B, 20		| ... and for B
 	.set R_DESK, 22			| PaintOne(NIL, rgn) came back
-	.set R_SIZE, 24
+	.set R_CHECK_B, 24		| CheckUpdate finds the front invalid window first
+	.set R_CHECK_A, 26		| then the one behind it
+	.set R_CHECK_NONE, 28		| then returns FALSE
+	.set R_CYCLE_EVENT, 30		| CheckUpdate names A for the update-cycle checks
+	.set R_CYCLE_IN, 32		| BeginUpdate keeps a point in the invalid area visible
+	.set R_CYCLE_OUT, 34		| and clips a visible point outside it
+	.set R_CYCLE_EMPTY, 36		| BeginUpdate clears the old update region
+	.set R_CYCLE_RESTORE, 38	| EndUpdate restores the visible region
+	.set R_CYCLE_PRESERVE, 40	| invalidation during the update remains afterwards
+	.set R_SIZE, 42
 
 	.set RECORD_MAGIC, 0x574D4C31
 	.set DOCUMENT_PROC, 0
 	.set WP_VISRGN, 24
+	.set WP_UPDATERGN, 122
 	.set UPDATE_EVT, 6
 	.set UPDATE_MASK, 0x0040
 

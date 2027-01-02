@@ -78,6 +78,9 @@ typedef NS_ENUM(NSInteger, _UIFoundationTextColorRole) {
 
 @optional
 
+// The object of the framework above for the current context (AppKit: an NSGraphicsContext), or nil.
+- (id)currentGraphicsContext;
+
 // A colour object for the role, or nil. Not retained for the caller.
 - (id)textColorForRole:(_UIFoundationTextColorRole)role;
 
@@ -110,6 +113,7 @@ FOUNDATION_EXPORT id<_UIFoundationGraphicsContextProvider> _UIFoundationGraphics
 FOUNDATION_EXPORT CGContextRef _UIFoundationCurrentCGContext(void);
 FOUNDATION_EXPORT BOOL _UIFoundationCurrentContextIsFlipped(void);
 FOUNDATION_EXPORT BOOL _UIFoundationCurrentContextIsDrawingToScreen(void);
+FOUNDATION_EXPORT id _UIFoundationCurrentGraphicsContext(void);
 
 // Wrappers for the optional methods: nil when no provider is registered or it
 // does not implement the method. Ownership is as for the methods.
@@ -117,6 +121,16 @@ FOUNDATION_EXPORT id _UIFoundationTextColorForRole(_UIFoundationTextColorRole ro
 FOUNDATION_EXPORT id _UIFoundationDefaultTextFont(void);
 FOUNDATION_EXPORT id _UIFoundationImageWithData(NSData *data);
 FOUNDATION_EXPORT id _UIFoundationNewTextAttachmentCell(void);
+
+// UIKit draws its attachments itself: from then on new attachments get a cell
+// of this class in place of the provider's.
+FOUNDATION_EXPORT void _UIFoundationSetTextAttachmentCellClass(Class cellClass);
+
+// Optional method of an attachment cell whose size depends on the text around
+// it. The result is as for -[NSTextAttachment bounds]: y runs up from the baseline.
+@interface NSObject (_UIFoundationTextAttachmentCell)
+- (CGRect) _attachmentBoundsForTextAttributes: (NSDictionary *) attributes characterIndex: (NSUInteger) index;
+@end
 
 #ifdef __cplusplus
 }

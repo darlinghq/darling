@@ -27,7 +27,7 @@ holding `status: 0` on success or a negative status:
 Capture goes through CoreGraphics and does not talk to X11. With the pinned
 cocotron (`542b44ab`), `CGPreflightScreenCaptureAccess`,
 `CGRequestScreenCaptureAccess` and `CGDisplayCreateImage` only succeed when
-Darling is built with `-DENABLE_PIPEWIRE=ON` (it defaults to OFF) and the host
+Darling is built with `-DENABLE_PIPEWIRE_CAPTURE=ON` (it defaults to OFF) and the host
 runs an xdg-desktop-portal and PipeWire. **A default build returns status -1 for
 every request.** The capture permission and the portal session are kept per
 process and the portal is reached through the host session bus, so the consent
@@ -58,5 +58,5 @@ against stub CoreFoundation, CoreGraphics, ImageIO and XPC headers with fake
 implementations of those calls. Covered: status codes -1 to -3, Desktop
 creation with mode 0700 owned by the caller, and that pre-planted symlinks at
 the next counter names are skipped without touching their target. Not run: the
-real CoreGraphics and ImageIO paths with `ENABLE_PIPEWIRE=ON`, the consent
+real CoreGraphics and ImageIO paths with `ENABLE_PIPEWIRE_CAPTURE=ON`, the consent
 prompt, launchd loading the agent, and Screenshot.app against the service.

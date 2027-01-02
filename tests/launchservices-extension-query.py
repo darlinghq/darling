@@ -11,9 +11,14 @@ ls = root / "src/frameworks/CoreServices/src/LaunchServices"
 source = pathlib.Path(sys.argv.pop(1)) if len(sys.argv) == 2 else ls / "LSInfo.m"
 function = source.read_text().split("LSGetApplicationForInfo(", 1)[1].split(
     "CFURLRef LSCopyDefaultApplicationURLForContentType", 1)[0]
+copy_fn = source.read_text().split("copyApplicationsForFileExtension(", 1)[1].split(
+    "CFArrayRef LSCopyApplicationURLsForURL", 1)[0]
+ext_helper = source.read_text().split("extensionFilterSQL(", 1)[1].split(
+    "OSStatus\nLSGetApplicationForInfo(", 1)[0]
 def strings(text): return "".join(re.findall(r'@"([^"\n]*)"', text))
 base = strings(re.search(r'NSString\* query = (@"[^"\n]*");', function).group(1))
-extension = strings(re.search(r'query = \[query stringByAppendingFormat:(.*?),\s*escaped, escaped\];', function, re.S).group(1))
+extension = strings(re.search(r'stringWithFormat:(.*?),\s*escaped, escaped\];', ext_helper, re.S).group(1))
+assert "extensionFilterSQL(" in function and "extensionFilterSQL(" in copy_fn
 ordering = strings(re.search(r"kHandlerOrderSQL = (.*?);", source.read_text(), re.S).group(1))
 role = strings(re.search(r'query = \[query stringByAppendingFormat:(@"[^\n]*"), roleSQLArray\(inRoleMask\)\];', function).group(1))
 query = base + extension + ordering
@@ -59,5 +64,16 @@ class ExtensionQuery(unittest.TestCase):
         self.document(26, "Document"); self.extension(26, "role")
         self.assertEqual(self.lookup("role", ["Editor"]), ["/Apps/26.app"])
         self.assertEqual(self.lookup("role", ["Viewer"]), [])
+    def test_uti_route_mixed_case_and_indexed_plan(self):
+        self.document(27, "Document")
+        self.db.execute("INSERT INTO uti(id,type_identifier,bundle) VALUES(2,'test.MixCase',27)")
+        self.db.execute("INSERT INTO uti_tag(uti,tag,value) VALUES(2,'public.filename-extension','mix')")
+        self.db.execute("INSERT INTO app_doc_uti(doc,uti) VALUES(27,'TEST.MIXCASE')")
+        self.assertEqual(self.lookup("MIX"), ["/Apps/27.app"])
+        sql = (base + extension).replace("%@", "mix") + ordering
+        plan = "\n".join(str(r) for r in self.db.execute("EXPLAIN QUERY PLAN " + sql))
+        self.assertNotIn("CORRELATED SCALAR SUBQUERY", plan)
+        for idx in ("app_doc_extension_index", "uti_tag_index2", "SEARCH uti USING INTEGER PRIMARY KEY", "app_doc_uti_nocase_index"):
+            self.assertIn(idx, plan)
 
 unittest.main()

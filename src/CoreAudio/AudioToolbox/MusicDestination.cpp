@@ -21,8 +21,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // destination of each track (a node of that graph or a MIDI endpoint) and the callback for user
 // events.
 //
-// These are stored and reported back; nothing plays, so nothing is sent to a node or an endpoint
-// and the user callback is never called. A sequence that has no graph of its own set gets a default
+// These are stored and reported back; MusicPlayer.cpp sends the events to them. A sequence that has no graph of its own set gets a default
 // one the first time it is needed, as on macOS: a music device (DLS synth), a dynamics processor and
 // the default output, connected in that order. A graph set by the client is not owned by the sequence
 // (the caller keeps it alive); the default graph is, and goes with the sequence.

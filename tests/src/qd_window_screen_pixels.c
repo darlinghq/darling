@@ -78,7 +78,8 @@ int main(void)
 	expect("the pixel map is 32 bits deep", (*pm)->pixelSize == 32);
 	expect("bounds is the display's rectangle in local coordinates",
 	       bounds.left == -origin.h && bounds.top == -origin.v && bounds.right - bounds.left == width && bounds.bottom - bounds.top == height);
-	expect("rowBytes holds a row of the display", rowBytes >= (long) width * 4);
+	expect("rowBytes is the main device's, one row of the display", rowBytes == ((*(*GetMainDevice())->gdPMap)->rowBytes & 0x3FFF)
+	       && rowBytes == (long) width * 4);
 
 	// 1. QuickDraw paints, the memory shows it where both formulas look
 	RGBColor red = { 0xFFFF, 0, 0 }, green = { 0, 0xFFFF, 0 };
@@ -127,6 +128,18 @@ int main(void)
 	GetCPixel(199, 99, &c);
 	expect("the last pixel of the window written by the formula is read by QuickDraw (blue)", rgbIs(&c, 0, 0, 255));
 	DisposeWindow(window);
+
+	// 5. the screen at 256 colors (a program linked against an SDK before 10.6): a window made then has the device's row size as well
+	SetDepth(GetMainDevice(), 8, 0, 0);
+	if ((*(*GetMainDevice())->gdPMap)->pixelSize == 8) {
+		window = NewCWindow(NULL, &content, "\pindexed", true, documentProc, (WindowPtr) -1, true, 0);
+		pm = GetGWorldPixMap((GWorldPtr) window);
+		expect("at 8 bits the window's rowBytes is the main device's",
+		       ((*pm)->rowBytes & 0x3FFF) == ((*(*GetMainDevice())->gdPMap)->rowBytes & 0x3FFF)
+		       && ((*pm)->rowBytes & 0x3FFF) == width);
+		DisposeWindow(window);
+		SetDepth(GetMainDevice(), 32, 0, 0);
+	}
 	request(0);
 
 	printf("%s\n", failures == 0 ? "PASS qd_window_screen_pixels" : "FAIL qd_window_screen_pixels");

@@ -13,6 +13,9 @@ main:
 	dbra d0,1b
 	move.l #RECORD_MAGIC,G_RECORD + R_MAGIC(a5)
 	clr.w -(sp)
+	.word _CurResFile
+	move.w (sp)+,G_RECORD + R_APP(a5)
+	clr.w -(sp)
 	pea data_name(pc)
 	clr.w -(sp)			| vRefNum 0: the default volume and directory
 	move.w #1,-(sp)			| fsRdPerm
@@ -21,6 +24,10 @@ main:
 	clr.w -(sp)
 	.word _ResError
 	move.w (sp)+,G_RECORD + R_ERR(a5)
+	bsr count_strs
+	move.w d0,G_RECORD + R_CNT1(a5)
+	move.w G_RECORD + R_APP(a5),-(sp)
+	.word _UseResFile		| the application is the current file again: opening the open fork must not change that
 	clr.w -(sp)
 	pea missing_name(pc)
 	.word _OpenResFile
@@ -32,6 +39,11 @@ main:
 	pea data_name(pc)
 	.word _OpenResFile
 	move.w (sp)+,G_RECORD + R_REF3(a5)
+	clr.w -(sp)
+	.word _CurResFile
+	move.w (sp)+,G_RECORD + R_CUR(a5)
+	bsr count_strs
+	move.w d0,G_RECORD + R_CNT2(a5)
 
 	| the result file
 	bsr clear_pb
@@ -60,6 +72,13 @@ main:
 	.word _Close
 finish:
 	.word _ExitToShell
+
+count_strs:
+	clr.w -(sp)
+	move.l #0x53545220,-(sp)	| STR 
+	.word _CountResources
+	move.w (sp)+,d0
+	rts
 
 clear_pb:
 	lea G_PB(a5),a0

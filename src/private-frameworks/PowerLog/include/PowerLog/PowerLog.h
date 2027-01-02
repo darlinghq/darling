@@ -75,6 +75,8 @@ void* PLQueryRegistered(void);
 void* PLShouldLogEvent(void);
 void* PLSysdiagnoseCopyPowerlog(void);
 void* PLTalkToPowerlogHelper(void);
+void* PPSCreateTelemetryIdentifier(void);
+void* PPSSendTelemetry(void);
 
 // NOTE(@facekapow):
 // i'm not entirely sure where to put this constant, but this seems like as good a place as any

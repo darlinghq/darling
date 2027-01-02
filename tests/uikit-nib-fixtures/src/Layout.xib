@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright (C) 2026 Lubos Dolezel. Hand-written test input for ibtool (UIKit nib loading).
+     A scroll view laid out with its content and frame layout guides, a custom layout
+     guide, size class variations of a constraint and a view, a label,
+     a button with a background colour and a tab bar item. -->
+<document type="com.apple.InterfaceBuilder3.CocoaTouch.XIB" version="3.0" toolsVersion="24765" targetRuntime="iOS.CocoaTouch" propertyAccessControl="none" useAutolayout="YES" useTraitCollections="YES" useSafeAreas="YES" colorMatched="YES">
+    <device id="ipad10_9rounded" orientation="portrait" layout="fullscreen" appearance="light"/>
+    <dependencies>
+        <plugIn identifier="com.apple.InterfaceBuilder.IBCocoaTouchPlugin" version="24765"/>
+        <capability name="Safe area layout guides" minToolsVersion="9.0"/>
+        <capability name="documents saved in the Xcode 8 format" minToolsVersion="8.0"/>
+    </dependencies>
+    <objects>
+        <placeholder placeholderIdentifier="IBFilesOwner" id="-1" userLabel="File's Owner" customClass="NibLayoutOwner">
+            <connections>
+                <outlet property="view" destination="root" id="o1"/>
+                <outlet property="scroll" destination="scroll" id="o2"/>
+                <outlet property="content" destination="content" id="o3"/>
+                <outlet property="box" destination="box" id="o4"/>
+                <outlet property="varying" destination="vw" id="o5"/>
+                <outlet property="rich" destination="rich" id="o6"/>
+            </connections>
+        </placeholder>
+        <placeholder placeholderIdentifier="IBFirstResponder" id="-2" customClass="UIResponder"/>
+        <view contentMode="scaleToFill" id="root">
+            <rect key="frame" x="0.0" y="0.0" width="820" height="600"/>
+            <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
+            <subviews>
+                <scrollView clipsSubviews="YES" multipleTouchEnabled="YES" contentMode="scaleToFill" translatesAutoresizingMaskIntoConstraints="NO" id="scroll">
+                    <rect key="frame" x="0.0" y="0.0" width="820" height="300"/>
+                    <subviews>
+                        <view contentMode="scaleToFill" translatesAutoresizingMaskIntoConstraints="NO" id="content">
+                            <rect key="frame" x="0.0" y="0.0" width="820" height="900"/>
+                            <constraints>
+                                <constraint firstAttribute="height" constant="900" id="ch"/>
+                            </constraints>
+                        </view>
+                    </subviews>
+                    <constraints>
+                        <constraint firstItem="content" firstAttribute="top" secondItem="cg" secondAttribute="top" id="s1"/>
+                        <constraint firstItem="content" firstAttribute="leading" secondItem="cg" secondAttribute="leading" id="s2"/>
+                        <constraint firstItem="cg" firstAttribute="trailing" secondItem="content" secondAttribute="trailing" id="s3"/>
+                        <constraint firstItem="cg" firstAttribute="bottom" secondItem="content" secondAttribute="bottom" id="s4"/>
+                        <constraint firstItem="content" firstAttribute="width" secondItem="fg" secondAttribute="width" id="s5"/>
+                    </constraints>
+                    <viewLayoutGuide key="contentLayoutGuide" id="cg"/>
+                    <viewLayoutGuide key="frameLayoutGuide" id="fg"/>
+                </scrollView>
+                <view contentMode="scaleToFill" translatesAutoresizingMaskIntoConstraints="NO" id="box">
+                    <rect key="frame" x="30" y="330" width="100" height="50"/>
+                </view>
+                <view contentMode="scaleToFill" translatesAutoresizingMaskIntoConstraints="NO" id="vw">
+                    <rect key="frame" x="0" y="400" width="300" height="40"/>
+                    <constraints>
+                        <constraint firstAttribute="width" constant="300" id="wreg"/>
+                        <constraint firstAttribute="width" constant="100" id="wcomp"/>
+                        <constraint firstAttribute="height" constant="40" id="vh"/>
+                    </constraints>
+                    <variation key="default">
+                        <mask key="constraints">
+                            <exclude reference="wcomp"/>
+                        </mask>
+                    </variation>
+                    <variation key="widthClass=compact">
+                        <mask key="constraints">
+                            <exclude reference="wreg"/>
+                            <include reference="wcomp"/>
+                        </mask>
+                    </variation>
+                </view>
+                <label opaque="NO" contentMode="left" text="Below" translatesAutoresizingMaskIntoConstraints="NO" id="rich">
+                    <rect key="frame" x="20" y="460" width="300" height="30"/>
+                    <nil key="highlightedColor"/>
+                </label>
+            </subviews>
+            <viewLayoutGuide key="safeArea" id="safe"/>
+            <constraints>
+                <constraint firstItem="scroll" firstAttribute="top" secondItem="root" secondAttribute="top" id="c1"/>
+                <constraint firstItem="scroll" firstAttribute="leading" secondItem="root" secondAttribute="leading" id="c2"/>
+                <constraint firstAttribute="trailing" secondItem="scroll" secondAttribute="trailing" id="c3"/>
+                <constraint firstItem="scroll" firstAttribute="height" constant="300" id="c4"/>
+                <constraint firstItem="box" firstAttribute="top" secondItem="scroll" secondAttribute="bottom" constant="30" id="c5"/>
+                <constraint firstItem="box" firstAttribute="leading" secondItem="root" secondAttribute="leading" constant="30" id="c6"/>
+                <constraint firstItem="box" firstAttribute="width" constant="100" id="c7"/>
+                <constraint firstItem="box" firstAttribute="height" constant="50" id="c8"/>
+                <constraint firstItem="vw" firstAttribute="top" secondItem="box" secondAttribute="bottom" constant="20" id="c9"/>
+                <constraint firstItem="vw" firstAttribute="leading" secondItem="root" secondAttribute="leading" id="c10"/>
+                <constraint firstItem="rich" firstAttribute="top" secondItem="vw" secondAttribute="bottom" constant="20" id="c11"/>
+                <constraint firstItem="rich" firstAttribute="leading" secondItem="root" secondAttribute="leading" constant="20" id="c12"/>
+            </constraints>
+        </view>
+    </objects>
+</document>

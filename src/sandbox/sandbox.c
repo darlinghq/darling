@@ -5,7 +5,9 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <errno.h>
-#include <os/lock.h>
+#include <stdarg.h>
+#include <stdint.h>
+#include <unistd.h>
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <darling/emulation/linux_premigration/ext/for-sandbox.h>
@@ -13,7 +15,7 @@
 // Darling enforces no sandbox profile. What it keeps is the state macOS
 // reports: whether a process applied a profile (held by darlingserver, so it
 // is inherited by fork and kept across exec), and the extensions a process
-// consumed.
+// consumed (held by libsystem_kernel, which serves the Sandbox policy calls).
 const enum sandbox_filter_type SANDBOX_CHECK_NO_REPORT = SANDBOX_FILTER_NONE;
 
 static void sandbox_record_applied(void)
@@ -24,25 +26,239 @@ static void sandbox_record_applied(void)
 	(void) __darling_sandbox_mark_applied();
 }
 
-/* Looks up whether the process applied a sandbox profile.
- * Returns false if there is no such process. */
-static bool sandbox_lookup(pid_t pid, bool *applied)
-{
-	*applied = false;
+/* Extensions and checks are calls of the "Sandbox" MAC policy, as on macOS:
+ * libsystem_kernel serves them (see sandbox_policy.c there), keeps the
+ * handles of a sandboxed process and issues the tokens, so that a token
+ * issued here can be consumed by any process, whichever library it uses.
+ * The argument blocks were observed on macOS 26.7.3 x86_64 (black-box: what
+ * the public functions pass to __mac_syscall); each slot is pointer-sized.
+ * Nothing is enforced. */
+extern int __mac_syscall(const char *policy, int call, void *arg);
 
-	// pid 0 is the kernel, which is never sandboxed
-	if (pid == 0) {
-		return true;
+#define SANDBOX_POLICY "Sandbox"
+#define SANDBOX_CALL_CHECK             2
+#define SANDBOX_CALL_CONTAINER         4
+#define SANDBOX_CALL_EXTENSION_ISSUE   5
+#define SANDBOX_CALL_EXTENSION_CONSUME 6
+#define SANDBOX_CALL_EXTENSION_RELEASE 7
+
+enum sandbox_extension_type {
+	SANDBOX_EXT_FILE = 0,
+	SANDBOX_EXT_MACH = 1,
+	SANDBOX_EXT_IOKIT = 2,
+	SANDBOX_EXT_GENERIC = 3,
+};
+
+// Flag bits the library adds for a token bound to a process: the process ID
+// alone (to self) or with its ID version (to another process).
+#define SANDBOX_ISSUE_TARGET_PID        0x10000
+#define SANDBOX_ISSUE_TARGET_PIDVERSION 0x20000
+// A check made by audit token rather than by process ID
+#define SANDBOX_CHECK_BY_AUDIT_TOKEN    0x40000000
+
+typedef uintptr_t sandbox_slot_t;
+
+struct sandbox_check_args {
+	int *result;
+	sandbox_slot_t pid;
+	const char *operation;
+	sandbox_slot_t filter_type;
+	sandbox_slot_t filter_argument;
+	sandbox_slot_t flags;
+	sandbox_slot_t pidversion;
+};
+
+struct sandbox_container_args {
+	sandbox_slot_t pid;
+	sandbox_slot_t reserved;
+	char *buffer;
+	sandbox_slot_t size;
+};
+
+struct sandbox_issue_args {
+	const char *extension_class;
+	sandbox_slot_t type;
+	const char *target;
+	sandbox_slot_t flags;
+	char *token;
+	sandbox_slot_t target_pid;
+	sandbox_slot_t target_pidversion;
+};
+
+struct sandbox_consume_args {
+	const char *token;
+	sandbox_slot_t token_size;
+	int64_t *handle;
+};
+
+struct sandbox_release_args {
+	int64_t handle;
+};
+
+// The longest token is the fixed fields, the class and the target
+#define SANDBOX_TOKEN_FIXED_SIZE 256
+
+static char *sandbox_extension_issue(enum sandbox_extension_type type, const char *extension_class, const char *target, uint32_t flags, const audit_token_t *process, bool self)
+{
+	if (extension_class == NULL || (target == NULL && type != SANDBOX_EXT_GENERIC)) {
+		errno = EINVAL;
+		return NULL;
 	}
 
-	// Other failures (e.g. an older darlingserver) report "not sandboxed"
-	return __darling_sandbox_is_applied(pid, applied) != ESRCH;
+	size_t size = SANDBOX_TOKEN_FIXED_SIZE + strlen(extension_class) + (target != NULL ? strlen(target) : 0);
+	char *token = calloc(1, size);
+	if (token == NULL) {
+		errno = ENOMEM;
+		return NULL;
+	}
+
+	struct sandbox_issue_args args = {
+		.extension_class = extension_class,
+		.type = type,
+		.target = target,
+		.flags = flags,
+		.token = token,
+	};
+	if (self) {
+		args.flags |= SANDBOX_ISSUE_TARGET_PID;
+		args.target_pid = getpid();
+	} else if (process != NULL) {
+		// The process ID and its version are words 5 and 7 of an audit token
+		args.flags |= SANDBOX_ISSUE_TARGET_PID | SANDBOX_ISSUE_TARGET_PIDVERSION;
+		args.target_pid = process->val[5];
+		args.target_pidversion = process->val[7];
+	}
+
+	if (__mac_syscall(SANDBOX_POLICY, SANDBOX_CALL_EXTENSION_ISSUE, &args) != 0) {
+		int error = errno;
+		free(token);
+		errno = error;
+		return NULL;
+	}
+	return token;
 }
 
-static bool sandbox_self_applied(void)
+char *sandbox_extension_issue_file(const char *extension_class, const char *path, uint32_t flags)
 {
-	bool applied;
-	return sandbox_lookup(getpid(), &applied) && applied;
+	return sandbox_extension_issue(SANDBOX_EXT_FILE, extension_class, path, flags, NULL, false);
+}
+
+char *sandbox_extension_issue_file_to_process(const char *extension_class, const char *path, uint32_t flags, audit_token_t target)
+{
+	return sandbox_extension_issue(SANDBOX_EXT_FILE, extension_class, path, flags, &target, false);
+}
+
+char *sandbox_extension_issue_file_to_self(const char *extension_class, const char *path, uint32_t flags)
+{
+	return sandbox_extension_issue(SANDBOX_EXT_FILE, extension_class, path, flags, NULL, true);
+}
+
+char *sandbox_extension_issue_mach(const char *extension_class, const char *name, uint32_t flags)
+{
+	return sandbox_extension_issue(SANDBOX_EXT_MACH, extension_class, name, flags, NULL, false);
+}
+
+char *sandbox_extension_issue_mach_to_process(const char *extension_class, const char *name, uint32_t flags, audit_token_t target)
+{
+	return sandbox_extension_issue(SANDBOX_EXT_MACH, extension_class, name, flags, &target, false);
+}
+
+char *sandbox_extension_issue_generic(const char *extension_class, uint32_t flags)
+{
+	return sandbox_extension_issue(SANDBOX_EXT_GENERIC, extension_class, NULL, flags, NULL, false);
+}
+
+char *sandbox_extension_issue_iokit_registry_entry_class(const char *extension_class, const char *registry_entry_class, uint32_t flags)
+{
+	return sandbox_extension_issue(SANDBOX_EXT_IOKIT, extension_class, registry_entry_class, flags, NULL, false);
+}
+
+char *sandbox_extension_issue_iokit_registry_entry_class_to_process(const char *extension_class, const char *registry_entry_class, uint32_t flags, audit_token_t target)
+{
+	return sandbox_extension_issue(SANDBOX_EXT_IOKIT, extension_class, registry_entry_class, flags, &target, false);
+}
+
+int64_t sandbox_extension_consume(const char *extension_token)
+{
+	int64_t handle = -1;
+
+	if (extension_token == NULL) {
+		errno = EINVAL;
+		return -1;
+	}
+
+	// QUIRK: a process that is not sandboxed gets handle 0 for any valid
+	// token (the policy call answers so). Not documented. Evidence:
+	// black-box observation on macOS 27.0.1 arm64 (tier 2;
+	// lol-upstream/impl/P95.md) and on macOS 26.7.3 x86_64.
+	// Test: quirk_unsandboxed_consume_gives_handle_0 in
+	// tests/src/sandbox_state.c.
+	struct sandbox_consume_args args = {
+		.token = extension_token,
+		.token_size = strlen(extension_token) + 1,
+		.handle = &handle,
+	};
+	if (__mac_syscall(SANDBOX_POLICY, SANDBOX_CALL_EXTENSION_CONSUME, &args) != 0) {
+		return -1;
+	}
+	return handle;
+}
+
+int sandbox_extension_release(int64_t extension_handle)
+{
+	// QUIRK: releasing any handle succeeds in a process that is not
+	// sandboxed; in a sandboxed one, handle 0 succeeds and a handle that is
+	// not held fails with EINVAL. Not documented. Evidence: black-box
+	// observation on macOS 27.0.1 arm64 (tier 2; lol-upstream/impl/P95.md)
+	// and on macOS 26.7.3 x86_64. The policy call answers so.
+	// Test: checkSandboxedExtensions in tests/src/sandbox_state.c.
+	struct sandbox_release_args args = { .handle = extension_handle };
+	return __mac_syscall(SANDBOX_POLICY, SANDBOX_CALL_EXTENSION_RELEASE, &args) != 0 ? -1 : 0;
+}
+
+int sandbox_container_path_for_pid(pid_t pid, char *buffer, size_t bufsize)
+{
+	// No process has an app container here: the call fails with ENOTSUP,
+	// as macOS 26.7.3 answers for a process without one
+	struct sandbox_container_args args = {
+		.pid = pid,
+		.buffer = buffer,
+		.size = bufsize,
+	};
+	return __mac_syscall(SANDBOX_POLICY, SANDBOX_CALL_CONTAINER, &args) != 0 ? -1 : 0;
+}
+
+static int sandbox_check_call(pid_t pid, uint32_t pidversion, bool by_audit_token, const char *operation, enum sandbox_filter_type type, va_list ap)
+{
+	int result = 0;
+	int saved_errno = errno;
+	struct sandbox_check_args args = {
+		.result = &result,
+		.pid = pid,
+		.operation = operation,
+		.filter_type = type,
+	};
+
+	if (operation != NULL && (type) != SANDBOX_FILTER_NONE) {
+		args.filter_argument = (sandbox_slot_t) va_arg(ap, void *);
+	}
+	if (by_audit_token) {
+		args.flags = SANDBOX_CHECK_BY_AUDIT_TOKEN;
+		args.pidversion = pidversion;
+	}
+
+	if (__mac_syscall(SANDBOX_POLICY, SANDBOX_CALL_CHECK, &args) != 0) {
+		// QUIRK: for a pid that names no process (none, an exited one, or
+		// a negative one), sandbox_check returns 1 and leaves errno alone,
+		// with or without an operation. Not documented. Evidence: black-box
+		// observation on macOS 27.0.1 arm64 (tier 2; lol-upstream/impl/P95.md).
+		// Test: quirk_unknown_pid_reports_1 in tests/src/sandbox_state.c.
+		errno = saved_errno;
+		return 1;
+	}
+
+	// 1 for a sandboxed process (NULL operation) or a denied operation
+	return result;
 }
 
 int sandbox_init(const char *profile, uint64_t flags, char **errorbuf)
@@ -125,24 +341,11 @@ int sandbox_init_with_extensions(const char *profile, uint64_t flags, const char
 
 int sandbox_check(pid_t pid, const char *operation, enum sandbox_filter_type type, ...)
 {
-	bool applied;
-
-	if (!sandbox_lookup(pid, &applied)) {
-		// QUIRK: for a pid that names no process (none, an exited one, or
-		// a negative one), sandbox_check returns 1 and leaves errno alone,
-		// with or without an operation. Not documented. Evidence: black-box
-		// observation on macOS 27.0.1 arm64 (tier 2; lol-upstream/impl/P95.md).
-		// Test: quirk_unknown_pid_reports_1 in tests/src/sandbox_state.c.
-		return 1;
-	}
-
-	// The NULL operation asks whether the process is sandboxed
-	if (operation == NULL) {
-		return applied ? 1 : 0;
-	}
-
-	// Nothing is enforced, so every operation is allowed
-	return 0;
+	va_list ap;
+	va_start(ap, type);
+	int result = sandbox_check_call(pid, 0, false, operation, type, ap);
+	va_end(ap);
+	return result;
 }
 
 int sandbox_note(const char *note)
@@ -215,280 +418,6 @@ int sandbox_release_fs_extension(const char *ext_token)
 	return 0;
 }
 
-/* Extension tokens.
- *
- * A token names what it grants (a kind, the extension class and a path,
- * service or class name) in a self-contained string, so that it can be
- * consumed by another process than the one that issued it. The format is
- * Darling's own; clients treat tokens as opaque. Nothing is enforced:
- * consuming a token grants nothing a process did not have already.
- */
-#define SANDBOX_TOKEN_PREFIX "darling-ext1"
-
-enum sandbox_extension_kind {
-	SANDBOX_EXT_FILE = 'f',
-	SANDBOX_EXT_MACH = 'm',
-	SANDBOX_EXT_GENERIC = 'g',
-	SANDBOX_EXT_IOKIT = 'i',
-};
-
-static const char sandbox_hex_digits[] = "0123456789abcdef";
-
-static char *sandbox_hex_append(char *out, const char *s)
-{
-	for (; *s != '\0'; s++) {
-		*out++ = sandbox_hex_digits[(unsigned char) *s >> 4];
-		*out++ = sandbox_hex_digits[(unsigned char) *s & 0xf];
-	}
-	return out;
-}
-
-static char *sandbox_extension_issue(enum sandbox_extension_kind kind, const char *extension_class, const char *target, uint32_t flags)
-{
-	if (extension_class == NULL || target == NULL) {
-		errno = EINVAL;
-		return NULL;
-	}
-
-	// prefix ; kind ; flags ; hex(class) ; hex(target)
-	size_t length = sizeof(SANDBOX_TOKEN_PREFIX) + 2 + 9 + 2 * strlen(extension_class) + 1 + 2 * strlen(target) + 1;
-	char *token = malloc(length);
-	if (token == NULL) {
-		errno = ENOMEM;
-		return NULL;
-	}
-
-	char *out = token + snprintf(token, length, SANDBOX_TOKEN_PREFIX ";%c;%08x;", (char) kind, flags);
-	out = sandbox_hex_append(out, extension_class);
-	*out++ = ';';
-	out = sandbox_hex_append(out, target);
-	*out = '\0';
-
-	return token;
-}
-
-static bool sandbox_hex_field_valid(const char *start, const char *end)
-{
-	if ((end - start) % 2 != 0) {
-		return false;
-	}
-	for (const char *p = start; p < end; p++) {
-		if (strchr(sandbox_hex_digits, *p) == NULL || *p == '\0') {
-			return false;
-		}
-	}
-	return true;
-}
-
-static bool sandbox_token_valid(const char *token)
-{
-	const size_t prefix_length = sizeof(SANDBOX_TOKEN_PREFIX) - 1;
-
-	if (strncmp(token, SANDBOX_TOKEN_PREFIX ";", prefix_length + 1) != 0) {
-		return false;
-	}
-	token += prefix_length + 1;
-
-	switch (token[0]) {
-		case SANDBOX_EXT_FILE: case SANDBOX_EXT_MACH: case SANDBOX_EXT_GENERIC: case SANDBOX_EXT_IOKIT:
-			break;
-		default:
-			return false;
-	}
-	if (token[1] != ';') {
-		return false;
-	}
-	token += 2;
-
-	const char *flags_end = strchr(token, ';');
-	if (flags_end == NULL || flags_end - token != 8 || !sandbox_hex_field_valid(token, flags_end)) {
-		return false;
-	}
-
-	const char *class_start = flags_end + 1;
-	const char *class_end = strchr(class_start, ';');
-	if (class_end == NULL || class_end == class_start || !sandbox_hex_field_valid(class_start, class_end)) {
-		return false;
-	}
-
-	const char *target_start = class_end + 1;
-	const char *target_end = target_start + strlen(target_start);
-	return target_end != target_start && sandbox_hex_field_valid(target_start, target_end);
-}
-
-/* The extensions this process consumed. Consuming the same token again
- * yields the same handle and needs one more release. */
-struct sandbox_consumed_extension {
-	char *token;
-	int64_t handle;
-	unsigned long uses;
-};
-
-static struct sandbox_consumed_extension *sandbox_consumed;
-static size_t sandbox_consumed_count;
-static int64_t sandbox_next_handle = 1;
-
-static os_unfair_lock sandbox_consumed_lock_word = OS_UNFAIR_LOCK_INIT;
-
-static void sandbox_consumed_lock(void)
-{
-	os_unfair_lock_lock(&sandbox_consumed_lock_word);
-}
-
-static void sandbox_consumed_unlock(void)
-{
-	os_unfair_lock_unlock(&sandbox_consumed_lock_word);
-}
-
-static int64_t sandbox_consumed_add(const char *token)
-{
-	int64_t handle = -1;
-
-	sandbox_consumed_lock();
-
-	for (size_t i = 0; i < sandbox_consumed_count; i++) {
-		if (strcmp(sandbox_consumed[i].token, token) == 0) {
-			sandbox_consumed[i].uses++;
-			handle = sandbox_consumed[i].handle;
-			goto out;
-		}
-	}
-
-	struct sandbox_consumed_extension *grown = realloc(sandbox_consumed, (sandbox_consumed_count + 1) * sizeof(*grown));
-	char *copy = strdup(token);
-	if (grown != NULL) {
-		sandbox_consumed = grown;
-	}
-	if (grown == NULL || copy == NULL) {
-		free(copy);
-		errno = ENOMEM;
-		goto out;
-	}
-
-	handle = sandbox_next_handle++;
-	sandbox_consumed[sandbox_consumed_count++] = (struct sandbox_consumed_extension) {
-		.token = copy,
-		.handle = handle,
-		.uses = 1,
-	};
-
-out:
-	sandbox_consumed_unlock();
-	return handle;
-}
-
-static bool sandbox_consumed_remove(int64_t handle)
-{
-	bool found = false;
-
-	sandbox_consumed_lock();
-
-	for (size_t i = 0; i < sandbox_consumed_count; i++) {
-		if (sandbox_consumed[i].handle == handle) {
-			found = true;
-			if (--sandbox_consumed[i].uses == 0) {
-				free(sandbox_consumed[i].token);
-				sandbox_consumed[i] = sandbox_consumed[--sandbox_consumed_count];
-			}
-			break;
-		}
-	}
-
-	sandbox_consumed_unlock();
-	return found;
-}
-
-char *sandbox_extension_issue_file(const char *extension_class, const char *path, uint32_t flags)
-{
-	return sandbox_extension_issue(SANDBOX_EXT_FILE, extension_class, path, flags);
-}
-
-char *sandbox_extension_issue_file_to_process(const char *extension_class, const char *path, uint32_t flags, audit_token_t target)
-{
-	// The token is not tied to the target process; nothing checks it
-	return sandbox_extension_issue(SANDBOX_EXT_FILE, extension_class, path, flags);
-}
-
-char *sandbox_extension_issue_file_to_self(const char *extension_class, const char *path, uint32_t flags)
-{
-	// The grantee is the calling process; the token carries no grantee anyway
-	return sandbox_extension_issue(SANDBOX_EXT_FILE, extension_class, path, flags);
-}
-
-char *sandbox_extension_issue_mach(const char *extension_class, const char *name, uint32_t flags)
-{
-	return sandbox_extension_issue(SANDBOX_EXT_MACH, extension_class, name, flags);
-}
-
-char *sandbox_extension_issue_mach_to_process(const char *extension_class, const char *name, uint32_t flags, audit_token_t target)
-{
-	return sandbox_extension_issue(SANDBOX_EXT_MACH, extension_class, name, flags);
-}
-
-char *sandbox_extension_issue_generic(const char *extension_class, uint32_t flags)
-{
-	// A generic extension names only its class
-	return sandbox_extension_issue(SANDBOX_EXT_GENERIC, extension_class, extension_class, flags);
-}
-
-char *sandbox_extension_issue_iokit_registry_entry_class(const char *extension_class, const char *registry_entry_class, uint32_t flags)
-{
-	return sandbox_extension_issue(SANDBOX_EXT_IOKIT, extension_class, registry_entry_class, flags);
-}
-
-char *sandbox_extension_issue_iokit_registry_entry_class_to_process(const char *extension_class, const char *registry_entry_class, uint32_t flags, audit_token_t target)
-{
-	return sandbox_extension_issue(SANDBOX_EXT_IOKIT, extension_class, registry_entry_class, flags);
-}
-
-int64_t sandbox_extension_consume(const char *extension_token)
-{
-	if (extension_token == NULL || !sandbox_token_valid(extension_token)) {
-		errno = EINVAL;
-		return -1;
-	}
-
-	if (!sandbox_self_applied()) {
-		// QUIRK: a process that is not sandboxed gets handle 0 for any
-		// valid token, and releasing any handle succeeds (see
-		// sandbox_extension_release). Not documented. Evidence: black-box
-		// observation on macOS 27.0.1 arm64 (tier 2; lol-upstream/impl/P95.md).
-		// Test: quirk_unsandboxed_consume_gives_handle_0 in
-		// tests/src/sandbox_state.c.
-		return 0;
-	}
-
-	return sandbox_consumed_add(extension_token);
-}
-
-int sandbox_extension_release(int64_t extension_handle)
-{
-	if (!sandbox_self_applied()) {
-		// QUIRK: see sandbox_extension_consume
-		return 0;
-	}
-
-	// QUIRK: in a sandboxed process too, releasing handle 0 (what an
-	// unsandboxed consume returns) succeeds, while any other handle that is
-	// not held fails with EINVAL. Not documented. Evidence: black-box
-	// observation on macOS 27.0.1 arm64 (tier 2; lol-upstream/impl/P95.md).
-	// Test: checkSandboxedExtensions in tests/src/sandbox_state.c.
-	if (extension_handle == 0) {
-		return 0;
-	}
-
-	if (!sandbox_consumed_remove(extension_handle)) {
-		errno = EINVAL;
-		return -1;
-	}
-	return 0;
-}
-
-int sandbox_container_path_for_pid(pid_t pid, char *buffer, size_t bufsize)
-{
-	return -1;
-}
-
 int sandbox_wakeup_daemon(char **errorbuf)
 {
 	/* There is no sandbox daemon to wake, so this fails, and a failure
@@ -514,9 +443,13 @@ int rootless_allows_task_for_pid(pid_t pid) {
 }
 
 int sandbox_check_by_audit_token(audit_token_t tok, const char* operation, enum sandbox_filter_type filt, ...) {
-	// The process ID is the sixth word of an audit token (see audit_token_to_au32(3))
-	return sandbox_check((pid_t) tok.val[5], operation, filt);
-};
+	// The process ID and its version are words 5 and 7 of an audit token (see audit_token_to_au32(3))
+	va_list ap;
+	va_start(ap, filt);
+	int result = sandbox_check_call((pid_t) tok.val[5], tok.val[7], true, operation, filt, ap);
+	va_end(ap);
+	return result;
+}
 
 int rootless_check_trusted(const char* path) {
 	// also unimplemented

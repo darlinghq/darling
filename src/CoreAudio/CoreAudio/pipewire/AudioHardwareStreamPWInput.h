@@ -12,6 +12,7 @@ the Free Software Foundation, either version 3 of the License, or
 #ifndef AUDIOHARDWARESTREAMPWINPUT_H
 #define AUDIOHARDWARESTREAMPWINPUT_H
 
+#include "../AudioInputBlocks.h"
 #include "AudioHardwareStreamPW.h"
 
 class AudioHardwareStreamPWInput : public AudioHardwareStreamPW
@@ -19,7 +20,9 @@ class AudioHardwareStreamPWInput : public AudioHardwareStreamPW
 public:
 	using AudioHardwareStreamPW::AudioHardwareStreamPW;
 private:
-	void processBuffer(const darling_pw_buffer& buffer, void* cookie) override;
+	void processBuffer(const darling_pw_buffer& buffer) override;
+
+	AudioInputBlocks m_blocks;
 };
 
 #endif /* AUDIOHARDWARESTREAMPWINPUT_H */

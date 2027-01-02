@@ -35,6 +35,10 @@
 // In the order they are shown.
 @property (readonly) NSArray<NSURL *> *selectedItems;
 
+// The menu for a right-click: with the item clicked, or nil for the background. A click on a row that isn't selected
+// selects it first; one outside the rows clears the selection. nil shows no menu.
+@property (copy) NSMenu *(^contextMenu)(NSURL *clickedItem);
+
 // Called with the item when a row is double-clicked.
 @property (copy) void (^openItem)(NSURL *item);
 
@@ -50,7 +54,7 @@
 @property (copy) void (^renameItem)(NSURL *item, NSString *name);
 
 // The folder shown: a drop on a file's row, or outside a folder's rows, goes there
-@property (copy) NSURL *folderURL;
+@property (nonatomic, copy) NSURL *folderURL;
 
 // Called with the items dropped, the folder they go into and how; carrying it out is up to whoever set it. Rows are
 // dragged as their items' file URLs, and file URLs are taken from other applications too.

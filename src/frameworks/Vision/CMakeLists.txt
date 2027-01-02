@@ -61,6 +61,20 @@ add_framework(Vision
         src/VNTranslationalImageRegistrationRequest.m
         src/VNSequenceRequestHandler.m
         src/VNImageRequestHandler.m
+        src/VNDetectContoursRequest.m
+        src/VNCalculateImageAestheticsScoresRequest.m
+        src/VNImageAestheticsScoresObservation.m
+        src/VNGenerateForegroundInstanceMaskRequest.m
+        src/VNGeneratePersonInstanceMaskRequest.m
+        src/VNGeneratePersonSegmentationRequest.m
+        src/VNImageInput.m
+        src/VNImageInput.h
+        src/VNImageSampling.c
+        src/VNImageSampling.h
+        src/VNPersonMaskRefinement.c
+        src/VNPersonSegmentation.h
+        src/VNStatefulRequest.m
+        src/VNInstanceMaskObservation.m
         src/VNPhotosRequestHandler.m
         src/VNDetectFaceLandmarksRequestConfiguration.m
         src/VNDetectFaceLandmarksRequest.m
@@ -315,6 +329,7 @@ add_framework(Vision
         src/VNFaceLandmarkDetectorRevision2.m
         src/VNTrackRectangleRequest.m
         src/VNTrackObjectRequest.m
+        src/VNTrackLegacyFaceCoreObjectRequest.m
         src/VNCreateFaceprintRequestConfiguration.m
         src/VNCreateFaceprintRequest.m
         src/VNTracker.m
@@ -328,8 +343,21 @@ add_framework(Vision
         src/VNImageRegistrationSignature.m
         src/VNImageRegistration.m
 
+    RESOURCES
+        person-general.pseg Resources/person-general.pseg
+        person-landscape.pseg Resources/person-landscape.pseg
+        PersonSegmentation-LICENSE.txt Resources/PersonSegmentation-LICENSE.txt
+        PersonSegmentation-README.md Resources/PersonSegmentation-README.md
+
     DEPENDENCIES
         system
         objc
         Foundation
+        CoreMedia
+        CoreGraphics
+        CoreImage
+        CoreVideo
+        ImageIO
+        cxx
+        darling_inference
 )

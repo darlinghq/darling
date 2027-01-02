@@ -12,8 +12,8 @@
 #
 # With the argument "windowed" the program is built to share the screen (SIZE with acceptSuspendResumeEvents) and makes a document window over
 # the blocks, and no setting is written: its main screen is 640x480 by default, and the window system shows its window, with the pixels of its
-# port, in the colors of the hardware table (only the window's part of each screenshot is checked: the host may show the screen's memory in a
-# surface of its own too).
+# port, in the colors of the hardware table (the host may show the screen's memory in a surface of its own too). Only the window's part of
+# each screenshot is checked in both cases, so that the host's background colour does not count (windowrect.py: xdotool or swaymsg).
 #   run.sh <scratch directory> [model] [classic|windowed]   model is DARLING_M68K_MODEL: 68000 ... 68040 (default 68030)
 #   M68K_TC_PREFIX  the m68k-elf binutils (default $HOME/opt/m68k-toolchain)
 # Prints PASS (exit 0) or FAIL.
@@ -39,12 +39,15 @@ fi
 set +e
 DARLING_M68K_MODEL=$MODEL timeout 150 darling shell "$LAUNCH" "/Volumes/SystemRoot$WORK/vdrv1" > "$WORK/run.log" 2>&1 &
 app=$!
+# the program's window: the classic screen's, or in the windowed case its document window. Only that part of the host's screen counts.
+TITLE=vdrv1
+[ "$CASE" = windowed ] && TITLE=vdrv1win
 for n in 1 2 3 4; do
 	for i in $(seq 120); do [ -e "$WORK/VDRV1.p$n" ] && break; sleep 0.5; done
 	# a second after the program put the phase on the screen (it goes through its event loop meanwhile), then it may go on
 	sleep 1
 	shoot "$WORK/p$n.png" 2> /dev/null
-	[ "$CASE" = windowed ] && python3 -B -I "$HERE/windowrect.py" "${DARLING_APPKIT_BACKEND:-x11}" vdrv1win > "$WORK/window.txt" 2> /dev/null
+	python3 -B -I "$HERE/windowrect.py" "${DARLING_APPKIT_BACKEND:-x11}" "$TITLE" > "$WORK/window.txt" 2> /dev/null
 	: > "$WORK/VDRV1.g$n"
 done
 wait "$app" 2> /dev/null
@@ -52,9 +55,10 @@ wait "$app" 2> /dev/null
 set -e
 rc=0
 python3 -B -I "$HERE/check_result.py" "$WORK/VDRV1.result" 640 480 || rc=1
-if [ "$CASE" = windowed ]; then
-	python3 -B -I "$HERE/check_shots.py" "$WORK" $(cat "$WORK/window.txt" 2> /dev/null) || rc=1
+if [ -s "$WORK/window.txt" ]; then
+	python3 -B -I "$HERE/check_shots.py" "$WORK" $(cat "$WORK/window.txt") || rc=1
 else
-	python3 -B -I "$HERE/check_shots.py" "$WORK" || rc=1
+	echo "FAIL: vdrv1: the window \"$TITLE\" was not found"
+	rc=1
 fi
 exit $rc

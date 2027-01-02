@@ -124,6 +124,11 @@ class SdkModules(unittest.TestCase):
         res = self.clang(code, language='c')
         self.assertEqual(res.returncode, 0, res.stderr)
 
+    def test_darwin_module_exports_sysexits_macros(self):
+        # <sysexits.h> is part of the Darwin module (Swift's `import Darwin` sees EX_USAGE and the other exit codes).
+        res = self.clang('@import Darwin;\nint usage_code(void) { return EX_USAGE + EX_OK; }\n')
+        self.assertEqual(res.returncode, 0, res.stderr)
+
     def test_darwin_umbrella_is_current(self):
         # Every header the generated Darwin umbrella includes must exist; a
         # stale umbrella (headers moved or removed) breaks `import Darwin`.

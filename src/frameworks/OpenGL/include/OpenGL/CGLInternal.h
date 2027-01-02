@@ -32,12 +32,34 @@ CGL_EXPORT void CGLDestroyWindow(CGLWindowRef window);
 // observes it, so that a client that swaps through CGL directly, not through
 // AppKit, is presented too.
 #define kCGLWindowDidSwapNotification CFSTR("CGLWindowDidSwapNotification")
+// Posted once, before the first swap of the CGL window of the native window.
+#define kCGLWindowWillFirstSwapNotification CFSTR("CGLWindowWillFirstSwapNotification")
+
+// A swap changes the state of the native window's surface in several requests to the window system (a Wayland surface gets
+// its buffer attached and is then committed). A backend that changes the same surface does that between these two calls, so
+// that its requests do not come between those of a swap on another thread. The first call waits until the swap that is under
+// way is over, but no longer than the given time, and returns 0 when it is not; the second call is then not made. A swap
+// that comes meanwhile waits for the second call, so nothing is waited for between the two.
+CGL_EXPORT int _CGLBeginWindowSurfaceChange(void *native_window, unsigned milliseconds);
+CGL_EXPORT void _CGLEndWindowSurfaceChange(void *native_window);
+// The size of the buffer that the last swap attached to a Wayland window's surface; 0 when CGL knows of none.
+CGL_EXPORT int _CGLGetWindowBufferSize(void *native_window, int *width, int *height);
 
 // Refresh rate of the output the context presents on, in millihertz (the unit
 // wl_output reports). A Wayland context keeps its swap interval in software
 // and paces swaps to this rate; 0 selects the 60 Hz default. No effect on
 // contexts of other platforms.
 CGL_EXPORT CGLError CGLSetDrawableRefreshRate(CGLContextObj context, uint32_t millihertz);
+
+// How many frames ago the back buffer of the context, which is current, held what is on the screen: 1 is the last frame.
+// 0 when its pixels are undefined or nothing is known about them; then all of it has to be drawn. The size is that of
+// the drawable now (0 when it is not a window's). A driver may report an age for a buffer that lost its pixels because
+// the window changed size, so an age only counts while the size stays the same.
+CGL_EXPORT GLint _CGLGetBackBufferAge(CGLContextObj context, GLint *width, GLint *height);
+// CGLFlushDrawable for a frame that differs from the last one only inside damage: x, y from the bottom, width and
+// height in pixels of the drawable, or NULL for all of it. The rest of the back buffer has to be drawn too. It is a
+// hint, which the window system may use to update less.
+CGL_EXPORT CGLError _CGLFlushDrawableWithDamage(CGLContextObj context, const GLint *damage);
 
 // A context that can be made current on the window: one created with the
 // display and configuration of the window's surface.
@@ -48,6 +70,8 @@ CGLError CGLSetSurface(CGLContextObj gl, CGSConnectionID cid, CGSWindowID wid, C
 // it has none. NULL output pointers are skipped. Private in macOS, but real applications use it
 // together with CGSGetSurfaceBounds() and CGSGetWindowBounds().
 CGLError CGLGetSurface(CGLContextObj gl, CGSConnectionID *cid, CGSWindowID *wid, CGSSurfaceID *sid);
+// Whether the contexts share objects (textures, buffers, shaders, ...): 1 or 0, and 0 when either is NULL. Private in macOS.
+CGL_EXPORT int CGLAreContextsShared(CGLContextObj a, CGLContextObj b);
 
 // Copies level 0 of the texture last specified from ioSurface with
 // CGLTexImageIOSurface2D back into the surface plane, in that call's format

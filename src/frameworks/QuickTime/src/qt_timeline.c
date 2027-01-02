@@ -39,6 +39,8 @@ int qt_timeline_init(struct qt_timeline *t, int32_t scale, int32_t duration)
     t->preferred_rate = 0x00010000;
     t->clock = 0;
     t->fraction = 0;
+    t->jumps = 0;
+    t->jump_position = 0;
     return 0;
 }
 
@@ -51,7 +53,7 @@ static uint64_t convert(int32_t value, int32_t from, int32_t to)
 
 int qt_timeline_rescale(struct qt_timeline *t, int32_t scale)
 {
-    uint64_t duration, begin, end, position;
+    uint64_t duration, begin, end, position, jump;
 
     if (scale <= 0 || !valid(t))
         return -1;
@@ -62,6 +64,7 @@ int qt_timeline_rescale(struct qt_timeline *t, int32_t scale)
     begin = convert(t->begin, t->scale, scale);
     end = convert(t->end, t->scale, scale);
     position = convert(t->position, t->scale, scale);
+    jump = convert(t->jump_position, t->scale, scale);
 
     /* Rounding down keeps begin <= position <= end <= duration. */
     if (duration > INT32_MAX ||
@@ -74,6 +77,7 @@ int qt_timeline_rescale(struct qt_timeline *t, int32_t scale)
     t->begin = (int32_t)begin;
     t->end = (int32_t)end;
     t->position = (int32_t)position;
+    t->jump_position = (int32_t)jump;
     return 0;
 }
 
@@ -116,6 +120,8 @@ void qt_timeline_seek(struct qt_timeline *t, int32_t position, uint64_t now)
     t->fraction = 0;
     t->position = position < t->begin ? t->begin
                 : position > t->end ? t->end : position;
+    t->jumps++;
+    t->jump_position = t->position;
 }
 
 int qt_timeline_done(const struct qt_timeline *t)

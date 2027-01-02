@@ -2,9 +2,8 @@
 // DEFLATE stream, RFC 1951, without the zlib header and checksum), LZ4 (the
 // "bv4" block stream, see lz4.c), LZMA (an .xz stream without a check,
 // through liblzma) and BROTLI (RFC 7932, through the brotli library), and the
-// stream functions for LZFSE, ZLIB, LZMA and BROTLI. The raw LZ4 variant has
-// no buffer or stream functions, and LZ4 has no stream functions yet: the
-// buffer functions return 0 and the stream functions an error for them.
+// stream functions for LZFSE, ZLIB, LZ4, LZMA and BROTLI. The raw LZ4 variant
+// (one LZ4 block without headers) has buffer functions only.
 
 #include <brotli/decode.h>
 #include <brotli/encode.h>
@@ -137,6 +136,8 @@ compression_encode_buffer(uint8_t * __restrict dst_buffer, size_t dst_size,
         return zlib_encode(dst_buffer, dst_size, src_buffer, src_size);
     case COMPRESSION_LZ4:
         return bv4_encode(dst_buffer, dst_size, src_buffer, src_size);
+    case COMPRESSION_LZ4_RAW:
+        return lz4_raw_encode(dst_buffer, dst_size, src_buffer, src_size);
     case COMPRESSION_LZMA:
         return lzma_encode(dst_buffer, dst_size, src_buffer, src_size);
     case COMPRESSION_BROTLI:
@@ -160,6 +161,8 @@ compression_decode_buffer(uint8_t * __restrict dst_buffer, size_t dst_size,
         return zlib_decode(dst_buffer, dst_size, src_buffer, src_size);
     case COMPRESSION_LZ4:
         return bv4_decode(dst_buffer, dst_size, src_buffer, src_size);
+    case COMPRESSION_LZ4_RAW:
+        return lz4_raw_decode(dst_buffer, dst_size, src_buffer, src_size);
     case COMPRESSION_LZMA:
         return lzma_decode(dst_buffer, dst_size, src_buffer, src_size);
     case COMPRESSION_BROTLI:
@@ -210,6 +213,14 @@ struct lzfse_stream_encode {
     bool finished;
 };
 
+struct lz4_stream_encode {
+    uint8_t in_buf[BV4_BLOCK_SIZE];
+    size_t in_len;
+    uint8_t out_buf[BV4_BLOCK_BOUND];
+    size_t out_read, out_write;
+    bool finished;
+};
+
 // The state of a stream (compression_stream.state).
 struct stream_state {
     compression_algorithm algorithm;
@@ -222,6 +233,8 @@ struct stream_state {
         BrotliDecoderState *brotli_decoder;
         struct lzfse_stream_decode lzfse_dec;
         struct lzfse_stream_encode lzfse_enc;
+        struct bv4_decoder *lz4_dec;
+        struct lz4_stream_encode *lz4_enc;
     };
 };
 
@@ -247,6 +260,12 @@ compression_stream_init(compression_stream * stream,
             state->lzfse_dec.dec = calloc(1, sizeof(*state->lzfse_dec.dec));
             ok = state->lzfse_dec.dec != NULL;
         }
+        break;
+    case COMPRESSION_LZ4:
+        if (encode)
+            ok = (state->lz4_enc = calloc(1, sizeof(*state->lz4_enc))) != NULL;
+        else
+            ok = (state->lz4_dec = calloc(1, sizeof(*state->lz4_dec))) != NULL;
         break;
     case COMPRESSION_ZLIB:
         // a raw DEFLATE stream at the default level, as the buffer functions write and read it
@@ -416,7 +435,7 @@ lzfse_buf_reserve(uint8_t **buf, size_t *cap, size_t cur_len, size_t extra, size
 }
 
 static void
-lzfse_drain_bytes(const uint8_t *buf, size_t *read_pos, size_t write_pos, compression_stream *stream) {
+drain_bytes(const uint8_t *buf, size_t *read_pos, size_t write_pos, compression_stream *stream) {
     size_t avail = write_pos - *read_pos;
     if (avail == 0 || stream->dst_size == 0)
         return;
@@ -486,7 +505,7 @@ lzfse_decode_process(struct lzfse_stream_decode *d, compression_stream *stream) 
     lzfse_decoder_state *s = d->dec;
 
     for (;;) {
-        lzfse_drain_bytes(d->out_buf, &d->out_read, d->out_write, stream);
+        drain_bytes(d->out_buf, &d->out_read, d->out_write, stream);
         if (d->out_read < d->out_write)
             return COMPRESSION_STATUS_OK;
         if (d->ended)
@@ -715,7 +734,7 @@ lzfse_decode_process(struct lzfse_stream_decode *d, compression_stream *stream) 
 static compression_status
 lzfse_encode_process(struct lzfse_stream_encode *e, compression_stream *stream, bool finalize) {
     for (;;) {
-        lzfse_drain_bytes(e->out_buf, &e->out_read, e->out_write, stream);
+        drain_bytes(e->out_buf, &e->out_read, e->out_write, stream);
         if (e->out_read < e->out_write)
             return COMPRESSION_STATUS_OK;
         if (e->finished)
@@ -782,6 +801,48 @@ lzfse_process(struct stream_state *state, compression_stream *stream, bool final
     return lzfse_decode_process(&state->lzfse_dec, stream);
 }
 
+// Codes the input a block at a time, so the stream is the one the buffer function writes.
+static compression_status
+lz4_encode_process(struct lz4_stream_encode *e, compression_stream *stream, bool finalize) {
+    for (;;) {
+        drain_bytes(e->out_buf, &e->out_read, e->out_write, stream);
+        if (e->out_read < e->out_write)
+            return COMPRESSION_STATUS_OK;
+        if (e->finished)
+            return COMPRESSION_STATUS_END;
+
+        size_t take = BV4_BLOCK_SIZE - e->in_len;
+        if (take > stream->src_size)
+            take = stream->src_size;
+        if (take > 0) {
+            memcpy(e->in_buf + e->in_len, stream->src_ptr, take);
+            e->in_len += take;
+            stream->src_ptr += take;
+            stream->src_size -= take;
+        }
+
+        bool is_final = finalize && stream->src_size == 0;
+        if (!is_final && e->in_len < BV4_BLOCK_SIZE)
+            return COMPRESSION_STATUS_OK;
+        size_t n = bv4_encode(e->out_buf, sizeof e->out_buf, e->in_buf, e->in_len);
+        if (n == 0)
+            return COMPRESSION_STATUS_ERROR;
+        e->in_len = 0;
+        e->out_read = 0;
+        e->out_write = is_final ? n : n - 4; // the end tag only after the last block
+        e->finished = is_final;
+    }
+}
+
+static compression_status
+lz4_process(struct stream_state *state, compression_stream *stream, bool finalize) {
+    if (state->operation == COMPRESSION_STREAM_ENCODE)
+        return lz4_encode_process(state->lz4_enc, stream, finalize);
+    int status = bv4_decode_stream(state->lz4_dec, &stream->src_ptr, &stream->src_size,
+                                   &stream->dst_ptr, &stream->dst_size);
+    return status > 0 ? COMPRESSION_STATUS_END : status < 0 ? COMPRESSION_STATUS_ERROR : COMPRESSION_STATUS_OK;
+}
+
 compression_status
 compression_stream_process(compression_stream * stream,
                            int flags) {
@@ -803,6 +864,9 @@ compression_stream_process(compression_stream * stream,
     switch (state->algorithm) {
     case COMPRESSION_LZFSE:
         status = lzfse_process(state, stream, finalize);
+        break;
+    case COMPRESSION_LZ4:
+        status = lz4_process(state, stream, finalize);
         break;
     case COMPRESSION_ZLIB:
         status = zlib_process(state, stream, finalize);
@@ -846,6 +910,12 @@ compression_stream_destroy(compression_stream * stream) {
             free(state->lzfse_dec.in_buf);
             free(state->lzfse_dec.out_buf);
         }
+        break;
+    case COMPRESSION_LZ4:
+        if (encode)
+            free(state->lz4_enc);
+        else
+            free(state->lz4_dec);
         break;
     case COMPRESSION_ZLIB:
         if (encode)

@@ -29,9 +29,9 @@
 - (instancetype)initWithRecordType:(CKRecordType)recordType predicate:(NSPredicate *)predicate
 {
     if (recordType == nil || recordType.length == 0)
-        CKRaiseInvalid(@"CKException", @"recordType can not be nil or empty");
+        CKRaiseInvalid(@"CKException", @"A query needs the type of the records to find");
     if (predicate == nil)
-        CKRaiseInvalid(@"CKException", @"predicate can not be nil");
+        CKRaiseInvalid(@"CKException", @"A query needs a predicate; use one that is always true to find everything");
     if ((self = [super init])) {
         _recordType = [recordType copy];
         _predicate = [predicate copy];

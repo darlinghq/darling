@@ -39,9 +39,12 @@ int main(void)
 	answers(gestaltPhysicalRAMSize, 0x7fffffff);
 	answers(gestaltLogicalRAMSize, 0x7ffff000);
 	answers(gestaltBusClkSpeed, 0x7fffffff);
+	answers(gestaltCarbonVersion, 0x160);	// Carbon 1.6, as macOS 10.14.4 and 26.7.3 answer
 	answers(gestaltLogicalPageSize, 0x1000);
 	answers(gestaltAddressingModeAttr, 7);
 	answers(gestaltAppearanceVersion, 0x300);
+	answers('ascr', 1);	// gestaltAppleScriptAttr: AppleScript is present
+	answers('ascv', 0x01100270);	// gestaltAppleScriptVersion
 	answers(gestaltCFMAttr, 1);
 	answers(gestaltDisplayMgrAttr, 0x99);
 	answers(gestaltDisplayMgrVers, 0x40000);

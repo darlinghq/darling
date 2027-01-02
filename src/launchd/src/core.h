@@ -55,6 +55,11 @@ void job_remove(job_t j);
 bool job_is_god(job_t j);
 job_t job_import(launch_data_t pload);
 launch_data_t job_import_bulk(launch_data_t pload);
+#ifdef DARLING
+bool job_runs_as_user(job_t j, uid_t uid);
+launch_data_t job_export_user_all(uid_t uid);
+int job_import_for_user(launch_data_t pload, uid_t uid);
+#endif
 job_t job_mig_intran(mach_port_t mp);
 void job_mig_destructor(job_t j);
 void job_ack_no_senders(job_t j);

@@ -17,7 +17,10 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include <errno.h>
+#include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
 #include "launcher-mode.h"
 
 bool launcherSettingEnabled(const char* value)
@@ -45,9 +48,15 @@ enum launcher_mode launcherSelectMode(bool privileged, const char* nonRoot, cons
 	return defaultNonRoot ? LAUNCHER_MODE_NONROOT : LAUNCHER_MODE_NONE;
 }
 
+// Where the launcher is installed relative to the prefix (CMAKE_INSTALL_BINDIR). A directory outside the prefix starts
+// with "..", which no resolved executable path contains, so such a build always uses compiledPrefix.
+#ifndef LAUNCHER_BINDIR
+#define LAUNCHER_BINDIR "bin"
+#endif
+
 bool launcherInstallPrefix(enum launcher_mode mode, const char* compiledPrefix, const char* exePath, char* out, size_t size)
 {
-	static const char suffix[] = "/bin/darling";
+	static const char suffix[] = "/" LAUNCHER_BINDIR "/darling";
 	const char* chosen = compiledPrefix;
 	size_t length;
 
@@ -71,6 +80,16 @@ bool launcherInstallPrefix(enum launcher_mode mode, const char* compiledPrefix, 
 		return false;
 	memcpy(out, chosen, length + 1);
 	return true;
+}
+
+bool launcherPrefixWasUsed(const char* prefix)
+{
+	char path[4096];
+	struct stat st;
+
+	if (snprintf(path, sizeof(path), "%s/private/var/log/dserver.log", prefix) >= (int) sizeof(path))
+		return true;
+	return lstat(path, &st) == 0 || errno != ENOENT;
 }
 
 const char* launcherNextFsMode(const char* failed, bool fuseOverlayfsUsable)

@@ -34,6 +34,18 @@ _Static_assert(CLASSIC_DISPATCH_OFFSET + CLASSIC_DISPATCH_REPORT_AT == CLASSIC_N
 #define CLASSIC_UNIMPLEMENTED_WORD 0xA89Fu
 #define CLASSIC_IDENT_TEXT "Darling classic Mac OS identity block"
 
+/* The ROM version word of the machine each CPU model stands for in Gestalt 'mach' (GUESS C27, C79): the Macintosh Plus (128K ROM), the
+   Macintosh II, the Macintosh IIci and the Quadra 700. The values are those of the ROM versions of these machines. */
+uint16_t classic_rom_version(enum classic_model model)
+{
+	switch (model) {
+	case CLASSIC_MODEL_68000:
+	case CLASSIC_MODEL_68010: return 0x0075;
+	case CLASSIC_MODEL_68020: return 0x0078;
+	default: return 0x067C;
+	}
+}
+
 /* How much a status says the slot exists: absent is 0 and an unmapped trap counts as todo, so a partly mapped
    slot (one selector of a dispatcher) is present. */
 static int rank_of(unsigned status)
@@ -131,7 +143,8 @@ enum classic_status classic_build_traps(const struct classic_host *host, enum cl
 	for (i = 0; i < sizeof classic_dispatch_words / sizeof classic_dispatch_words[0]; i++)
 		classic_put16(img->support.host + CLASSIC_DISPATCH_OFFSET + 2 * i, classic_dispatch_words[i]);
 	fill_illegal(img->support.host + CLASSIC_NATIVE_OFFSET, 2 * n);
-	memcpy(img->support.host + CLASSIC_IDENT_OFFSET, CLASSIC_IDENT_TEXT, sizeof CLASSIC_IDENT_TEXT);
+	classic_put16(img->support.host + CLASSIC_IDENT_OFFSET + CLASSIC_IDENT_ROM_VERSION_AT, classic_rom_version(model));
+	memcpy(img->support.host + CLASSIC_IDENT_OFFSET + CLASSIC_IDENT_TEXT_AT, CLASSIC_IDENT_TEXT, sizeof CLASSIC_IDENT_TEXT);
 
 	img->stubs[0].kind = CLASSIC_STUB_RETURN;
 	for (id = 0; id < CLASSIC_IMPORT_STUBS; id++) {
@@ -143,10 +156,17 @@ enum classic_status classic_build_traps(const struct classic_host *host, enum cl
 		img->stubs[id].index = (uint16_t)(id - 1);
 		classic_put32(img->lowmem.host + 4 * (id - 1), classic_stub_address(img, id));
 	}
-	/* the first two vectors are the reset stack pointer and program counter: nothing raises them once the system runs. They read as zero, the
-	   null link of an empty queue, as the long at address 0 is what code that reads an empty queue head as an element finds; the stub address
-	   they would otherwise hold is a valid-looking link (test: lmq1) */
-	classic_put32(img->lowmem.host, 0);
+	/* The first two vectors are the reset stack pointer and program counter: nothing raises them once the system runs. System 7 keeps a
+	   harmless address in the long at address 0, ROMBase + $10000, so that a program that reads or writes through a NIL handle goes on:
+	   writes to the ROM are discarded (Apple's documented behaviour: develop issue 8, Macintosh Q & A,
+	   http://preserve.mactech.com/articles/develop/issue_08/082-091_Mac_Q_As.html, and Technical Note OV15,
+	   https://leopard-adc.pepas.com/technotes/ov/ov_15.html). Here it is the address of a spare block of zeros that nothing else uses:
+	   unlike the ROM, it gives back what a program wrote through NIL (maintainer approved 2026-12-29). The address is even, and below
+	   16 MiB with 24-bit addressing. It is stored once, so a program's own value stays. The long at address 4 is zero. Test: lmq1. */
+	if (classic_map(host, img->address_limit, CLASSIC_SPARE_SIZE, &img->spare, err))
+		goto done;
+	memset(img->spare.host, 0, img->spare.length);
+	classic_put32(img->lowmem.host, img->spare.address);
 	classic_put32(img->lowmem.host + 4, 0);
 	classic_put32(img->lowmem.host + 4 * CLASSIC_LINE_A_VECTOR, img->dispatcher);
 	for (i = 0; i < CLASSIC_OS_SLOTS + CLASSIC_TOOLBOX_SLOTS; i++) {
@@ -174,15 +194,14 @@ static uint8_t trace_status_of(unsigned status)
 
 enum classic_status classic_traps_visit(classic_trace_visit_fn fn, void *ctx, struct classic_error *err)
 {
-	struct slot *slots = calloc(CLASSIC_OS_SLOTS + CLASSIC_TOOLBOX_SLOTS, sizeof *slots);
+	/* Not from the heap: this runs in the traced program's process, and a block taken and freed here would change what the
+	   program's own allocations find in memory, so that a traced run would differ from an untraced one. */
+	static struct slot slots[CLASSIC_OS_SLOTS + CLASSIC_TOOLBOX_SLOTS];
 	size_t i;
 
-	if (!slots)
-		return classic_fail(err, CLASSIC_ERR_HOST, "out of memory for the trap trace table");
-	if (scan_traps(slots, err)) {
-		free(slots);
+	memset(slots, 0, sizeof slots);
+	if (scan_traps(slots, err))
 		return err->status;
-	}
 	for (i = 0; i < CLASSIC_OS_SLOTS + CLASSIC_TOOLBOX_SLOTS; i++) {
 		if (slots[i].rank < 0)
 			continue;
@@ -198,7 +217,6 @@ enum classic_status classic_traps_visit(classic_trace_visit_fn fn, void *ctx, st
 			continue;
 		fn(ctx, t->word, trace_status_of(t->status), 1, t->name);
 	}
-	free(slots);
 	return CLASSIC_OK;
 }
 
@@ -207,7 +225,11 @@ enum classic_status classic_traps_visit(classic_trace_visit_fn fn, void *ctx, st
    that no name keeps present shares _Unimplemented's address (classic_tb_set_traps does that). */
 const struct classic_tb_trap *classic_trap_list(size_t *count)
 {
-	static struct classic_tb_trap list[sizeof classic_traps / sizeof classic_traps[0]];
+	/* One more than the generated list: the Cursor Device Manager's dispatcher, _CursorDeviceDispatch ($AADB, Toolbox slot $2DB).
+	   A PowerPC program calls the manager's routines through InterfaceLib (HIToolbox has them), after comparing the trap's address
+	   with _Unimplemented's, as the Cursor Device Manager's documentation asks. It is in this list only: the 68k tables above keep
+	   the slot absent, as no 68k dispatcher serves it. */
+	static struct classic_tb_trap list[sizeof classic_traps / sizeof classic_traps[0] + 1];
 	static int made;
 	size_t i;
 
@@ -218,6 +240,7 @@ const struct classic_tb_trap *classic_trap_list(size_t *count)
 			list[i] = (struct classic_tb_trap){ t->name, (uint16_t)t->index, (uint8_t)(t->toolbox != 0),
 				(uint8_t)(rank_of(t->status) > 0) };
 		}
+		list[i] = (struct classic_tb_trap){ "CursorDeviceDispatch", 0x2DB, 1, 1 };
 		made = 1;
 	}
 	*count = sizeof list / sizeof list[0];

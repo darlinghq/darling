@@ -111,6 +111,9 @@ static void placeLine(const CGFloat *lengths, NSInteger count, BOOL uniform, NSI
 static char kFlowHeadersPinKey;
 static char kFlowFootersPinKey;
 static char kFlowSuppEntriesKey;
+static char kFlowSingleColumnOrRowKey;
+static char kFlowCollapsesSectionsKey;
+static char kFlowRowAlignmentsKey;
 
 // The z index of a header or a footer: above the items, whether it is pinned or not (observed on macOS 26.7.3 and 10.14.4)
 static const NSInteger kFlowSupplementaryZIndex = 10;
@@ -241,6 +244,8 @@ static void decodeStructure(NSCoder *coder, NSString *key, void *out, NSUInteger
         [self setSectionHeadersPinToVisibleBounds: [coder decodeBoolForKey: kHeadersPinKey]];
     if ([coder containsValueForKey: kFootersPinKey])
         [self setSectionFootersPinToVisibleBounds: [coder decodeBoolForKey: kFootersPinKey]];
+    if ([coder containsValueForKey: @"NSCollapsedSections"])
+        _collapsedSections = [[coder decodeObjectForKey: @"NSCollapsedSections"] mutableCopy];
     return self;
 }
 
@@ -249,6 +254,9 @@ static void decodeStructure(NSCoder *coder, NSString *key, void *out, NSUInteger
     if (![coder allowsKeyedCoding])
         [NSException raise: NSInvalidArgumentException
                     format: @"-[%@ %s] is not implemented for coder %@", [self class], sel_getName(_cmd), coder];
+    // GUESS: the name of this key
+    if ([_collapsedSections count] != 0)
+        [coder encodeObject: _collapsedSections forKey: @"NSCollapsedSections"];
     if (_itemSize.width != 50 || _itemSize.height != 50)
         [coder encodeObject: [NSValue valueWithSize: _itemSize] forKey: kItemSizeKey];
     if (_minimumInteritemSpacing != 10)
@@ -270,6 +278,7 @@ static void decodeStructure(NSCoder *coder, NSString *key, void *out, NSUInteger
 }
 
 - (void) dealloc {
+    [_collapsedSections release];
     [_sectionItems release];
     [_sectionLines release];
     [_sectionStarts release];
@@ -318,6 +327,36 @@ FLOW_PROPERTY(NSSize, footerReferenceSize, setFooterReferenceSize, _footerRefere
                              [NSNumber numberWithBool: pin],
                              OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [self invalidateLayout];
+}
+
+// Stubs for three private setters. Only their names and that each takes one argument were seen at run time; they store
+// the value, their effect is unknown and no layout changes. The getters were not seen: they are ours, named by
+// convention.
+- (BOOL) _singleColumnOrRow {
+    return [objc_getAssociatedObject(self, &kFlowSingleColumnOrRowKey) boolValue];
+}
+
+- (void) _setSingleColumnOrRow: (BOOL) single {
+    objc_setAssociatedObject(self, &kFlowSingleColumnOrRowKey, [NSNumber numberWithBool: single],
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+- (BOOL) _collapsesSectionsToFirstItem {
+    return [objc_getAssociatedObject(self, &kFlowCollapsesSectionsKey) boolValue];
+}
+
+- (void) _setCollapsesSectionsToFirstItem: (BOOL) collapses {
+    objc_setAssociatedObject(self, &kFlowCollapsesSectionsKey, [NSNumber numberWithBool: collapses],
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+// The argument is taken to be a dictionary, a GUESS from the name
+- (NSDictionary *) _rowAlignmentsOptions {
+    return objc_getAssociatedObject(self, &kFlowRowAlignmentsKey);
+}
+
+- (void) _setRowAlignmentsOptions: (NSDictionary *) options {
+    objc_setAssociatedObject(self, &kFlowRowAlignmentsKey, options, OBJC_ASSOCIATION_COPY_NONATOMIC);
 }
 
 - (NSSize) _headerSizeForSection: (NSInteger) section delegate: (id) delegate {
@@ -376,6 +415,27 @@ FLOW_PROPERTY(NSSize, footerReferenceSize, setFooterReferenceSize, _footerRefere
     return _minimumInteritemSpacing;
 }
 
+- (void) collapseSectionAtIndex: (NSInteger) section {
+    if (section < 0 || section >= [[self collectionView] numberOfSections] ||
+        [_collapsedSections containsIndex: section])
+        return;
+    if (_collapsedSections == nil)
+        _collapsedSections = [NSMutableIndexSet new];
+    [_collapsedSections addIndex: section];
+    [self invalidateLayout];
+}
+
+- (void) expandSectionAtIndex: (NSInteger) section {
+    if (section < 0 || ![_collapsedSections containsIndex: section])
+        return;
+    [_collapsedSections removeIndex: section];
+    [self invalidateLayout];
+}
+
+- (BOOL) sectionAtIndexIsCollapsed: (NSInteger) section {
+    return section >= 0 && [_collapsedSections containsIndex: section];
+}
+
 - (void) prepareLayout {
     [super prepareLayout];
     [self _discardLayout];
@@ -392,6 +452,7 @@ FLOW_PROPERTY(NSSize, footerReferenceSize, setFooterReferenceSize, _footerRefere
     id delegate = [view delegate];
     Class attributesClass = [[self class] layoutAttributesClass];
     NSInteger sections = view != nil ? [view numberOfSections] : 0;
+    NSIndexSet *collapsed = _collapsedSections;
     CGFloat along = 0;
 
     for (NSInteger section = 0; section < sections; section++) {
@@ -421,6 +482,7 @@ FLOW_PROPERTY(NSSize, footerReferenceSize, setFooterReferenceSize, _footerRefere
         CGFloat start = horizontal ? inset.top : inset.left;
         CGFloat available = extent - start - (horizontal ? inset.bottom : inset.right);
         NSInteger count = [view numberOfItemsInSection: section];
+        BOOL isCollapsed = collapsed != nil && [collapsed containsIndex: section];
         NSMutableArray *items = [NSMutableArray arrayWithCapacity: count];
         NSMutableArray *lines = [NSMutableArray arrayWithCapacity: count];
         [_sectionItems addObject: items];
@@ -458,12 +520,23 @@ FLOW_PROPERTY(NSSize, footerReferenceSize, setFooterReferenceSize, _footerRefere
                     lineEnd++;
                 }
             }
+            BOOL squeezed = isCollapsed && lineEnd < count;
+            if (squeezed)
+                lineEnd = count;
             CGFloat thickness = 0;
             for (NSInteger i = lineStart; i < lineEnd; i++)
                 thickness = MAX(thickness, alongLengths[i]);
             BOOL lastLine = lineEnd == count;
-            placeLine(acrossLengths + lineStart, lineEnd - lineStart, uniform, columns, lastLine, start, available,
-                      spacing, positions);
+            if (squeezed) {
+                // The items of a collapsed section that do not fit in one line overlap in it, in equal steps from the first at the start
+                // to the last at the end. Observed on macOS 10.14.4 and 26.7.3. Test: tests/appkit-collection-view-updates.m
+                CGFloat step = (available - acrossLengths[count - 1]) / (count - 1);
+                for (NSInteger i = 0; i < count; i++)
+                    positions[i] = start + i * step;
+            } else {
+                placeLine(acrossLengths + lineStart, lineEnd - lineStart, uniform, columns, lastLine, start, available,
+                          spacing, positions);
+            }
 
             FlowRect line = {start, along, available, thickness};
             NSValue *lineValue = [NSValue valueWithRect: rectFromFlow(line, horizontal)];

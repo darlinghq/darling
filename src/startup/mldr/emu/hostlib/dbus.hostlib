@@ -1,5 +1,6 @@
 # libdbus-1, through libdbus.dylib (src/native)
 library dbus
+darwin-arm64
 soname libdbus-1.so.3
 cflags -I/usr/include/dbus-1.0 -I/usr/lib/dbus-1.0/include
 include <dbus/dbus.h>

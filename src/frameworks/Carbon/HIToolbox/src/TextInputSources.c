@@ -185,6 +185,13 @@ TISInputSourceRef TISCopyCurrentASCIICapableKeyboardLayoutInputSource(void)
 	return TISCopyCurrentKeyboardLayoutInputSource();
 }
 
+// Darling has no input methods, so no input method can override the keyboard layout: NULL, which
+// is also the documented result when there is no override.
+TISInputSourceRef TISCopyInputMethodKeyboardLayoutOverride(void)
+{
+	return NULL;
+}
+
 TISInputSourceRef TISCopyInputSourceForLanguage(CFStringRef language)
 {
 	return TISCopyCurrentKeyboardLayoutInputSource();
@@ -235,4 +242,11 @@ __attribute__((constructor))
 static void registerKeyboardLayoutProvider(void)
 {
 	CarbonCoreSetKeyboardLayoutProvider(copyCurrentLayoutData);
+}
+
+// Stub: private function that programs import by name. Its parameters are not established; it returns NULL.
+// Test: tests/carbon-private-text-input-symbols.c
+void* _CreateInputModeArrayForInputMethodInUIOrder(void)
+{
+	return NULL;
 }

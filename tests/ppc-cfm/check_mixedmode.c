@@ -129,8 +129,9 @@ static void test_call(void)
 	struct cfm_host h = host();
 	struct cfm_upp u;
 	uint32_t d, r = 0xDEADBEEFu;
-	const uint32_t args[CFM_MM_REG_PARAMS] = { 30, 12, 7, 8, 9, 10 };
+	const uint32_t args[CFM_MM_CALL_PARAMS] = { 30, 12, 7, 8, 9, 10, 11, 12 };
 	const uint32_t info2 = C_STACK | RESULT_4 | PARAM(1, 3) | PARAM(2, 3);
+	const uint32_t info8 = info2 | PARAM(3, 3) | PARAM(4, 3) | PARAM(5, 3) | PARAM(6, 3) | PARAM(7, 3) | PARAM(8, 3);
 
 	pages = 0;
 	cfm_upp_init(&u, &h);
@@ -138,28 +139,39 @@ static void test_call(void)
 	memset(&invoked, 0, sizeof invoked);
 	invoked.r3 = 0x1234ABCDu;
 	CHECK("a call goes to the descriptor with the arguments and the result comes back", cfm_call_universal(&u,
-		fake_invoke, NULL, d, info2, args, &r) == CFM_MM_OK && invoked.calls == 1 && invoked.code == d
+		fake_invoke, NULL, d, info2, args, CFM_MM_REG_PARAMS, &r) == CFM_MM_OK && invoked.calls == 1 && invoked.code == d
 		&& invoked.args[0] == 30 && invoked.args[1] == 12 && r == 0x1234ABCDu);
 	CHECK("only the declared parameters are passed, the other slots are 0, r9 and r10 included", invoked.args[2] == 0
 		&& invoked.args[3] == 0 && invoked.args[4] == 0 && invoked.args[5] == 0 && invoked.args[6] == 0 && invoked.args[7] == 0);
 	CHECK("a one-byte result is narrowed, zero-extended (GUESS M3)", cfm_call_universal(&u, fake_invoke, NULL, d,
-		C_STACK | RESULT_1, args, &r) == CFM_MM_OK && r == 0xCDu);
-	CHECK("a two-byte result too", cfm_call_universal(&u, fake_invoke, NULL, d, C_STACK | RESULT_2, args, &r) == CFM_MM_OK
+		C_STACK | RESULT_1, args, CFM_MM_REG_PARAMS, &r) == CFM_MM_OK && r == 0xCDu);
+	CHECK("a two-byte result too", cfm_call_universal(&u, fake_invoke, NULL, d, C_STACK | RESULT_2, args, CFM_MM_REG_PARAMS, &r) == CFM_MM_OK
 		&& r == 0xABCDu);
-	CHECK("no result gives 0, whatever r3 held", cfm_call_universal(&u, fake_invoke, NULL, d, C_STACK, args, &r) == CFM_MM_OK
+	CHECK("no result gives 0, whatever r3 held", cfm_call_universal(&u, fake_invoke, NULL, d, C_STACK, args, CFM_MM_REG_PARAMS, &r) == CFM_MM_OK
 		&& r == 0);
 	memset(&invoked, 0, sizeof invoked);
-	CHECK("more than six parameters are refused, not called", cfm_call_universal(&u, fake_invoke, NULL, d, info2
-		| PARAM(3, 3) | PARAM(4, 3) | PARAM(5, 3) | PARAM(6, 3) | PARAM(7, 3), args, &r) == CFM_MM_ERR_STACK_PARAMS
+	CHECK("more than the six in registers are refused, not called, without the caller's stack", cfm_call_universal(&u, fake_invoke, NULL, d, info2
+		| PARAM(3, 3) | PARAM(4, 3) | PARAM(5, 3) | PARAM(6, 3) | PARAM(7, 3), args, CFM_MM_REG_PARAMS, &r) == CFM_MM_ERR_STACK_PARAMS
 		&& invoked.calls == 0);
 	CHECK("six are passed, in order", cfm_call_universal(&u, fake_invoke, NULL, d, info2 | PARAM(3, 3) | PARAM(4, 3)
-		| PARAM(5, 3) | PARAM(6, 3), args, &r) == CFM_MM_OK && invoked.calls == 1 && memcmp(invoked.args, args, sizeof args) == 0);
+		| PARAM(5, 3) | PARAM(6, 3), args, CFM_MM_REG_PARAMS, &r) == CFM_MM_OK && invoked.calls == 1 && memcmp(invoked.args, args, 6 * sizeof args[0]) == 0
+		&& invoked.args[6] == 0 && invoked.args[7] == 0);
+	memset(&invoked, 0, sizeof invoked);
+	CHECK("with the caller's stack eight are passed, in order", cfm_call_universal(&u, fake_invoke, NULL, d, info8, args,
+		CFM_MM_CALL_PARAMS, &r) == CFM_MM_OK && invoked.calls == 1 && memcmp(invoked.args, args, sizeof args) == 0);
+	memset(&invoked, 0, sizeof invoked);
+	CHECK("nine are refused, not called", cfm_call_universal(&u, fake_invoke, NULL, d, info8 | PARAM(9, 3), args,
+		CFM_MM_CALL_PARAMS, &r) == CFM_MM_ERR_STACK_PARAMS && invoked.calls == 0);
+	invoked.r3 = 0x1234ABCDu;
+	CHECK("a function of the process is called as it is", cfm_call_native(fake_invoke, NULL, 0x90001230u, C_STACK | RESULT_2
+		| PARAM(1, 3), args, CFM_MM_REG_PARAMS, &r) == CFM_MM_OK && invoked.calls == 1 && invoked.code == 0x90001230u
+		&& invoked.args[0] == 30 && invoked.args[1] == 0 && r == 0xABCDu);
 	memset(&invoked, 0, sizeof invoked);
 	CHECK("a pointer that is no descriptor is refused, not called", cfm_call_universal(&u, fake_invoke, NULL, 0x30008000u,
-		info2, args, &r) == CFM_MM_ERR_NOT_DESCRIPTOR && invoked.calls == 0);
-	CHECK("so is NULL", cfm_call_universal(&u, fake_invoke, NULL, 0, info2, args, &r) == CFM_MM_ERR_NOT_DESCRIPTOR
+		info2, args, CFM_MM_REG_PARAMS, &r) == CFM_MM_ERR_NOT_DESCRIPTOR && invoked.calls == 0);
+	CHECK("so is NULL", cfm_call_universal(&u, fake_invoke, NULL, 0, info2, args, CFM_MM_REG_PARAMS, &r) == CFM_MM_ERR_NOT_DESCRIPTOR
 		&& invoked.calls == 0);
-	CHECK("a procInfo that does not decode is refused, not called", cfm_call_universal(&u, fake_invoke, NULL, d, 8, args, &r)
+	CHECK("a procInfo that does not decode is refused, not called", cfm_call_universal(&u, fake_invoke, NULL, d, 8, args, CFM_MM_REG_PARAMS, &r)
 		== CFM_MM_ERR_CONVENTION && invoked.calls == 0);
 	cfm_upp_destroy(&u);
 }
@@ -180,6 +192,8 @@ static void test_new_upp(void)
 	struct cfm_bridge_env env;
 	const struct cfm_bridge_routine *carbon = cfm_bridge_find("CarbonLib", "NewEventHandlerUPP");
 	const struct cfm_bridge_routine *iface = cfm_bridge_find("InterfaceLib", "NewModalFilterUPP");
+	const struct cfm_bridge_routine *dispose = cfm_bridge_find("CarbonLib", "DisposeEventHandlerUPP");
+	const struct cfm_bridge_routine *agl = cfm_bridge_find("OpenGLLibrary", "aglCreateContext");
 	uint32_t args[CFM_BRIDGE_ARGS] = { 0x30008000u }, r = 0, first;
 
 	CHECK("every New<X>UPP of CarbonLib and InterfaceLib is bridged, by one routine", carbon != NULL && carbon == iface);
@@ -188,16 +202,26 @@ static void test_new_upp(void)
 		&& cfm_bridge_find("OTClientLib", "NewOTNotifyUPP") == carbon);
 	CHECK("and of QuickTime", cfm_bridge_find("Apple;Carbon;Multimedia", "NewMCActionFilterWithRefConUPP") == carbon
 		&& cfm_bridge_find("QuickTimeLib", "NewMovieDrawingCompleteUPP") == carbon);
+	CHECK("every Dispose<X>UPP of the same libraries is a no-op bridge", dispose != NULL
+		&& cfm_bridge_find("InterfaceLib", "DisposeDMDisplayModeListIteratorUPP") == dispose
+		&& cfm_bridge_find("Apple;Carbon;Networking", "DisposeOTNotifyUPP") == dispose
+		&& cfm_bridge_find("QuickTimeLib", "DisposeMovieDrawingCompleteUPP") == dispose);
 	CHECK("other names and other libraries are not", cfm_bridge_find("CarbonLib", "NewHandle") == NULL
 		&& cfm_bridge_find("Apple;Carbon;Networking", "OTOpenEndpointInContext") == NULL
 		&& cfm_bridge_find("Apple;Carbon;Multimedia", "EnterMovies") == NULL
-		&& cfm_bridge_find("CarbonLib", "DisposeEventHandlerUPP") == NULL && cfm_bridge_find("StdCLib", "NewEventHandlerUPP") == NULL
+		&& cfm_bridge_find("CarbonLib", "DisposeHandle") == NULL && cfm_bridge_find("StdCLib", "NewEventHandlerUPP") == NULL
+		&& cfm_bridge_find("StdCLib", "DisposeEventHandlerUPP") == NULL
 		&& cfm_bridge_find("NoSuchLib", "NewEventHandlerUPP") == NULL);
+	CHECK("AGL context creation is bridged for the CFM dispatch ABI", agl != NULL
+		&& cfm_bridge_find("OpenGLLibrary", "aglChoosePixelFormat") == NULL
+		&& cfm_bridge_find("CarbonLib", "aglCreateContext") == NULL);
 	if (carbon == NULL)
 		return;
 	pages = 0;
 	cfm_upp_init(&u, &h);
 	memset(&env, 0, sizeof env);
+	if (dispose != NULL)
+		CHECK("disposing a UPP succeeds without changing it", dispose->fn(&env, args, &r) == NULL && r == 0);
 	CHECK("without a thunk pool the call refuses", carbon->fn(&env, args, &r) != NULL);
 	env.upp = &u;
 	CHECK("the UPP is a thunk", carbon->fn(&env, args, &r) == NULL && cfm_upp_is_thunk(&u, r));

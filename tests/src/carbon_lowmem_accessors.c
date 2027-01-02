@@ -33,6 +33,10 @@ int main(void)
 	CHECK(LMGetTheGDevice() == GetGDevice());
 
 	CHECK(LMGetGrayRgn() == GetGrayRgn());
+	LMSetGrayRgn((RgnHandle) 0x2000);
+	CHECK(LMGetGrayRgn() == (RgnHandle) 0x2000);
+	LMSetGrayRgn(NULL);
+	CHECK(LMGetGrayRgn() == GetGrayRgn());
 
 	CHECK(LMGetDoubleTime() == GetDblTime());
 	CHECK(LMGetDoubleTime() > 0);

@@ -56,6 +56,9 @@ struct cfm_bridge_env {
 	/* The table of code fragment connections (GetMemFragment's), or NULL: CallUniversalProc of a static routine descriptor whose
 	   PowerPC fragment needs preparing prepares it there. */
 	struct cfm_fragments *fragments;
+	/* Whether address is in an image of the process, so that it is a function of Darling and not of the program. NULL in an environment
+	   whose calls give no such addresses to the program. */
+	int (*is_native)(void *ctx, uint32_t address);
 };
 
 /* Runs the routine for one call: args are r3 to r10; *result is r3 on return, set to args[0] first, so a routine
@@ -67,9 +70,8 @@ typedef const char *(*cfm_bridge_fn)(const struct cfm_bridge_env *env, const uin
 struct cfm_bridge_routine {
 	const char *library;  /* the CFM library name that the import names, matched exactly */
 	const char *name;
+	/* NULL for the exported classic traps (cfm_trap_export.h), which cfm_bridge_call runs through cfm_trap_export_call. */
 	cfm_bridge_fn fn;
-	/* A routine with no fn is one of the exported classic traps (cfm_trap_export.h): data is its entry, and cfm_bridge_call runs it. */
-	const void *data;
 };
 
 /* Runs routine as above, and then stores Darling's current port in the application's thePort, if InitGraf has said
@@ -90,6 +92,10 @@ const char *cfm_bridge_call(const struct cfm_bridge_env *env, const struct cfm_b
    routine refused. */
 int cfm_bridge_call_named(const struct cfm_bridge_env *env, const char *name, const uint32_t args[CFM_BRIDGE_ARGS], uint32_t *r3,
 	const char **message);
+
+/* Prepares the PEF container at a guest address, once, as GetMemFragment does, and gives its main symbol: the routine of a descriptor that
+   has kFragmentNeedsPreparing. NULL, or a sentence that says why it could not be done. */
+const char *cfm_bridge_prepare_fragment(const struct cfm_bridge_env *env, uint32_t address, uint32_t *vector);
 
 /* The routine for the import called name from library, or NULL if there is none */
 const struct cfm_bridge_routine *cfm_bridge_find(const char *library, const char *name);

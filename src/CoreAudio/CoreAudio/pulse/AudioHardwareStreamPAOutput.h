@@ -20,6 +20,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef AUDIOHARDWARESTREAMPAOUTPUT_H
 #define AUDIOHARDWARESTREAMPAOUTPUT_H
 #include "AudioHardwareStreamPA.h"
+#include "PAStreamClock.h"
 #include <cstdint>
 
 class AudioHardwareStreamPAOutput : public AudioHardwareStreamPA
@@ -28,8 +29,8 @@ public:
 	AudioHardwareStreamPAOutput(AudioHardwareImplPA* hw, AudioDeviceIOProc callback, void* clientData);
 
 	// Frames PulseAudio holds in addition to the block an IOProc is rendering,
-	// for an IOProc buffer of blockFrames.
-	static uint32_t queuedFrames(uint32_t blockFrames);
+	// for an IOProc buffer of blockFrames at sampleRate.
+	static uint32_t queuedFrames(uint32_t blockFrames, double sampleRate);
 private:
 	void start() override;
 	static void paStreamWriteCB(pa_stream* s, size_t length, void* self);
@@ -42,6 +43,8 @@ private:
 	uint64_t m_frames = 0;
 	size_t m_blockBytes = 0;
 	uint32_t m_blockFrames = 0;
+	uint64_t m_lastOutputHost = 0;
+	PAStreamClock m_clock;
 };
 
 #endif /* AUDIOHARDWARESTREAMPA_H */

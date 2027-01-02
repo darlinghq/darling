@@ -19,6 +19,13 @@
 
 #include <Foundation/Foundation.h>
 
-@interface SFSpeechURLRecognitionRequest : NSObject
+#import <Speech/SFSpeechRecognitionRequest.h>
+
+@interface SFSpeechURLRecognitionRequest : SFSpeechRecognitionRequest {
+    NSURL *_URL;
+}
+
+- (instancetype)initWithURL:(NSURL *)URL;
+@property (nonatomic, copy, readonly) NSURL *URL;
 
 @end

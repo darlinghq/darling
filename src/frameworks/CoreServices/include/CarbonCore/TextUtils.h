@@ -16,7 +16,7 @@ void SetString(StringHandle handle, const Str255 str);
 void UpperString(Str255 str, Boolean diac);
 void upperstring(char* str, Boolean diac);
 
-#if !__LP64__
+#if !__LP64__ || defined(CARBONCORE_IMPLEMENTATION)
 StringHandle GetString(short stringID);
 void GetIndString(Str255 theString, short strListID, short itemIndex);
 void StripDiacritics(Ptr textPtr, short len, ScriptCode script);
@@ -61,6 +61,8 @@ typedef NBreakTable* NBreakTablePtr;
 // (BreakTablePtr) -1 finds line breaks. Only offsets[0] is set, offsets[1] and offsets[2] are zero.
 void FindWordBreaks(Ptr textPtr, short textLength, short offset, Boolean leadingEdge, BreakTablePtr breaks, OffsetTable offsets,
 	ScriptCode script);
+void FindWord(Ptr textPtr, short textLength, short offset, Boolean leadingEdge, BreakTablePtr breaks, OffsetTable offsets);
+short ReplaceText(Handle baseText, Handle substitutionText, Str15 key);
 #endif
 
 // Pascal strings. The result of PLstrcpy and PLstrcat is the destination.

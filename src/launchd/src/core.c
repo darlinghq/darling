@@ -382,6 +382,11 @@ static struct waiting4attach *waiting4attach_find(jobmgr_t jm, job_t j);
 #define MACHSERVICE_HASH_SIZE	37
 
 #define LABEL_HASH_SIZE 53
+struct machservice_mask {
+	SLIST_ENTRY(machservice_mask) sle;
+	char name[];
+};
+
 struct jobmgr_s {
 	kq_callback kqjobmgr_callback;
 	LIST_ENTRY(jobmgr_s) xpc_le;
@@ -398,6 +403,7 @@ struct jobmgr_s {
 	LIST_HEAD(, job_s) label_hash[LABEL_HASH_SIZE];
 	LIST_HEAD(, job_s) active_jobs[ACTIVE_JOB_HASH_SIZE];
 	LIST_HEAD(, machservice) ms_hash[MACHSERVICE_HASH_SIZE];
+	SLIST_HEAD(, machservice_mask) masked_services;
 	LIST_HEAD(, job_s) global_env_jobs;
 	mach_port_t jm_port;
 	mach_port_t req_port;
@@ -475,6 +481,7 @@ static void jobmgr_callback(void *obj, struct kevent *kev);
 static void jobmgr_setup_env_from_other_jobs(jobmgr_t jm);
 static void jobmgr_export_env_from_other_jobs(jobmgr_t jm, launch_data_t dict);
 static struct machservice *jobmgr_lookup_service(jobmgr_t jm, const char *name, bool check_parent, pid_t target_pid);
+static void jobmgr_unmask_service(jobmgr_t jm, const char *name);
 static void jobmgr_logv(jobmgr_t jm, int pri, int err, const char *msg, va_list ap) __attribute__((format(printf, 4, 0)));
 static void jobmgr_log(jobmgr_t jm, int pri, const char *msg, ...) __attribute__((format(printf, 3, 4)));
 static void jobmgr_log_perf_statistics(jobmgr_t jm, bool signal_children);
@@ -751,6 +758,8 @@ struct job_s {
 		jettisoned:1,
 		// The job supports idle-exit.
 		idle_exit:1,
+		// An anonymous job with registered services holds a launchd reference.
+		services_ref:1,
 		// The job was implicitly reaped by the kernel.
 		implicit_reap:1,
 		system_app :1,
@@ -885,7 +894,15 @@ void eliminate_double_reboot(void);
 
 #pragma mark Process Domain Forward Declarations
 static void job_domain_setup(job_t j);
-static int job_domain_add_services(job_t j, const char *servicesdir);
+/* Which services of a services directory job_domain_add_services() adds. */
+enum job_domain_service_kinds {
+	JOB_DOMAIN_ALL_SERVICES,
+	// only the ServiceType "User" services, shared by the processes of a user
+	JOB_DOMAIN_USER_SERVICES,
+	// only the services private to the process (ServiceType "Application")
+	JOB_DOMAIN_PROCESS_SERVICES,
+};
+static int job_domain_add_services(job_t j, const char *servicesdir, enum job_domain_service_kinds kinds);
 static void job_domain_teardown(job_t j);
 static struct machservice *job_domain_lookup_service(job_t j, const char *name);
 static struct machservice *job_domain_lookup_user_service(uid_t uid, const char *name);
@@ -1311,6 +1328,12 @@ jobmgr_remove(jobmgr_t jm)
 		}
 
 		job_remove(ji);
+	}
+
+	struct machservice_mask *mask;
+	while ((mask = SLIST_FIRST(&jm->masked_services))) {
+		SLIST_REMOVE_HEAD(&jm->masked_services, sle);
+		free(mask);
 	}
 
 	struct waiting4attach *w4ai = NULL;
@@ -3563,6 +3586,98 @@ job_export_all(void)
 
 	return resp;
 }
+
+#ifdef DARLING
+/* Whether `j` is one of the jobs of user `uid`: one that runs as that user
+ * because it belongs to the user's session (see jobmgr_import2 and
+ * job_import_for_user). On macOS these are the jobs of the user's own launchd,
+ * which is what that launchd lists to the user.
+ */
+bool
+job_runs_as_user(job_t j, uid_t uid)
+{
+	return uid != 0 && j->mach_uid == uid && !j->username && !j->groupname && !j->per_user;
+}
+
+static void
+job_export_user_jobs(jobmgr_t jm, launch_data_t where, uid_t uid)
+{
+	jobmgr_t jmi;
+	job_t ji;
+
+	SLIST_FOREACH(jmi, &jm->submgrs, sle) {
+		job_export_user_jobs(jmi, where, uid);
+	}
+
+	LIST_FOREACH(ji, &jm->jobs, sle) {
+		launch_data_t tmp;
+
+		if (job_runs_as_user(ji, uid) && jobmgr_assumes(jm, (tmp = job_export(ji)) != NULL)) {
+			launch_data_dict_insert(where, tmp, ji->label);
+		}
+	}
+}
+
+launch_data_t
+job_export_user_all(uid_t uid)
+{
+	launch_data_t resp = launch_data_alloc(LAUNCH_DATA_DICTIONARY);
+
+	if (resp != NULL) {
+		job_export_user_jobs(root_jobmgr, resp, uid);
+	} else {
+		(void)os_assumes_zero(errno);
+	}
+
+	return resp;
+}
+
+/* Imports a job that user `uid` (not root) submitted through launch_msg.
+ *
+ * On macOS such a request reaches the user's own launchd, and a job meant for
+ * the system domain needs an administrator's authorization (SMJobSubmit and
+ * SMJobBless with kSMDomainSystemLaunchd). Darling enforces no authorization:
+ * as with ServiceManagement, which grants every request, the request is served
+ * as an authorized one would be. Darling's launchd hosts the user's sessions
+ * as well as the system's, so where the job goes follows from the job itself:
+ * - a job of the user's Aqua or Background session (as launchctl and
+ *   SMJobSubmit(kSMDomainUserLaunchd) make them) runs as the caller, like a
+ *   job of the user's own launchd;
+ * - a daemon, without a session or of the System session, runs as root, or as
+ *   the UserName it gives, as in the system domain.
+ * Returns 0, ENEEDAUTH for a job that waits for its security session (as
+ * job_import does), or an errno value.
+ */
+int
+job_import_for_user(launch_data_t pload, uid_t uid)
+{
+	if (launch_data_get_type(pload) != LAUNCH_DATA_DICTIONARY) {
+		return EINVAL;
+	}
+
+	errno = 0;
+	job_t j = jobmgr_import2(root_jobmgr, pload);
+	int error = errno;
+	if (j == NULL) {
+		return error ? error : EINVAL;
+	}
+
+	/* jobmgr_import2 gives an agent of a user session the session's user;
+	 * one submitted by a user runs as that user */
+	launch_data_t session = launch_data_dict_lookup(pload, LAUNCH_JOBKEY_LIMITLOADTOSESSIONTYPE);
+	if (session && launch_data_get_type(session) == LAUNCH_DATA_STRING &&
+			darling_session_is_user_session(launch_data_get_string(session)) &&
+			!j->username && !j->groupname) {
+		j->mach_uid = uid;
+	}
+
+	job_dispatch_curious_jobs(j);
+	(void)job_dispatch(j, false);
+	/* as for job_import(): a job that waits for its security session is
+	 * reported with ENEEDAUTH, which makes liblaunch send the session */
+	return error == ENEEDAUTH ? ENEEDAUTH : 0;
+}
+#endif
 
 void
 job_log_stray_pg(job_t j)
@@ -6485,6 +6600,13 @@ machservice_new(job_t j, const char *name, mach_port_t *serviceport, bool pid_lo
 
 	SLIST_INSERT_HEAD(&j->machservices, ms, sle);
 
+	// A service a process registered itself lasts as long as the process, so a per-user launchd holding one must not
+	// exit for being idle: the registration would be gone with it.
+	if (j->anonymous && !j->services_ref) {
+		j->services_ref = true;
+		runtime_add_ref();
+	}
+
 	jobmgr_t where2put = j->mgr;
 	// XPC domains are separate from Mach bootstraps.
 	if (!(j->mgr->properties & BOOTSTRAP_PROPERTY_XPC_DOMAIN)) {
@@ -6498,7 +6620,10 @@ machservice_new(job_t j, const char *name, mach_port_t *serviceport, bool pid_lo
 	 * uniquify the names ourselves to avoid collisions. This is just easier.
 	 */
 	if (!(j->dedicated_instance || j->domain_owner || j->user_xpc_service)) {
-		LIST_INSERT_HEAD(&where2put->ms_hash[hash_ms(ms->name)], ms, name_hash_sle);	
+		LIST_INSERT_HEAD(&where2put->ms_hash[hash_ms(ms->name)], ms, name_hash_sle);
+		if (!pid_local) {
+			jobmgr_unmask_service(where2put, ms->name);
+		}
 	}
 	LIST_INSERT_HEAD(&port_hash[HASH_PORT(ms->port)], ms, port_hash_sle);
 
@@ -7261,8 +7386,48 @@ jobmgr_delete_anything_with_port(jobmgr_t jm, mach_port_t port)
 	return jm;
 }
 
-struct machservice *
-jobmgr_lookup_service(jobmgr_t jm, const char *name, bool check_parent, pid_t target_pid)
+static struct machservice_mask *
+jobmgr_find_service_mask(jobmgr_t jm, const char *name)
+{
+	struct machservice_mask *mask;
+
+	SLIST_FOREACH(mask, &jm->masked_services, sle) {
+		if (strcmp(mask->name, name) == 0) {
+			return mask;
+		}
+	}
+	return NULL;
+}
+
+static bool
+jobmgr_mask_service(jobmgr_t jm, const char *name)
+{
+	if (jobmgr_find_service_mask(jm, name)) {
+		return true;
+	}
+
+	size_t len = strlen(name) + 1;
+	struct machservice_mask *mask = malloc(sizeof(*mask) + len);
+	if (!mask) {
+		return false;
+	}
+	memcpy(mask->name, name, len);
+	SLIST_INSERT_HEAD(&jm->masked_services, mask, sle);
+	return true;
+}
+
+static void
+jobmgr_unmask_service(jobmgr_t jm, const char *name)
+{
+	struct machservice_mask *mask = jobmgr_find_service_mask(jm, name);
+	if (mask) {
+		SLIST_REMOVE(&jm->masked_services, mask, machservice_mask, sle);
+		free(mask);
+	}
+}
+
+static struct machservice *
+jobmgr_lookup_service_with_mask(jobmgr_t jm, const char *name, bool check_parent, pid_t target_pid, bool *masked)
 {
 	struct machservice *ms;
 	job_t target_j;
@@ -7307,11 +7472,26 @@ jobmgr_lookup_service(jobmgr_t jm, const char *name, bool check_parent, pid_t ta
 		}
 	}
 
-	if (jm->parentmgr == NULL || !check_parent) {
+	if (!check_parent) {
+		return NULL;
+	}
+	if (jobmgr_find_service_mask(jm, name)) {
+		if (masked) {
+			*masked = true;
+		}
+		return NULL;
+	}
+	if (!jm->parentmgr) {
 		return NULL;
 	}
 
-	return jobmgr_lookup_service(jm->parentmgr, name, true, 0);
+	return jobmgr_lookup_service_with_mask(jm->parentmgr, name, true, 0, masked);
+}
+
+static struct machservice *
+jobmgr_lookup_service(jobmgr_t jm, const char *name, bool check_parent, pid_t target_pid)
+{
+	return jobmgr_lookup_service_with_mask(jm, name, check_parent, target_pid, NULL);
 }
 
 mach_port_t
@@ -7427,6 +7607,11 @@ machservice_delete(job_t j, struct machservice *ms, bool port_died)
 		SLIST_REMOVE(&special_ports, ms, machservice, special_port_sle);
 	}
 	SLIST_REMOVE(&j->machservices, ms, machservice, sle);
+
+	if (j->services_ref && SLIST_EMPTY(&j->machservices)) {
+		j->services_ref = false;
+		runtime_del_ref();
+	}
 
 	if (!(j->dedicated_instance || j->domain_owner || j->user_xpc_service || ms->event_channel)) {
 		LIST_REMOVE(ms, name_hash_sle);
@@ -8325,7 +8510,18 @@ job_mig_swap_complex(job_t j, vproc_gsk_t inkey, vproc_gsk_t outkey,
 		launch_data_free(output_obj);
 		break;
 	case VPROC_GSK_ALLJOBS:
+#ifdef DARLING
+		/* a user's list of jobs holds the user's own, as with launch_msg
+		 * (see job_runs_as_user) */
+		if (pid1_magic && ldc->euid != 0) {
+			output_obj = job_export_user_all(ldc->euid);
+		} else {
+			output_obj = job_export_all();
+		}
+		if (!job_assumes(j, output_obj != NULL)) {
+#else
 		if (!job_assumes(j, (output_obj = job_export_all()) != NULL)) {
+#endif
 			goto out_bad;
 		}
 		ipc_revoke_fds(output_obj);
@@ -9166,6 +9362,16 @@ job_mig_register2(job_t j, name_t servicename, mach_port_t serviceport, uint64_t
 			job_log(j, LOG_ERR, "bootstrap_register() erroneously called instead of bootstrap_check_in(). Mach service: %s", servicename);
 			return BOOTSTRAP_NOT_PRIVILEGED;
 		}
+	}
+
+	// An explicit subset may hide an ancestor's service without changing it.
+	if (!per_pid_service && serviceport == MACH_PORT_NULL &&
+	    (j->mgr->properties & BOOTSTRAP_PROPERTY_EXPLICITSUBSET) &&
+	    !jobmgr_mask_service(j->mgr, servicename)) {
+		return BOOTSTRAP_NO_MEMORY;
+	}
+
+	if (ms) {
 		job_checkin(j);
 		machservice_delete(j, ms, false);
 	}
@@ -9192,6 +9398,7 @@ job_mig_look_up2(job_t j, mach_port_t srp, name_t servicename, mach_port_t *serv
 	bool specific_instance = flags & BOOTSTRAP_SPECIFIC_INSTANCE;
 	bool strict_lookup = flags & BOOTSTRAP_STRICT_LOOKUP;
 	bool privileged = flags & BOOTSTRAP_PRIVILEGED_SERVER;
+	bool masked = false;
 
 	if (!j) {
 		return BOOTSTRAP_NO_MEMORY;
@@ -9237,14 +9444,17 @@ job_mig_look_up2(job_t j, mach_port_t srp, name_t servicename, mach_port_t *serv
 			 */
 			if (strict_lookup && privileged) {
 				if (inherited_bootstrap_port == MACH_PORT_NULL) {
-					ms = jobmgr_lookup_service(j->mgr, servicename, true, 0);
+					ms = jobmgr_lookup_service_with_mask(j->mgr, servicename, true, 0, &masked);
 				}
 			} else {
-				ms = jobmgr_lookup_service(j->mgr, servicename, true, 0);
+				ms = jobmgr_lookup_service_with_mask(j->mgr, servicename, true, 0, &masked);
 			}
 		}
 	}
 
+	if (masked) {
+		return BOOTSTRAP_UNKNOWN_SERVICE;
+	}
 	if (!ms && !per_pid_lookup && !strict_lookup) {
 		ms = job_domain_lookup_user_service(ldc->euid, servicename);
 	}
@@ -10223,6 +10433,16 @@ job_mig_subset(job_t j, mach_port_t requestorport, mach_port_t *subsetportp)
 		return BOOTSTRAP_UNKNOWN_SERVICE;
 	}
 
+#if defined(DARLING) && !TARGET_OS_EMBEDDED
+	// A user's process that was not started by the per-user launchd holds the system bootstrap port, and its
+	// registrations and lookups are sent on to the per-user launchd. A subset has to be made there too, or it would
+	// not have the process's names among its ancestors'.
+	struct ldcred *ldc = runtime_get_caller_creds();
+	if (unlikely(pid1_magic && j->anonymous && j->mgr->parentmgr == NULL && ldc->uid != 0 && ldc->euid != 0)) {
+		return VPROC_ERR_TRY_PER_USER;
+	}
+#endif
+
 	jmr = j->mgr;
 
 	while ((jmr = jobmgr_parent(jmr)) != NULL) {
@@ -10792,7 +11012,8 @@ job_domain_user_service_path_is_trusted(const char *path, bool directory)
 }
 
 static void
-job_domain_add_service(job_t owner, const char *servicesdir, const char *bundlename, uid_t uid)
+job_domain_add_service(job_t owner, const char *servicesdir, const char *bundlename, uid_t uid,
+	enum job_domain_service_kinds kinds)
 {
 	char path[PATH_MAX];
 	(void)snprintf(path, sizeof(path), "%s/%s/Contents/Info.plist", servicesdir, bundlename);
@@ -10813,6 +11034,9 @@ job_domain_add_service(job_t owner, const char *servicesdir, const char *bundlen
 	bool user_service = type && strcasecmp(type, "User") == 0;
 	if (type && !user_service && strcasecmp(type, "Application") != 0) {
 		job_log(owner, LOG_DEBUG, "Skipping XPC service %s of type %s", ident, type);
+		goto out;
+	}
+	if ((kinds == JOB_DOMAIN_USER_SERVICES && !user_service) || (kinds == JOB_DOMAIN_PROCESS_SERVICES && user_service)) {
 		goto out;
 	}
 	if (user_service) {
@@ -10891,6 +11115,11 @@ job_domain_add_service(job_t owner, const char *servicesdir, const char *bundlen
 	// Declared by the bundle, like a MachServices entry of a job plist; a
 	// new instance of the job gets its own port for it.
 	ms->upfront = true;
+	/* When the service dies before it takes its messages (it can't be loaded,
+	 * for instance), they are dropped, so that the senders learn of it with
+	 * XPC_ERROR_CONNECTION_INTERRUPTED instead of waiting for a reply.
+	 */
+	ms->drain_all_on_crash = true;
 
 	/* Additional subservices are independently checked in by the same job.
 	 * Their names and ports stay in the application domain, including when a
@@ -10910,6 +11139,7 @@ job_domain_add_service(job_t owner, const char *servicesdir, const char *bundlen
 			struct machservice *subservice = machservice_new(sj, name, &subport, false);
 			if (subservice) {
 				subservice->upfront = true;
+				subservice->drain_all_on_crash = true;
 			}
 			return true;
 		});
@@ -10980,14 +11210,14 @@ job_domain_setup(job_t j)
 		return;
 	}
 
-	(void)job_domain_add_services(j, servicesdir);
+	(void)job_domain_add_services(j, servicesdir, JOB_DOMAIN_ALL_SERVICES);
 }
 
 /* Imports the XPC service bundles in a directory into the domain of the
  * process of `j`. A service already in the domain is left as it is.
  */
 static int
-job_domain_add_services(job_t j, const char *servicesdir)
+job_domain_add_services(job_t j, const char *servicesdir, enum job_domain_service_kinds kinds)
 {
 	DIR *dir = opendir(servicesdir);
 	if (!dir) {
@@ -11004,7 +11234,7 @@ job_domain_add_services(job_t j, const char *servicesdir)
 	while ((de = readdir(dir))) {
 		size_t len = strlen(de->d_name);
 		if (len > strlen(".xpc") && strcmp(de->d_name + len - strlen(".xpc"), ".xpc") == 0) {
-			job_domain_add_service(j, servicesdir, de->d_name, proc.pbsi_uid);
+			job_domain_add_service(j, servicesdir, de->d_name, proc.pbsi_uid, kinds);
 		}
 	}
 	(void)closedir(dir);
@@ -11934,6 +12164,19 @@ xpc_process_service_kill(job_t j, xpc_object_t request, xpc_object_t *reply)
 #endif
 }
 
+#if !TARGET_OS_EMBEDDED
+/* Whether the system launchd sends the bootstrap lookups of the process of `j`
+ * to its per-user launchd (VPROC_ERR_TRY_PER_USER, see job_mig_look_up2): an
+ * anonymous process of a user other than root.
+ */
+static bool
+job_uses_per_user_launchd(job_t j)
+{
+	struct ldcred *ldc = runtime_get_caller_creds();
+	return pid1_magic && j->anonymous && j->mgr->parentmgr == NULL && ldc->uid != 0 && ldc->euid != 0;
+}
+#endif
+
 /* The XPC services of a bundle that a process has loaded, such as a framework
  * with an XPCServices directory, join the domain of that process: libxpc sends
  * the directory (XPC_PROCESS_ROUTINE_KEY_PATH) when it finds the bundle loaded.
@@ -11950,9 +12193,33 @@ xpc_process_add_services_directory(job_t j, xpc_object_t request, xpc_object_t *
 		return EINVAL;
 	}
 
+	enum job_domain_service_kinds kinds = JOB_DOMAIN_ALL_SERVICES;
+#if !TARGET_OS_EMBEDDED
+	if (job_uses_per_user_launchd(j)) {
+		/* The lookups of such a process are answered by its per-user launchd
+		 * (see job_mig_look_up2), so the services private to the process are
+		 * kept there: libxpc sends the request again to the per-user launchd.
+		 * Its "User" services stay here, like those of every process of the
+		 * user: this launchd answers what the per-user launchd does not find
+		 * (it looks them up here as the user), and the user service routines
+		 * (xpc_process_user_service) of processes that do not go through a
+		 * per-user launchd come here too.
+		 */
+		int error = job_domain_add_services(j, path, JOB_DOMAIN_USER_SERVICES);
+		if (error) {
+			return error;
+		}
+		return VPROC_ERR_TRY_PER_USER;
+	}
+	if (!pid1_magic && inherited_bootstrap_port != MACH_PORT_NULL) {
+		// a per-user launchd: the system launchd keeps the "User" services (above)
+		kinds = JOB_DOMAIN_PROCESS_SERVICES;
+	}
+#endif
+
 	// The services of the process's own application come first.
 	job_domain_setup(j);
-	int error = job_domain_add_services(j, path);
+	int error = job_domain_add_services(j, path, kinds);
 	if (error) {
 		return error;
 	}

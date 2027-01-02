@@ -22,12 +22,14 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <time.h>
 #include <CarbonCore/OSUtils.h>
 #include <CarbonCore/MacErrors.h>
+#include <CarbonCore/MixedModeCallable.h>
 #include <CarbonCore/Timer.h>
 #include <stdint.h>
 #include <pthread.h>
 #include <condition_variable>
 #include <deque>
 #include <mutex>
+#include <libkern/OSCacheControl.h>
 #include <pwd.h>
 #include <unistd.h>
 #include <string.h>
@@ -113,13 +115,14 @@ void* deferredTaskThread(void*)
 		}
 		DeferredTask* task = q.tasks.front();
 		q.tasks.pop_front();
+		// a program's UPP: converted at the call (MixedModeCallable.h)
 		DeferredTaskUPP routine = task->dtAddr;
 		long param = task->dtParam;
 		// The task is out of the queue before it runs: it may install itself again
 		task->qType = 0;
 		lk.unlock();
 		if (routine)
-			routine(param);
+			(*_MixedModeCallableProc(routine))(param);
 		lk.lock();
 	}
 	return nullptr;
@@ -180,7 +183,7 @@ extern "C" void DisposeDeferredTaskUPP(DeferredTaskUPP userUPP)
 
 extern "C" void InvokeDeferredTaskUPP(long dtParam, DeferredTaskUPP userUPP)
 {
-	(*userUPP)(dtParam);
+	(*_MixedModeCallableProc(userUPP))(dtParam);
 }
 
 // The queues are changed under one lock, so that elements can be added and taken out from any thread (the classic calls did it
@@ -227,11 +230,46 @@ extern "C" OSErr Dequeue(QElemPtr qElement, QHdrPtr qHeader)
 	return qErr;
 }
 
-// The location is not known (latitude and longitude 0); the offset from GMT is the time zone's now
+#if !__LP64__
+static std::mutex locationLock;
+static MachineLocation storedLocation;
+static bool hasStoredLocation = false;
+
+void WriteLocation(const MachineLocation* loc)
+{
+	if (loc)
+	{
+		// There is no parameter RAM: the location is kept in the process.
+		std::lock_guard<std::mutex> guard(locationLock);
+		storedLocation = *loc;
+		hasStoredLocation = true;
+	}
+}
+
+// Mac OS X 10.14.4 returns NULL (measured, i386). This follows the documentation of the Mac OS X 10.4 era, where programs read
+// the system's copy of parameter RAM: there is none, so it is a record with the valid marker and empty settings.
+SysPPtr GetSysPPtr(void)
+{
+	static SysParmType parameters = {0xa8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+	return &parameters;
+}
+#endif
+
+// Until the caller supplies a location, report only the offset of the current time zone.
 void ReadLocation(MachineLocation* loc)
 {
 	if (!loc)
 		return;
+#if !__LP64__
+	{
+		std::lock_guard<std::mutex> guard(locationLock);
+		if (hasStoredLocation)
+		{
+			*loc = storedLocation;
+			return;
+		}
+	}
+#endif
 	time_t now = time(nullptr);
 	struct tm local;
 	localtime_r(&now, &local);
@@ -244,6 +282,17 @@ void ReadLocation(MachineLocation* loc)
 }
 
 #if !__LP64__
+void MakeDataExecutable(void* baseAddress, unsigned long length)
+{
+	// Not __builtin___clear_cache: GCC emits nothing for it on PowerPC Darwin
+	if (baseAddress && length)
+		sys_icache_invalidate(baseAddress, length);
+}
+
+// Darling has no parameter RAM to write or initialize.
+OSErr WriteParam(void) { return prWrErr; }
+OSErr InitUtil(void) { return prInitErr; }
+
 // The Start Manager keeps the default video device in parameter RAM, which Darling does not have: the choice lives for the process,
 // and starts as "no default video device" (sdSlot 0, so that the first video device that is there is the one that is used).
 static DefVideoRec g_defaultVideo = { 0, 0 };
@@ -258,5 +307,18 @@ void SetVideoDefault(DefVideoPtr paramBlock)
 {
 	if (paramBlock)
 		g_defaultVideo = *paramBlock;
+}
+
+// The A5 register of a 68K program holds the address of its global variables. Native code has no such register: there is nothing
+// to set, and the value before is 0 (Mojave 10.14.4 i386 gives 0 from both, also after SetA5 of another value).
+long SetCurrentA5(void)
+{
+	return 0;
+}
+
+long SetA5(long newA5)
+{
+	(void) newA5;
+	return 0;
 }
 #endif

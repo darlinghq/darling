@@ -15,6 +15,9 @@
 #   run.sh <scratch directory> first|id128 [model]   model is DARLING_M68K_MODEL: 68000 (default) ... 68040
 #     first: the File menu has ID 2, so the Apple menu is the first menu of the bar and no menu has ID 128
 #     id128: the File menu has ID 128
+#     hostfont: as id128, but the SIZE resource has acceptSuspendResumeEvents and the window is a document window, so the program is not on
+#       the classic screen: its menu bar is a strip in the window, drawn in the host font. No mouse input: the script takes a picture of the
+#       whole display (the strip above the black window) and check_result.py checks that the Apple menu's title is Darling's logo
 #   M68K_TC_PREFIX  the m68k-elf binutils (default $HOME/opt/m68k-toolchain)
 # Prints PASS (exit 0) or FAIL.
 set -e
@@ -25,16 +28,20 @@ MODEL=${3:-68000}
 case $CASE in
 	first) FILE_ID=2 ;;
 	id128) FILE_ID=128 ;;
+	hostfont) FILE_ID=128; export SIZE_FLAGS=4000 WIN_PROC=0 WIN_TOP=60 WIN_LEFT=30 ;;
 	*) echo "run.sh: unknown case $CASE" >&2; exit 2 ;;
 esac
 LAUNCH=/System/Library/Frameworks/Carbon.framework/Versions/A/Support/LaunchCFMApp
 mkdir -p "$WORK"
 SCALE=2
 FILE_ID=$FILE_ID "$HERE/build.sh" "$WORK" > /dev/null
-rm -f "$WORK"/APPLE.m1 "$WORK"/APPLE.m2 "$WORK"/bar.ppm "$WORK"/held.ppm "$WORK"/held-file.ppm
+rm -f "$WORK"/hostbar.ppm "$WORK"/APPLE.m1 "$WORK"/APPLE.m2 "$WORK"/bar.ppm "$WORK"/held.ppm "$WORK"/held-file.ppm
 cd "$WORK"
 # (the first command after the container stopped can fail while it starts)
 darling shell true > /dev/null 2>&1 || sleep 3
+# the screen is pinned to 512x342: its SIZE resource makes Automatic give a 68k program 640x480 (classic_screen.h, GUESS S2)
+darling shell defaults write org.darlinghq.classic ClassicScreenSize -string 512x342 > /dev/null 2>&1 || { echo "FAIL: applemenu1: the screen size cannot be written"; exit 1; }
+trap 'darling shell defaults delete org.darlinghq.classic ClassicScreenSize > /dev/null 2>&1' EXIT
 # On Wayland a virtual pointer (cocotron's tests/appkit-global-menu/wl-input.c), made before the application starts so that its seat
 # has a pointer from the start
 WLI=$HERE/../../../src/external/cocotron/tests/appkit-global-menu
@@ -52,7 +59,15 @@ set +e
 DARLING_M68K_MODEL=$MODEL timeout 150 darling shell "$LAUNCH" "/Volumes/SystemRoot$WORK/applemenu1" > "$WORK/run.log" 2>&1 &
 app=$!
 for i in $(seq 90); do [ -s "$WORK/APPLE.m1" ] && break; sleep 1; done
-if [ -s "$WORK/APPLE.m1" ]; then
+if [ -s "$WORK/APPLE.m1" ] && [ "$CASE" = hostfont ]; then
+	# not on the classic screen: the whole display, with the strip above the window's black content
+	sleep 3
+	if [ "${DARLING_APPKIT_BACKEND:-}" = wayland ]; then
+		grim -t ppm "$WORK/hostbar.ppm"
+	else
+		import -window root -depth 8 "ppm:$WORK/hostbar.ppm"
+	fi
+elif [ -s "$WORK/APPLE.m1" ]; then
 	sleep 2
 	# the screen's window: its top left on the host display
 	if [ "${DARLING_APPKIT_BACKEND:-}" = wayland ]; then

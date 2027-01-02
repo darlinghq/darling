@@ -16,7 +16,7 @@
 #     -v /dev/dxg:/dev/dxg \
 #     darlinghq/darling darling shell echo "Hello from macOS runtime"
 
-FROM ubuntu:22.04
+FROM ubuntu:26.04
 LABEL maintainer="Darling Project <https://darlinghq.org>" \
       name="darlinghq/darling" \
       description="Darling - macOS runtime environment for Linux" \
@@ -24,51 +24,19 @@ LABEL maintainer="Darling Project <https://darlinghq.org>" \
 
 ARG DEBIAN_FRONTEND=noninteractive
 
-# Install build dependencies
-RUN apt-get update && apt-get install -y \
-    cmake \
-    clang \
-    bison \
-    flex \
-    libfuse-dev \
-    libudev-dev \
-    pkg-config \
-    libc6-dev-i386 \
-    linux-headers-generic \
-    gcc-multilib \
-    libcairo2-dev \
-    librsvg2-dev \
-    libgl1-mesa-dev \
-    libglu1-mesa-dev \
-    libtiff5-dev \
-    libfreetype6-dev \
+# The build dependencies are those of the packages, so that this list cannot fall behind them.
+# Running Darling needs the last two of the list below: a Vulkan driver for Metal, and xdg-user-dirs.
+COPY debian/control /tmp/control
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    devscripts \
+    equivs \
     git \
     git-lfs \
-    libelf-dev \
-    libxml2-dev \
-    libegl1-mesa-dev \
-    libfontconfig1-dev \
-    libbsd-dev \
-    libxrandr-dev \
-    libxi-dev \
-    libxcursor-dev \
-    libgif-dev \
-    libavutil-dev \
-    libpulse-dev \
-    libavformat-dev \
-    libavcodec-dev \
-    libswresample-dev \
-    libswscale-dev \
-    libdbus-1-dev \
-    libxkbfile-dev \
-    libssl-dev \
-    llvm-dev \
-    libvulkan-dev \
-    ninja-build \
-    libc++-dev \
-    libc++abi-dev \
-    libcap2-bin \
-    python3 \
+    mesa-vulkan-drivers \
+    xdg-user-dirs \
+    && mk-build-deps -i -r -t "apt-get --no-install-recommends -y" /tmp/control \
+    && rm -f /tmp/control ./darling-build-deps_* \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /src/darling

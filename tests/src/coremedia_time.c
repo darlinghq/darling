@@ -126,7 +126,12 @@ static void test_make_with_seconds_reduced_timescale(void)
 
 static void test_quirk_make_with_seconds_nan(void)
 {
+	// Apple's value is the CPU's conversion of NaN to an int64.
+#if defined(__aarch64__)
+	CHECK(is_time(CMTimeMakeWithSeconds(NAN, 600), 0, 600, V | R, 0));
+#else
 	CHECK(is_time(CMTimeMakeWithSeconds(NAN, 600), INT64_MIN, 600, V | R, 0));
+#endif
 }
 
 static void test_seconds(void)

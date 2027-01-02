@@ -18,6 +18,7 @@
 */
 
 #import <SceneKit/SCNGeometrySource.h>
+#import <SceneKit/SceneKit.h>
 #import <darling-stub-forwarding.h>
 
 @implementation SCNGeometrySource
@@ -50,6 +51,51 @@
     source->_dataOffset = offset;
     source->_dataStride = stride;
     return source;
+}
+
+// The factories convert each CGFloat component to a tightly packed 32-bit float (probe X98).
+static SCNGeometrySource *sourceFromBuffer(Class cls, const CGFloat *buffer, NSInteger count, NSString *semantic,
+                                           NSInteger comps)
+{
+    NSInteger stride = comps * (NSInteger)sizeof(float);
+    NSInteger bytes = 0;
+    NSData *data = nil;
+    // GUESS: a NULL buffer with count > 0 gives an empty source; the real behaviour is unknown.
+    if (count > 0 && buffer != NULL && !__builtin_mul_overflow(count, stride, &bytes)) {
+        float *out = malloc((size_t)bytes);
+        if (out) {
+            for (NSInteger i = 0; i < count * comps; i++)
+                out[i] = (float)buffer[i];
+            data = [NSData dataWithBytesNoCopy:out length:(NSUInteger)bytes freeWhenDone:YES];
+        }
+    }
+    if (!data) {
+        count = 0;
+        data = [NSData data];
+    }
+    return [cls geometrySourceWithData:data
+                              semantic:semantic
+                           vectorCount:count
+                       floatComponents:YES
+                   componentsPerVector:comps
+                     bytesPerComponent:sizeof(float)
+                            dataOffset:0
+                            dataStride:stride];
+}
+
++ (instancetype)geometrySourceWithVertices:(const SCNVector3 *)vertices count:(NSInteger)count
+{
+    return sourceFromBuffer(self, (const CGFloat *)vertices, count, SCNGeometrySourceSemanticVertex, 3);
+}
+
++ (instancetype)geometrySourceWithNormals:(const SCNVector3 *)normals count:(NSInteger)count
+{
+    return sourceFromBuffer(self, (const CGFloat *)normals, count, SCNGeometrySourceSemanticNormal, 3);
+}
+
++ (instancetype)geometrySourceWithTextureCoordinates:(const CGPoint *)texcoord count:(NSInteger)count
+{
+    return sourceFromBuffer(self, (const CGFloat *)texcoord, count, SCNGeometrySourceSemanticTexcoord, 2);
 }
 
 - (void)dealloc

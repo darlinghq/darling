@@ -6,7 +6,8 @@
 // the resource fork, XATTR_CREATE and XATTR_REPLACE, the fork sizes of getattrlist, the sidecar being left alone for
 // attributes that fit, and the sidecar following its file through rename, unlink and rmdir. The file format is
 // checked by reading the "._" file with a parser of the format as RFC 1740 and the Developer's Note describe it,
-// and by reading a "._" file that macOS wrote.
+// and by reading a "._" file that macOS wrote. A "._" file that Darling did not
+// make loses nothing to a call on the file it is named after.
 //
 // The expected results were read on macOS 26.7.3 and 10.14.4 (black-box observation of the same calls on a FAT
 // volume, where the "._" files are made, and on APFS): getxattr of a resource fork with a position, into a
@@ -17,16 +18,24 @@
 //   setxattr(f, "com.apple.FinderInfo", "0123456789abcdef0123456789abcdef", 32), setxattr(f, "user.note", "hello", 5),
 //   setxattr(f, "com.example.longer", 100 x 'q', 100), setxattr(f, "com.apple.ResourceFork", bytes 0..255, 0.. 299, 300).
 //
-// Usage: xattr_appledouble   (the files go to a fresh directory in /tmp, removed at the end)
+// Where the file system of the test directory takes user attributes, what does not fit there is in Darling's own
+// storage, which is not seen (xattr_overflow_hidden): the "._" files and their format are checked elsewhere only.
+//
+// Usage: xattr_appledouble [directory]   (the files go to a fresh directory in /tmp, removed at the end)
 #include <CoreServices/CoreServices.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/attr.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/time.h>
+#include <sys/wait.h>
 #include <sys/xattr.h>
 #include <unistd.h>
 
@@ -37,14 +46,16 @@
 static int g_failures;
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL line %d: %s (errno %d)\n", __LINE__, #cond, errno); g_failures++; } } while (0)
 
-static char g_dir[64];
+static char g_dir[200];
+// whether the file system of the test directory takes attributes itself
+static int g_native;
 
 static const char* P(const char* name)
 {
-	static char paths[8][128];
+	static char paths[8][256];
 	static int next;
 	char* p = paths[next++ % 8];
-	snprintf(p, 128, "%s/%s", g_dir, name);
+	snprintf(p, 256, "%s/%s", g_dir, name);
 	return p;
 }
 
@@ -121,6 +132,21 @@ static int list_has_dot_underscore(const char* path)
 	return 0;
 }
 
+// whether a "._" file is where Darling keeps what the file system does not
+#define SEEN_SIDECAR(name) (dir_has(name) == !g_native)
+
+// whether the file system of the test directory takes attributes itself (then a small one makes no "._" file)
+static int has_native_attributes(void)
+{
+	int native;
+
+	make_file("probe", "");
+	CHECK(setxattr(P("probe"), "com.example.probe", "v", 1, 0, 0) == 0);
+	native = !dir_has("._probe");
+	unlink(P("probe"));
+	return native;
+}
+
 /*
  * A reader of AppleDouble files, written from the Developer's Note and RFC 1740 (the header and the entries), and
  * the layout of the extended attributes in the Finder Info entry as macOS writes it (the files of a FAT volume).
@@ -146,7 +172,8 @@ static void ad_parse(struct ad* ad, const unsigned char* img, size_t size)
 	ad->size = size;
 	if (!img || size < 120 || be32(img) != 0x00051607 || be32(img + 4) != 0x00020000)
 		return;
-	if (memcmp(img + 8, "Mac OS X        ", 16) || be16(img + 24) != 2)
+	// Darling's sidecar beside native attributes names itself in the filler
+	if ((memcmp(img + 8, "Mac OS X        ", 16) && memcmp(img + 8, "Darling overflow", 16)) || be16(img + 24) != 2)
 		return;
 	// entry 0: Finder Info, at 50, then entry 1: the resource fork, last, right after it
 	if (be32(img + 26) != 9 || be32(img + 30) != 50 || be32(img + 38) != 2)
@@ -189,7 +216,7 @@ static const unsigned char* ad_attr(const struct ad* ad, const char* name, size_
 // the sidecar of "name" in the directory, parsed; the memory is the caller's to free through *mem
 static int sidecar(const char* name, struct ad* ad, unsigned char** mem)
 {
-	char path[160];
+	char path[256];
 	size_t size = 0;
 	snprintf(path, sizeof(path), "%s/._%s", g_dir, name);
 	*mem = slurp(path, &size);
@@ -266,12 +293,15 @@ static void test_large_resource_fork(void)
 	// listed once, and the "._" file is not an attribute, but a file in the directory
 	CHECK(list_count(f, RF) == 1);
 	CHECK(!list_has_dot_underscore(f));
-	CHECK(dir_has("._a"));
+	CHECK(SEEN_SIDECAR("._a"));
 
 	// the file is AppleDouble, with the fork in it
-	CHECK(sidecar("a", &ad, &mem));
-	CHECK(ad.valid && ad.rsrc_len == MB3 && !memcmp(ad.rsrc, fork, MB3));
-	free(mem);
+	if (!g_native)
+	{
+		CHECK(sidecar("a", &ad, &mem));
+		CHECK(ad.valid && ad.rsrc_len == MB3 && !memcmp(ad.rsrc, fork, MB3));
+		free(mem);
+	}
 
 	// the sizes of the forks
 	CHECK(fork_sizes(f, -1, &sizes) == 0);
@@ -322,6 +352,242 @@ static void test_large_resource_fork(void)
 	free(back);
 }
 
+// A fork that is already in the "._" file is written where it is: appending to it
+// leaves the file the same file (same inode) instead of writing a new one.
+static void test_resource_fork_written_in_pieces(void)
+{
+	const char* f = P("d");
+	unsigned char* fork = pattern(200000, 3);
+	unsigned char* back = malloc(200000);
+	struct stat before, after;
+
+	make_file("d", "data");
+	CHECK(setxattr(f, RF, fork, 100000, 0, 0) == 0);
+	// held open, so that a file written in its place cannot get the same inode number
+	int side = open(P("._d"), O_RDONLY);
+	CHECK(g_native || (side >= 0 && fstat(side, &before) == 0));
+	for (size_t pos = 100000; pos < 200000; pos += 10000)
+		CHECK(setxattr(f, RF, fork + pos, 10000, pos, 0) == 0);
+	CHECK(g_native || (stat(P("._d"), &after) == 0 && before.st_ino == after.st_ino));
+	close(side);
+	CHECK(getxattr(f, RF, back, 200000, 0, 0) == 200000 && !memcmp(back, fork, 200000));
+	CHECK(removexattr(f, RF, 0) == 0);
+	CHECK(unlink(f) == 0);
+	free(fork);
+	free(back);
+}
+
+// A live filename can end in the same suffix that Linux prints for an
+// unlinked descriptor. A partial write must still preserve the rest of the
+// fork, and removing it must not expose an older copy (macOS 27.3.1, APFS).
+static void test_resource_fork_deleted_suffix(void)
+{
+	const char* original = P("ordinary");
+	const char* path = P("live (deleted)");
+	enum { size = 128 * 1024 };
+	unsigned char* data = pattern(size, 7);
+	unsigned char* back = malloc(size);
+
+	CHECK(back != NULL);
+	if (back != NULL)
+	{
+		make_file("ordinary", "");
+		CHECK(setxattr(original, RF, data, size, 0, 0) == 0);
+		CHECK(rename(original, path) == 0);
+		CHECK(setxattr(path, RF, "Z", 1, 1, 0) == 0);
+		data[1] = 'Z';
+		CHECK(getxattr(path, RF, back, size, 0, 0) == size && !memcmp(data, back, size));
+		CHECK(removexattr(path, RF, 0) == 0);
+		CHECK(getxattr(path, RF, NULL, 0, 0, 0) == -1 && errno == ENOATTR);
+		CHECK(setxattr(path, RF, data, size, 0, XATTR_CREATE) == 0);
+		CHECK(unlink(path) == 0);
+	}
+	free(back);
+	free(data);
+}
+
+// At most one byte is outstanding in each direction. Do not wait forever
+// if a writer gets stuck, or deliver SIGPIPE if the peer has already exited.
+static int writer_receive(int fd, char* op)
+{
+	struct pollfd p = { fd, POLLIN, 0 };
+	if (poll(&p, 1, 10000) <= 0)
+		return -1;
+	return (int) recv(fd, op, 1, MSG_DONTWAIT);
+}
+
+static int writer_finished(pid_t child)
+{
+	int status;
+
+	for (int i = 0; i < 500; i++)
+	{
+		pid_t p = waitpid(child, &status, WNOHANG);
+		if (p == child)
+			return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+		if (p < 0 && errno != EINTR)
+			return 0;
+		usleep(10000);
+	}
+	kill(child, SIGKILL);
+	for (int i = 0; i < 100 && waitpid(child, &status, WNOHANG) == 0; i++)
+		usleep(10000);
+	return 0;
+}
+
+// Two processes write different bytes of a small resource fork. Whatever
+// their order, both edits must survive (macOS 27.3.1, APFS and HFS+).
+static void test_resource_fork_concurrent_writes(void)
+{
+	const char* path = P("writers");
+	int fd = open(path, O_CREAT | O_RDWR, 0600);
+	int channel[2];
+	CHECK(fd >= 0);
+	if (fd < 0) return;
+	int rc = socketpair(AF_UNIX, SOCK_STREAM, 0, channel);
+	CHECK(rc == 0);
+	if (rc) { close(fd); unlink(path); return; }
+
+	pid_t child = fork();
+	if (child == 0)
+	{
+		close(channel[0]);
+		int other = open(path, O_RDWR);
+		char op;
+		int n;
+		if (other < 0) _exit(1);
+		while ((n = writer_receive(channel[1], &op)) == 1)
+		{
+			// Use a separate open, the inherited descriptor and the path.
+			if (op == 2)
+				rc = setxattr(path, RF, "B", 1, 1, 0);
+			else
+				rc = fsetxattr(op == 0 ? other : fd, RF, "B", 1, 1, 0);
+			if (rc || send(channel[1], &op, 1, MSG_DONTWAIT | MSG_NOSIGNAL) != 1)
+				_exit(1);
+		}
+		_exit(n != 0);
+	}
+	close(channel[1]);
+	CHECK(child > 0);
+	enum { rounds = 300 };
+	int i;
+	for (i = 0; child > 0 && i < rounds; i++)
+	{
+		char op = i % 3, reply, buf[2];
+		CHECK(fsetxattr(fd, RF, "00", 2, 0, 0) == 0);
+		if (send(channel[0], &op, 1, MSG_DONTWAIT | MSG_NOSIGNAL) != 1) break;
+		CHECK(fsetxattr(fd, RF, "A", 1, 0, 0) == 0);
+		if (writer_receive(channel[0], &reply) != 1 || reply != op) break;
+		CHECK(fgetxattr(fd, RF, buf, sizeof(buf), 0, 0) == 2 && !memcmp(buf, "AB", 2));
+	}
+	CHECK(i == rounds);
+	close(channel[0]);
+	if (child > 0)
+		CHECK(writer_finished(child));
+	close(fd);
+	CHECK(unlink(path) == 0);
+}
+
+// A descriptor stays usable when the name it was opened by is removed and
+// the file keeps another one.
+static void test_resource_fork_other_link(void)
+{
+	const char* first = P("first-link");
+	const char* second = P("second-link");
+	char buf[4];
+
+	make_file("first-link", "");
+	int fd = open(first, O_RDWR);
+	CHECK(fd >= 0);
+	CHECK(link(first, second) == 0);
+	CHECK(unlink(first) == 0);
+	CHECK(fgetxattr(fd, RF, NULL, 0, 0, 0) == -1 && errno == ENOATTR);
+	CHECK(fsetxattr(fd, RF, "abc", 3, 0, 0) == 0);
+	CHECK(fsetxattr(fd, RF, "Z", 1, 1, 0) == 0);
+	CHECK(fgetxattr(fd, RF, buf, sizeof(buf), 0, 0) == 3 && !memcmp(buf, "aZc", 3));
+	CHECK(fremovexattr(fd, RF, 0) == 0);
+	close(fd);
+	CHECK(unlink(second) == 0);
+}
+
+static void count_signal(int sig)
+{
+}
+
+// Writing the fork does not fail with EINTR, also while another process writes it
+// and a timer interrupts this one.
+static void test_resource_fork_writes_with_signals(void)
+{
+	const char* path = P("signalled");
+
+	make_file("signalled", "");
+	CHECK(setxattr(path, RF, "0000", 4, 0, 0) == 0);
+	pid_t child = fork();
+	if (child == 0)
+	{
+		// ends by itself if the parent is gone
+		for (pid_t parent = getppid(); getppid() == parent; )
+			setxattr(path, RF, "c", 1, 1, 0);
+		_exit(0);
+	}
+	CHECK(child > 0);
+
+	struct sigaction action = { 0 }, old;
+	action.sa_handler = count_signal;
+	action.sa_flags = SA_RESTART;
+	CHECK(sigaction(SIGALRM, &action, &old) == 0);
+	struct itimerval timer = { { 0, 500 }, { 0, 500 } };
+	CHECK(setitimer(ITIMER_REAL, &timer, NULL) == 0);
+	int failed = 0;
+	for (int i = 0; i < 2000; i++)
+		failed += setxattr(path, RF, "p", 1, 2, 0) != 0;
+	memset(&timer, 0, sizeof(timer));
+	CHECK(setitimer(ITIMER_REAL, &timer, NULL) == 0);
+	CHECK(sigaction(SIGALRM, &old, NULL) == 0);
+	CHECK(failed == 0);
+
+	if (child > 0)
+	{
+		kill(child, SIGKILL);
+		while (waitpid(child, NULL, 0) < 0 && errno == EINTR)
+			;
+	}
+	CHECK(unlink(path) == 0);
+}
+
+// QUIRK: an empty write at a position past the end of the fork succeeds and leaves the fork as it is (macOS
+// 26.7.3 and 10.14.4, APFS). The fork and the other attribute are large, so that both are in the "._" file.
+static void test_resource_fork_empty_write(void)
+{
+	const char* f = P("e");
+	unsigned char* fork = pattern(100000, 5);
+	unsigned char* other = pattern(90000, 7);
+	unsigned char* back = malloc(100000);
+
+	make_file("e", "data");
+	CHECK(setxattr(f, RF, fork, 100000, 0, 0) == 0);
+	CHECK(setxattr(f, "com.example.other", other, 90000, 0, 0) == 0);
+	CHECK(setxattr(f, RF, "", 0, 200000, 0) == 0);
+	CHECK(getxattr(f, RF, NULL, 0, 0, 0) == 100000);
+	CHECK(getxattr(f, RF, back, 100000, 0, 0) == 100000 && !memcmp(back, fork, 100000));
+	CHECK(getxattr(f, "com.example.other", back, 100000, 0, 0) == 90000 && !memcmp(back, other, 90000));
+	CHECK(removexattr(f, RF, 0) == 0);
+	CHECK(removexattr(f, "com.example.other", 0) == 0);
+
+	// the same for a fork small enough for the host, and for a file without one
+	CHECK(setxattr(f, RF, "0123456789", 10, 0, 0) == 0);
+	CHECK(setxattr(f, RF, "", 0, 100, 0) == 0);
+	CHECK(getxattr(f, RF, NULL, 0, 0, 0) == 10);
+	CHECK(removexattr(f, RF, 0) == 0);
+	CHECK(setxattr(f, RF, "", 0, 100, 0) == 0);
+	CHECK(getxattr(f, RF, NULL, 0, 0, 0) == -1 && errno == ENOATTR);
+	CHECK(unlink(f) == 0);
+	free(fork);
+	free(other);
+	free(back);
+}
+
 static void test_large_named_attribute(void)
 {
 	const char* f = P("b");
@@ -340,9 +606,12 @@ static void test_large_named_attribute(void)
 	CHECK(getxattr(f, "com.example.big", back, 100000, 0, 0) == 100000 && !memcmp(back, v1, 100000));
 	CHECK(getxattr(f, "com.example.big", back, 99999, 0, 0) == -1 && errno == ERANGE);
 	CHECK(list_count(f, "com.example.big") == 1);
-	CHECK(sidecar("b", &ad, &mem) && ad_attr(&ad, "com.example.big", &len) && len == 100000 &&
-			!memcmp(ad_attr(&ad, "com.example.big", &len), v1, 100000));
-	free(mem);
+	if (!g_native)
+	{
+		CHECK(sidecar("b", &ad, &mem) && ad_attr(&ad, "com.example.big", &len) && len == 100000 &&
+				!memcmp(ad_attr(&ad, "com.example.big", &len), v1, 100000));
+		free(mem);
+	}
 
 	// a position is for the resource fork only
 	CHECK(getxattr(f, "com.example.big", back, 16, 5, 0) == -1 && errno == EINVAL);
@@ -369,7 +638,7 @@ static void test_large_named_attribute(void)
 
 	// removing them all removes the file
 	CHECK(removexattr(f, "com.example.big", 0) == 0);
-	CHECK(dir_has("._b"));
+	CHECK(SEEN_SIDECAR("._b"));
 	CHECK(removexattr(f, "com.example.big", 0) == -1 && errno == ENOATTR);
 	CHECK(removexattr(f, "com.example.other", 0) == 0);
 	CHECK(!dir_has("._b"));
@@ -386,16 +655,13 @@ static void test_native_attributes_stay_native(void)
 	const char* f = P("c");
 	unsigned char* big = pattern(100000, 5);
 	unsigned char back[100000];
-	struct ad ad;
-	unsigned char* mem;
-	size_t len;
 
 	make_file("c", "data");
 
 	// a small attribute is set on the host: no sidecar for it. If the file system takes none, there is no
 	// native store to test (everything is in the sidecar then)
 	CHECK(setxattr(f, "com.example.small", "v", 1, 0, 0) == 0);
-	if (dir_has("._c"))
+	if (!g_native)
 	{
 		printf("SKIP native attribute checks: the file system keeps no user attributes\n");
 		unlink(f);
@@ -405,9 +671,7 @@ static void test_native_attributes_stay_native(void)
 
 	// a big one next to it goes to the sidecar, the small one stays where it is
 	CHECK(setxattr(f, "com.example.big", big, 100000, 0, 0) == 0);
-	CHECK(sidecar("c", &ad, &mem) && ad_attr(&ad, "com.example.big", &len) != NULL);
-	CHECK(ad.valid && ad_attr(&ad, "com.example.small", &len) == NULL);
-	free(mem);
+	CHECK(!dir_has("._c"));
 	CHECK(list_count(f, "com.example.small") == 1 && list_count(f, "com.example.big") == 1);
 	CHECK(getxattr(f, "com.example.small", back, 100, 0, 0) == 1 && back[0] == 'v');
 
@@ -419,7 +683,6 @@ static void test_native_attributes_stay_native(void)
 
 	// and a big value for a name that is native moves it into the sidecar, and the native copy is gone
 	CHECK(setxattr(f, "com.example.big", big, 100000, 0, 0) == 0);
-	CHECK(sidecar_has_attr("c", "com.example.big"));
 	CHECK(list_count(f, "com.example.big") == 1);
 	CHECK(getxattr(f, "com.example.big", back, 100000, 0, 0) == 100000 && !memcmp(back, big, 100000));
 	// XATTR_CREATE sees the sidecar's attribute, XATTR_REPLACE by a small value replaces it
@@ -453,13 +716,13 @@ static void test_sidecar_follows_its_file(void)
 
 	// rename takes the sidecar along
 	CHECK(rename(P("r1"), P("moved")) == 0);
-	CHECK(!dir_has("._r1") && dir_has("._moved"));
+	CHECK(!dir_has("._r1") && SEEN_SIDECAR("._moved"));
 	CHECK(getxattr(P("moved"), "com.example.big", back, 100000, 0, 0) == 100000 && !memcmp(back, big, 100000));
 	CHECK(getxattr(P("r1"), "com.example.big", back, 100000, 0, 0) == -1 && errno == ENOENT);
 
 	// over a file that has a sidecar: it is replaced
 	CHECK(rename(P("moved"), P("r3")) == 0);
-	CHECK(!dir_has("._moved") && dir_has("._r3"));
+	CHECK(!dir_has("._moved") && SEEN_SIDECAR("._r3"));
 	CHECK(getxattr(P("r3"), "com.example.big", NULL, 0, 0, 0) == 100000);
 	CHECK(getxattr(P("r3"), "com.example.third", NULL, 0, 0, 0) == -1 && errno == ENOATTR);
 
@@ -470,16 +733,19 @@ static void test_sidecar_follows_its_file(void)
 
 	// unlink takes it too
 	CHECK(setxattr(P("r3"), "com.example.big", big, 100000, 0, 0) == 0);
-	CHECK(dir_has("._r3"));
+	CHECK(SEEN_SIDECAR("._r3"));
 	CHECK(unlink(P("r3")) == 0);
 	CHECK(!dir_has("._r3"));
 
 	// a file that is not AppleDouble is not a sidecar: it is not touched by the file's unlink and rename, and
-	// the file cannot use it for an attribute that does not fit
+	// where it is the only place for an attribute that does not fit, the file cannot use it
 	make_file("n1", "n");
 	make_file("._n1", "this is not an AppleDouble file");
 	CHECK(getxattr(P("n1"), "com.example.big", NULL, 0, 0, 0) == -1 && errno == ENOATTR);
-	CHECK(setxattr(P("n1"), "com.example.big", big, 100000, 0, 0) == -1 && errno == E2BIG);
+	if (g_native)
+		CHECK(setxattr(P("n1"), "com.example.big", big, 100000, 0, 0) == 0);
+	else
+		CHECK(setxattr(P("n1"), "com.example.big", big, 100000, 0, 0) == -1 && errno == E2BIG);
 	CHECK(rename(P("n1"), P("n2")) == 0);
 	CHECK(dir_has("._n1") && !dir_has("._n2"));
 	CHECK(unlink(P("n2")) == 0);
@@ -495,8 +761,8 @@ static void test_sidecar_follows_its_file(void)
 	CHECK(mkdir(P("d"), 0755) == 0);
 	CHECK(setxattr(P("d"), RF, "x", 1, 0, 0) == -1 && errno == EPERM);
 	CHECK(setxattr(P("d"), "com.example.big", big, 100000, 0, 0) == 0);
-	CHECK(dir_has("._d") && getxattr(P("d"), "com.example.big", NULL, 0, 0, 0) == 100000);
-	CHECK(rename(P("d"), P("d2")) == 0 && dir_has("._d2") && !dir_has("._d"));
+	CHECK(SEEN_SIDECAR("._d") && getxattr(P("d"), "com.example.big", NULL, 0, 0, 0) == 100000);
+	CHECK(rename(P("d"), P("d2")) == 0 && SEEN_SIDECAR("._d2") && !dir_has("._d"));
 	CHECK(rmdir(P("d2")) == 0);
 	CHECK(!dir_has("._d2"));
 
@@ -568,13 +834,81 @@ static void test_file_written_by_macos(void)
 	CHECK(getxattr(P("fx"), "user.note", back, 400, 0, 0) == 5);
 	CHECK(getxattr(P("fx"), RF, back, 400, 0, 0) == 300 && !memcmp(back, fork, 300));
 	CHECK(getxattr(P("fx"), "com.example.added", NULL, 0, 0, 0) == 100000);
-	CHECK(sidecar_has_attr("fx", "com.example.added") && sidecar_has_attr("fx", "user.note"));
+	CHECK(g_native || (sidecar_has_attr("fx", "com.example.added") && sidecar_has_attr("fx", "user.note")));
 	CHECK(removexattr(P("fx"), FI, 0) == 0);
 	CHECK(getxattr(P("fx"), FI, NULL, 0, 0, 0) == -1 && errno == ENOATTR);
 	CHECK(removexattr(P("fx"), RF, 0) == 0 && removexattr(P("fx"), "user.note", 0) == 0 &&
 			removexattr(P("fx"), "com.example.longer", 0) == 0 && removexattr(P("fx"), "com.example.added", 0) == 0);
-	CHECK(!dir_has("._fx"));
+	// beside native attributes the file of someone else stays as it was, and what was removed does not come back
+	CHECK(dir_has("._fx") == g_native);
+	CHECK(listxattr(P("fx"), NULL, 0, 0) == 0);
+	if (g_native)
+	{
+		size_t now_size = 0;
+		unsigned char* now = slurp(P("._fx"), &now_size);
+		CHECK(now != NULL && now_size == size && !memcmp(now, ad, size));
+		free(now);
+		CHECK(unlink(P("._fx")) == 0);
+	}
 	unlink(P("fx"));
+	free(big);
+	free(ad);
+}
+
+// Where the file system has native attributes, a "._" file written by someone else (here the one of macOS, as an
+// archive made with COPYFILE_PACK is) is read, but loses nothing: removing its attributes is EPERM, and unlink and
+// a rename onto the name of its file leave it as it is.
+static void test_foreign_file_keeps_its_contents(void)
+{
+	size_t size = 4110;
+	unsigned char* ad = calloc(1, size);
+	unsigned char* big = pattern(100000, 13);
+	unsigned char back[400];
+	unsigned char* now;
+	size_t now_size = 0;
+
+	if (!g_native)
+	{
+		printf("SKIP foreign \"._\" file checks: the file system keeps no user attributes\n");
+		free(big);
+		free(ad);
+		return;
+	}
+
+	memcpy(ad, kFixtureHead, sizeof(kFixtureHead));
+	for (int i = 0; i < 300; i++)
+		ad[3810 + i] = (unsigned char) i;
+	make_file("u", "x");
+	int fd = open(P("._u"), O_CREAT | O_TRUNC | O_WRONLY, 0644);
+	write(fd, ad, size);
+	close(fd);
+
+	CHECK(getxattr(P("u"), "user.note", back, 400, 0, 0) == 5);
+	CHECK(removexattr(P("u"), "user.note", 0) == -1 && errno == EPERM);
+	CHECK(removexattr(P("u"), RF, 0) == -1 && errno == EPERM);
+	CHECK(setxattr(P("u"), "user.note", "native", 6, 0, 0) == 0);
+	CHECK(getxattr(P("u"), "user.note", back, 400, 0, 0) == 6);
+	CHECK(removexattr(P("u"), "user.note", 0) == 0);
+	CHECK(getxattr(P("u"), "user.note", back, 400, 0, 0) == 5);
+
+	// its file takes it along when it is renamed
+	CHECK(rename(P("u"), P("u2")) == 0);
+	CHECK(!dir_has("._u") && dir_has("._u2"));
+	CHECK(getxattr(P("u2"), RF, NULL, 0, 0, 0) == 300);
+
+	// a file renamed onto the name, with a sidecar or without, does not replace it, and unlink leaves it
+	make_file("v", "v");
+	CHECK(setxattr(P("v"), "com.example.big", big, 100000, 0, 0) == 0);
+	CHECK(rename(P("v"), P("u2")) == 0);
+	make_file("w", "w");
+	CHECK(rename(P("w"), P("u2")) == 0);
+	CHECK(unlink(P("u2")) == 0);
+	now = slurp(P("._u2"), &now_size);
+	CHECK(now != NULL && now_size == size && !memcmp(now, ad, size));
+	free(now);
+
+	unlink(P("._u2"));
+	unlink(P("._v"));
 	free(big);
 	free(ad);
 }
@@ -644,7 +978,7 @@ static void test_resource_manager(void)
 	size_t size;
 	unsigned char* fork = make_fork(&size);
 	FSRef ref;
-	char path[160];
+	char path[256];
 
 	snprintf(path, sizeof(path), "%s", P("res"));
 	make_file("res", "");
@@ -692,20 +1026,29 @@ static void test_resource_manager(void)
 	free(fork);
 }
 
-int main(void)
+int main(int argc, char** argv)
 {
-	snprintf(g_dir, sizeof(g_dir), "/tmp/xattr-appledouble.XXXXXX");
+	snprintf(g_dir, sizeof(g_dir), "%s/xattr-appledouble.XXXXXX", argc > 1 ? argv[1] : "/tmp");
 	if (!mkdtemp(g_dir))
 	{
 		printf("FAIL mkdtemp\n");
 		return 1;
 	}
 
+	g_native = has_native_attributes();
+
 	test_large_resource_fork();
+	test_resource_fork_written_in_pieces();
+	test_resource_fork_deleted_suffix();
+	test_resource_fork_concurrent_writes();
+	test_resource_fork_other_link();
+	test_resource_fork_writes_with_signals();
+	test_resource_fork_empty_write();
 	test_large_named_attribute();
 	test_native_attributes_stay_native();
 	test_sidecar_follows_its_file();
 	test_file_written_by_macos();
+	test_foreign_file_keeps_its_contents();
 	test_resource_manager();
 
 	// whatever is left

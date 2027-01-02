@@ -22,6 +22,12 @@
 #import <CoreGraphics/CoreGraphics.h>
 #import <AVFoundation/AVMediaFormat.h>
 
+typedef NSString * AVAssetWriterInputMediaDataLocation;
+
+extern AVAssetWriterInputMediaDataLocation const AVAssetWriterInputMediaDataLocationBeforeMainMediaDataNotInterleaved API_AVAILABLE(macos(10.13));
+extern AVAssetWriterInputMediaDataLocation const AVAssetWriterInputMediaDataLocationInterleavedWithMainMediaData API_AVAILABLE(macos(10.13));
+extern AVAssetWriterInputMediaDataLocation const AVAssetWriterInputMediaDataLocationSparselyInterleavedWithMainMediaData API_AVAILABLE(macos(26.0));
+
 // An input takes the media of one track. For video, outputSettings holds AVVideoCodecKey (AVVideoCodecTypeH264
 // or AVVideoCodecTypeHEVC), AVVideoWidthKey, AVVideoHeightKey and optionally AVVideoCompressionPropertiesKey
 // (AVVideoAverageBitRateKey, AVVideoMaxKeyFrameIntervalKey, AVVideoAllowFrameReorderingKey); samples with an image
@@ -33,11 +39,19 @@
 }
 
 + (instancetype)assetWriterInputWithMediaType:(AVMediaType)mediaType outputSettings:(NSDictionary<NSString *, id> *)outputSettings;
-- (instancetype)initWithMediaType:(AVMediaType)mediaType outputSettings:(NSDictionary<NSString *, id> *)outputSettings;
+- (nonnull instancetype)initWithMediaType:(nonnull AVMediaType)mediaType outputSettings:(nullable NSDictionary<NSString *, id> *)outputSettings;
+// The hint describes the samples that will be appended. The video size is taken from it when outputSettings has neither width nor height.
++ (instancetype)assetWriterInputWithMediaType:(AVMediaType)mediaType outputSettings:(NSDictionary<NSString *, id> *)outputSettings
+	sourceFormatHint:(CMFormatDescriptionRef)sourceFormatHint;
+- (instancetype)initWithMediaType:(AVMediaType)mediaType outputSettings:(NSDictionary<NSString *, id> *)outputSettings
+	sourceFormatHint:(CMFormatDescriptionRef)sourceFormatHint;
 
 @property (nonatomic, readonly) AVMediaType mediaType;
 @property (nonatomic, readonly) NSDictionary<NSString *, id> *outputSettings;
+@property (nonatomic, readonly) CMFormatDescriptionRef sourceFormatHint;
 @property (nonatomic) BOOL expectsMediaDataInRealTime;
+// A preference, which cannot be set once writing has started. The writer interleaves every track whatever it says.
+@property (nonatomic, copy) AVAssetWriterInputMediaDataLocation mediaDataLocation API_AVAILABLE(macos(10.13));
 @property (nonatomic) CGAffineTransform transform;
 @property (nonatomic) CMTimeScale mediaTimeScale;
 @property (nonatomic, readonly, getter=isReadyForMoreMediaData) BOOL readyForMoreMediaData;

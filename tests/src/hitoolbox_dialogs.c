@@ -269,6 +269,33 @@ static size_t redPicture(unsigned char* bytes)
 	return (size_t) (p - bytes);
 }
 
+// SetDialogFont: the graphics port of the dialogs made afterwards has the font, and those made before keep theirs
+static void test_dialog_port_font(void)
+{
+	Rect bounds = { 100, 100, 200, 300 };
+	DialogRef dialogs[3];
+	const SInt16 fonts[3] = { 0, 4, 3 };	// the system font, monaco, geneva
+	GrafPtr port, after;
+
+	GetPort(&port);
+	for (int i = 0; i < 3; i++)
+	{
+		Handle items = NewHandleClear(2);
+
+		**(SInt16**) items = -1;	// no items
+		SetDialogFont(fonts[i]);
+		dialogs[i] = NewDialog(NULL, &bounds, (ConstStr255Param) "\0", false, dBoxProc, (WindowRef) -1, false, 0, items);
+	}
+	SetDialogFont(0);
+	GetPort(&after);
+	CHECK(after == port);
+	for (int i = 0; i < 3; i++)
+	{
+		CHECK(dialogs[i] && GetPortTextFont(GetDialogPort(dialogs[i])) == fonts[i]);
+		DisposeDialog(dialogs[i]);
+	}
+}
+
 int main(void)
 {
 	// The dialog's items
@@ -533,6 +560,7 @@ int main(void)
 
 	CloseResFile(rf);
 	unlink(path);
+	test_dialog_port_font();
 	printf(g_failures ? "FAILED: %d\n" : "PASSED\n", g_failures);
 	return g_failures != 0;
 }

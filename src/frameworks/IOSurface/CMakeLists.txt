@@ -10,6 +10,7 @@ set(FRAMEWORK_VERSION "A")
 generate_sdk_framework(IOSurface
     VERSION ${FRAMEWORK_VERSION}
     HEADER "include/IOSurface"
+    MODULE_MAP "module.modulemap"
 )
 
 # dmabuf.c calls into the host C library through the ELF loader.
@@ -23,10 +24,13 @@ add_framework(IOSurface
     VERSION ${FRAMEWORK_VERSION}
 
     SOURCES
+        src/IOSurfaceDebugDescription.m
+        src/IOSurfaceRemoteServer.m
         src/components.m
         src/api.m
         src/constants.m
         src/IOSurfaceObjC.m
+        src/IOSurfacePrivate.m
         src/dmabuf.c
         src/diag.m
         src/gpubuffer.c

@@ -28,6 +28,8 @@ enum classic_qdproc {
 struct classic_qdprocs_host {
 	void *std[CLASSIC_QDPROC_COUNT];
 	int (*port_valid)(void *port);
+	/* optional: the port draws through the native record procs from now on; NULL: the standard procedures (SetPortGrafProcs) */
+	void (*set_port_procs)(void *port, const void *procs);
 };
 
 void classic_qdprocs_install(const struct classic_qdprocs_host *host);
@@ -37,6 +39,11 @@ void classic_qdprocs_install(const struct classic_qdprocs_host *host);
    makes traps of its own, which must leave the native record in place). */
 void classic_qdprocs_enter(const struct classic_glue_env *env, uint8_t *current_port);
 void classic_qdprocs_leave(void);
+
+/* The procedures of a port whose record is the program's own storage (OpenPort, OpenCPort): the record's grafProcs field, at guest address
+   record (0: none), is what every drawing into the port goes through (Inside Macintosh: Imaging With QuickDraw, "Customizing QuickDraw
+   Operations"), so the Carbon port behind it gets the native record of it. */
+void classic_qdprocs_port(const struct classic_glue_env *env, void *port, uint32_t record, int color);
 
 /* The native record made for the 68k record at guest address guest (NULL if none), for QD to call through. */
 const void *const *classic_qdprocs_native_record(uint32_t guest);

@@ -57,7 +57,6 @@ typedef struct {
 } UINibEncoderObject;
 
 struct UINibEncoderState {
-    NSMutableData *output;
     UINibEncoderObject *objects;
     uint32_t objectCount, objectCapacity;
     uint32_t current;       // the object being encoded
@@ -113,9 +112,9 @@ static uint8_t integerType(int64_t value)
 
 @implementation UINibEncoder
 
-- (instancetype) initForWritingWithMutableData: (NSMutableData *) data
+- (instancetype) initForWritingWithMutableData: (NSMutableData *) output
 {
-    if (data == nil) {
+    if (output == nil) {
         [self release];
         [NSException raise: NSInvalidArgumentException format: @"UINibEncoder needs a data object to write to"];
     }
@@ -127,7 +126,7 @@ static uint8_t integerType(int64_t value)
         [self release];
         return nil;
     }
-    _s->output = [data retain];
+    data = [output retain];
     _s->retained = [NSMutableArray new];
     _s->indexOfObject = CFDictionaryCreateMutable(NULL, 0, NULL, NULL);
     _s->classNames = [NSMutableArray new];
@@ -157,7 +156,7 @@ static uint8_t integerType(int64_t value)
     [_s->retained release];
     [_s->classNames release];
     [_s->classIndexes release];
-    [_s->output release];
+    [data release];
     free(_s);
     [super dealloc];
 }
@@ -733,7 +732,7 @@ static BOOL isBuiltinClassName(NSString *name)
     [archive appendData: keyTable];
     [archive appendData: valueTable];
     [archive appendData: classTable];
-    [_s->output appendData: archive];
+    [data appendData: archive];
     _s->finished = YES;
 }
 

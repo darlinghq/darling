@@ -1,0 +1,1137 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Lubos Dolezel
+#
+# The calls of the Apple IIgs system that Darling serves; iigs_calls.py makes a C table of it. Sizes are bytes on the stack, the
+# parameters in the order in which the manual declares them. The last column says where the manual describes the call. The three packages
+# of SANE take more: their opword says what. An operating system call (os; GS/OS from 2001, ProDOS 16 from 0001) has its parameters in a
+# block in memory: the sizes are those of its fields, without the parameter count of GS/OS.
+family	number	name	result_bytes	parameter_bytes	document
+tool	0101	TLBootInit	0	-	Toolbox Ref. 2, ch. 24
+tool	0201	TLStartUp	0	-	Toolbox Ref. 2, ch. 24
+tool	0301	TLShutDown	0	-	Toolbox Ref. 2, ch. 24
+tool	0401	TLVersion	2	-	Toolbox Ref. 2, ch. 24
+tool	0501	TLReset	0	-	Toolbox Ref. 2, ch. 24
+tool	0601	TLStatus	2	-	Toolbox Ref. 2, ch. 24
+tool	0901	GetTSPtr	4	2,2	Toolbox Ref. 2, ch. 24
+tool	0A01	SetTSPtr	0	2,2,4	Toolbox Ref. 2, ch. 24
+tool	0B01	GetFuncPtr	4	2,2	Toolbox Ref. 2, ch. 24
+tool	0C01	GetWAP	4	2,2	Toolbox Ref. 2, ch. 24
+tool	0D01	SetWAP	0	2,2,4	Toolbox Ref. 2, ch. 24
+tool	0E01	LoadTools	0	4	Toolbox Ref. 2, ch. 24
+tool	0F01	LoadOneTool	0	2,2	Toolbox Ref. 2, ch. 24
+tool	1001	UnloadOneTool	0	2	Toolbox Ref. 2, ch. 24
+tool	1101	TLMountVolume	2	2,2,4,4,4,4	Toolbox Ref. 2, ch. 24
+tool	1201	TLTextMountVolume	2	4,4,4,4	Toolbox Ref. 2, ch. 24
+tool	1301	SaveTextState	4	-	Toolbox Ref. 2, ch. 24
+tool	1401	RestoreTextState	0	4	Toolbox Ref. 2, ch. 24
+tool	1501	MessageCenter	0	2,2,4	Toolbox Ref. 2, ch. 24
+tool	1601	SetDefaultTPT	0	-	Toolbox Ref. 3, ch. 51
+tool	1701	MessageByName	4	2,4	Toolbox Ref. 3, ch. 51
+tool	1801	StartUpTools	4	2,2,4	Toolbox Ref. 3, ch. 51
+tool	1901	ShutDownTools	0	2,4	Toolbox Ref. 3, ch. 51
+tool	0102	MMBootInit	0	-	Toolbox Ref. 1, ch. 12
+tool	0202	MMStartUp	2	-	Toolbox Ref. 1, ch. 12
+tool	0302	MMShutDown	0	2	Toolbox Ref. 1, ch. 12
+tool	0402	MMVersion	2	-	Toolbox Ref. 1, ch. 12
+tool	0502	MMReset	0	-	Toolbox Ref. 1, ch. 12
+tool	0602	MMStatus	2	-	Toolbox Ref. 1, ch. 12
+tool	0902	NewHandle	4	4,2,2,4	Toolbox Ref. 1, ch. 12
+tool	0A02	ReAllocHandle	0	4,2,2,4,4	Toolbox Ref. 1, ch. 12
+tool	0B02	RestoreHandle	0	4	Toolbox Ref. 1, ch. 12
+tool	0C02	AddToOOMQueue	0	4	Toolbox Ref. 3, ch. 36
+tool	0D02	RemoveFromOOMQueue	0	4	Toolbox Ref. 3, ch. 36
+tool	1002	DisposeHandle	0	4	Toolbox Ref. 1, ch. 12
+tool	1102	DisposeAll	0	2	Toolbox Ref. 1, ch. 12
+tool	1202	PurgeHandle	0	4	Toolbox Ref. 1, ch. 12
+tool	1302	PurgeAll	0	2	Toolbox Ref. 1, ch. 12
+tool	1802	GetHandleSize	4	4	Toolbox Ref. 1, ch. 12
+tool	1902	SetHandleSize	0	4,4	Toolbox Ref. 1, ch. 12
+tool	1A02	FindHandle	4	4	Toolbox Ref. 1, ch. 12
+tool	1B02	FreeMem	4	-	Toolbox Ref. 1, ch. 12
+tool	1C02	MaxBlock	4	-	Toolbox Ref. 1, ch. 12
+tool	1D02	TotalMem	4	-	Toolbox Ref. 1, ch. 12
+tool	1E02	CheckHandle	0	4	Toolbox Ref. 1, ch. 12
+tool	1F02	CompactMem	0	-	Toolbox Ref. 1, ch. 12
+tool	2002	HLock	0	4	Toolbox Ref. 1, ch. 12
+tool	2102	HLockAll	0	2	Toolbox Ref. 1, ch. 12
+tool	2202	HUnlock	0	4	Toolbox Ref. 1, ch. 12
+tool	2302	HUnlockAll	0	2	Toolbox Ref. 1, ch. 12
+tool	2402	SetPurge	0	2,4	Toolbox Ref. 1, ch. 12
+tool	2502	SetPurgeAll	0	2,2	Toolbox Ref. 1, ch. 12
+tool	2802	PtrToHand	0	4,4,4	Toolbox Ref. 1, ch. 12
+tool	2902	HandToPtr	0	4,4,4	Toolbox Ref. 1, ch. 12
+tool	2A02	HandToHand	0	4,4,4	Toolbox Ref. 1, ch. 12
+tool	2B02	BlockMove	0	4,4,4	Toolbox Ref. 1, ch. 12
+tool	2F02	RealFreeMem	4	-	Toolbox Ref. 3, ch. 36
+tool	0103	MTBootInit	0	-	Toolbox Ref. 1, ch. 14
+tool	0203	MTStartUp	0	-	Toolbox Ref. 1, ch. 14
+tool	0303	MTShutDown	0	-	Toolbox Ref. 1, ch. 14
+tool	0403	MTVersion	2	-	Toolbox Ref. 1, ch. 14
+tool	0503	MTReset	0	-	Toolbox Ref. 1, ch. 14
+tool	0603	MTStatus	2	-	Toolbox Ref. 1, ch. 14
+tool	0903	WriteBRam	0	4	Toolbox Ref. 1, ch. 14
+tool	0A03	ReadBRam	0	4	Toolbox Ref. 1, ch. 14
+tool	0B03	WriteBParam	0	2,2	Toolbox Ref. 1, ch. 14
+tool	0C03	ReadBParam	2	2	Toolbox Ref. 1, ch. 14
+tool	0D03	ReadTimeHex	8	-	Toolbox Ref. 1, ch. 14
+tool	0E03	WriteTimeHex	0	2,2,2	Toolbox Ref. 1, ch. 14
+tool	0F03	ReadAsciiTime	0	4	Toolbox Ref. 1, ch. 14
+tool	1003	SetVector	0	2,4	Toolbox Ref. 1, ch. 14
+tool	1103	GetVector	4	2	Toolbox Ref. 1, ch. 14
+tool	1203	SetHeartBeat	0	4	Toolbox Ref. 1, ch. 14
+tool	1303	DelHeartBeat	0	4	Toolbox Ref. 1, ch. 14
+tool	1403	ClrHeartBeat	0	-	Toolbox Ref. 1, ch. 14
+tool	1503	SysFailMgr	0	2,4	Toolbox Ref. 1, ch. 14
+tool	1603	GetAddr	4	2	Toolbox Ref. 1, ch. 14
+tool	1703	ReadMouse	6	-	Toolbox Ref. 1, ch. 14
+tool	1803	InitMouse	0	2	Toolbox Ref. 1, ch. 14
+tool	1903	SetMouse	0	2	Toolbox Ref. 1, ch. 14
+tool	1A03	HomeMouse	0	-	Toolbox Ref. 1, ch. 14
+tool	1B03	ClearMouse	0	-	Toolbox Ref. 1, ch. 14
+tool	1C03	ClampMouse	0	2,2,2,2	Toolbox Ref. 1, ch. 14
+tool	1D03	GetMouseClamp	8	-	Toolbox Ref. 1, ch. 14
+tool	1E03	PosMouse	0	2,2	Toolbox Ref. 1, ch. 14
+tool	1F03	ServeMouse	2	-	Toolbox Ref. 1, ch. 14
+tool	2003	GetNewID	2	2	Toolbox Ref. 1, ch. 14
+tool	2103	DeleteID	0	2	Toolbox Ref. 1, ch. 14
+tool	2203	StatusID	0	2	Toolbox Ref. 1, ch. 14
+tool	2303	IntSource	0	2	Toolbox Ref. 1, ch. 14
+tool	2403	FWEntry	8	2,2,2,2	Toolbox Ref. 1, ch. 14
+tool	2503	GetTick	4	-	Toolbox Ref. 1, ch. 14
+tool	2603	PackBytes	2	4,4,4,2	Toolbox Ref. 1, ch. 14
+tool	2703	UnPackBytes	2	4,2,4,4	Toolbox Ref. 1, ch. 14
+tool	2803	Munger	2	4,4,4,2,4,2,4	Toolbox Ref. 1, ch. 14
+tool	2903	GetIRQEnable	2	-	Toolbox Ref. 1, ch. 14
+tool	2A03	SetAbsClamp	0	2,2,2,2	Toolbox Ref. 1, ch. 14
+tool	2B03	GetAbsClamp	8	-	Toolbox Ref. 1, ch. 14
+tool	2C03	SysBeep	0	-	Toolbox Ref. 1, ch. 14
+tool	2E03	AddToQueue	0	4,4	Toolbox Ref. 3, ch. 39
+tool	2F03	DeleteFromQueue	0	4,4	Toolbox Ref. 3, ch. 39
+tool	3003	SetInterruptState	0	4,2	Toolbox Ref. 3, ch. 39
+tool	3103	GetInterruptState	0	4,2	Toolbox Ref. 3, ch. 39
+tool	3203	GetIntStateRecSize	2	-	Toolbox Ref. 3, ch. 39
+tool	3303	ReadMouse2	6	-	Toolbox Ref. 3, ch. 39
+tool	3F03	DoSysPrefs	2	2,2	System 6 Programmer's Ref., p. 16
+tool	0104	QDBootInit	0	-	Toolbox Ref. 2, ch. 16
+tool	0204	QDStartUp	0	2,2,2,2	Toolbox Ref. 2, ch. 16
+tool	0304	QDShutDown	0	-	Toolbox Ref. 2, ch. 16
+tool	0404	QDVersion	2	-	Toolbox Ref. 2, ch. 16
+tool	0504	QDReset	0	-	Toolbox Ref. 2, ch. 16
+tool	0604	QDStatus	2	-	Toolbox Ref. 2, ch. 16
+tool	0A04	GrafOn	0	-	Toolbox Ref. 2, ch. 16
+tool	0B04	GrafOff	0	-	Toolbox Ref. 2, ch. 16
+tool	0C04	GetStandardSCB	2	-	Toolbox Ref. 2, ch. 16
+tool	0D04	InitColorTable	0	4	Toolbox Ref. 2, ch. 16
+tool	0E04	SetColorTable	0	2,4	Toolbox Ref. 2, ch. 16
+tool	0F04	GetColorTable	0	2,4	Toolbox Ref. 2, ch. 16
+tool	1004	SetColorEntry	0	2,2,2	Toolbox Ref. 2, ch. 16
+tool	1104	GetColorEntry	2	2,2	Toolbox Ref. 2, ch. 16
+tool	1204	SetSCB	0	2,2	Toolbox Ref. 2, ch. 16
+tool	1304	GetSCB	2	2	Toolbox Ref. 2, ch. 16
+tool	1404	SetAllSCBs	0	2	Toolbox Ref. 2, ch. 16
+tool	1504	ClearScreen	0	2	Toolbox Ref. 2, ch. 16
+tool	1604	SetMasterSCB	0	2	Toolbox Ref. 2, ch. 16
+tool	1704	GetMasterSCB	2	-	Toolbox Ref. 2, ch. 16
+tool	1804	OpenPort	0	4	Toolbox Ref. 2, ch. 16
+tool	1904	InitPort	0	4	Toolbox Ref. 2, ch. 16
+tool	1A04	ClosePort	0	4	Toolbox Ref. 2, ch. 16
+tool	1B04	SetPort	0	4	Toolbox Ref. 2, ch. 16
+tool	1C04	GetPort	4	-	Toolbox Ref. 2, ch. 16
+tool	1D04	SetPortLoc	0	4	Toolbox Ref. 2, ch. 16
+tool	1E04	GetPortLoc	0	4	Toolbox Ref. 2, ch. 16
+tool	1F04	SetPortRect	0	4	Toolbox Ref. 2, ch. 16
+tool	2004	GetPortRect	0	4	Toolbox Ref. 2, ch. 16
+tool	2104	SetPortSize	0	2,2	Toolbox Ref. 2, ch. 16
+tool	2204	MovePortTo	0	2,2	Toolbox Ref. 2, ch. 16
+tool	2304	SetOrigin	0	2,2	Toolbox Ref. 2, ch. 16
+tool	2404	SetClip	0	4	Toolbox Ref. 2, ch. 16
+tool	2504	GetClip	0	4	Toolbox Ref. 2, ch. 16
+tool	2604	ClipRect	0	4	Toolbox Ref. 2, ch. 16
+tool	2704	HidePen	0	-	Toolbox Ref. 2, ch. 16
+tool	2804	ShowPen	0	-	Toolbox Ref. 2, ch. 16
+tool	2904	GetPen	0	4	Toolbox Ref. 2, ch. 16
+tool	2A04	SetPenState	0	4	Toolbox Ref. 2, ch. 16
+tool	2B04	GetPenState	0	4	Toolbox Ref. 2, ch. 16
+tool	2C04	SetPenSize	0	2,2	Toolbox Ref. 2, ch. 16
+tool	2D04	GetPenSize	0	4	Toolbox Ref. 2, ch. 16
+tool	2E04	SetPenMode	0	2	Toolbox Ref. 2, ch. 16
+tool	2F04	GetPenMode	2	-	Toolbox Ref. 2, ch. 16
+tool	3004	SetPenPat	0	4	Toolbox Ref. 2, ch. 16
+tool	3104	GetPenPat	0	4	Toolbox Ref. 2, ch. 16
+tool	3204	SetPenMask	0	4	Toolbox Ref. 2, ch. 16
+tool	3304	GetPenMask	0	4	Toolbox Ref. 2, ch. 16
+tool	3404	SetBackPat	0	4	Toolbox Ref. 2, ch. 16
+tool	3504	GetBackPat	0	4	Toolbox Ref. 2, ch. 16
+tool	3604	PenNormal	0	-	Toolbox Ref. 2, ch. 16
+tool	3704	SetSolidPenPat	0	2	Toolbox Ref. 2, ch. 16
+tool	3804	SetSolidBackPat	0	2	Toolbox Ref. 2, ch. 16
+tool	3904	SolidPattern	0	2,4	Toolbox Ref. 2, ch. 16
+tool	3A04	MoveTo	0	2,2	Toolbox Ref. 2, ch. 16
+tool	3B04	Move	0	2,2	Toolbox Ref. 2, ch. 16
+tool	3C04	LineTo	0	2,2	Toolbox Ref. 2, ch. 16
+tool	3D04	Line	0	2,2	Toolbox Ref. 2, ch. 16
+tool	3E04	SetPicSave	0	4	Toolbox Ref. 2, ch. 16
+tool	3F04	GetPicSave	4	-	Toolbox Ref. 2, ch. 16
+tool	4004	SetRgnSave	0	4	Toolbox Ref. 2, ch. 16
+tool	4104	GetRgnSave	4	-	Toolbox Ref. 2, ch. 16
+tool	4204	SetPolySave	0	4	Toolbox Ref. 2, ch. 16
+tool	4304	GetPolySave	4	-	Toolbox Ref. 2, ch. 16
+tool	4404	SetGrafProcs	0	4	Toolbox Ref. 2, ch. 16
+tool	4504	GetGrafProcs	4	-	Toolbox Ref. 2, ch. 16
+tool	4604	SetUserField	0	4	Toolbox Ref. 2, ch. 16
+tool	4704	GetUserField	4	-	Toolbox Ref. 2, ch. 16
+tool	4804	SetSysField	0	4	Toolbox Ref. 2, ch. 16
+tool	4904	GetSysField	4	-	Toolbox Ref. 2, ch. 16
+tool	4A04	SetRect	0	4,2,2,2,2	Toolbox Ref. 2, ch. 16
+tool	4B04	OffsetRect	0	4,2,2	Toolbox Ref. 2, ch. 16
+tool	4C04	InsetRect	0	4,2,2	Toolbox Ref. 2, ch. 16
+tool	4D04	SectRect	2	4,4,4	Toolbox Ref. 2, ch. 16
+tool	4E04	UnionRect	0	4,4,4	Toolbox Ref. 2, ch. 16
+tool	4F04	PtInRect	2	4,4	Toolbox Ref. 2, ch. 16
+tool	5004	Pt2Rect	0	4,4,4	Toolbox Ref. 2, ch. 16
+tool	5104	EqualRect	2	4,4	Toolbox Ref. 2, ch. 16
+tool	5204	NotEmptyRect	2	4	Toolbox Ref. 2, ch. 16
+tool	5304	FrameRect	0	4	Toolbox Ref. 2, ch. 16
+tool	5404	PaintRect	0	4	Toolbox Ref. 2, ch. 16
+tool	5504	EraseRect	0	4	Toolbox Ref. 2, ch. 16
+tool	5604	InvertRect	0	4	Toolbox Ref. 2, ch. 16
+tool	5704	FillRect	0	4,4	Toolbox Ref. 2, ch. 16
+tool	5804	FrameOval	0	4	Toolbox Ref. 2, ch. 16
+tool	5904	PaintOval	0	4	Toolbox Ref. 2, ch. 16
+tool	5A04	EraseOval	0	4	Toolbox Ref. 2, ch. 16
+tool	5B04	InvertOval	0	4	Toolbox Ref. 2, ch. 16
+tool	5C04	FillOval	0	4,4	Toolbox Ref. 2, ch. 16
+tool	5D04	FrameRRect	0	4,2,2	Toolbox Ref. 2, ch. 16
+tool	5E04	PaintRRect	0	4,2,2	Toolbox Ref. 2, ch. 16
+tool	5F04	EraseRRect	0	4,2,2	Toolbox Ref. 2, ch. 16
+tool	6004	InvertRRect	0	4,2,2	Toolbox Ref. 2, ch. 16
+tool	6104	FillRRect	0	4,2,2,4	Toolbox Ref. 2, ch. 16
+tool	6204	FrameArc	0	4,2,2	Toolbox Ref. 2, ch. 16
+tool	6304	PaintArc	0	4,2,2	Toolbox Ref. 2, ch. 16
+tool	6404	EraseArc	0	4,2,2	Toolbox Ref. 2, ch. 16
+tool	6504	InvertArc	0	4,2,2	Toolbox Ref. 2, ch. 16
+tool	6604	FillArc	0	4,2,2,4	Toolbox Ref. 2, ch. 16
+tool	6704	NewRgn	4	-	Toolbox Ref. 2, ch. 16
+tool	6804	DisposeRgn	0	4	Toolbox Ref. 2, ch. 16
+tool	6904	CopyRgn	0	4,4	Toolbox Ref. 2, ch. 16
+tool	6A04	SetEmptyRgn	0	4	Toolbox Ref. 2, ch. 16
+tool	6B04	SetRectRgn	0	4,2,2,2,2	Toolbox Ref. 2, ch. 16
+tool	6C04	RectRgn	0	4,4	Toolbox Ref. 2, ch. 16
+tool	6D04	OpenRgn	0	-	Toolbox Ref. 2, ch. 16
+tool	6E04	CloseRgn	0	4	Toolbox Ref. 2, ch. 16
+tool	6F04	OffsetRgn	0	4,2,2	Toolbox Ref. 2, ch. 16
+tool	7004	InsetRgn	0	4,2,2	Toolbox Ref. 2, ch. 16
+tool	7104	SectRgn	0	4,4,4	Toolbox Ref. 2, ch. 16
+tool	7204	UnionRgn	0	4,4,4	Toolbox Ref. 2, ch. 16
+tool	7304	DiffRgn	0	4,4,4	Toolbox Ref. 2, ch. 16
+tool	7404	XorRgn	0	4,4,4	Toolbox Ref. 2, ch. 16
+tool	7504	PtInRgn	2	4,4	Toolbox Ref. 2, ch. 16
+tool	7604	RectInRgn	2	4,4	Toolbox Ref. 2, ch. 16
+tool	7704	EqualRgn	2	4,4	Toolbox Ref. 2, ch. 16
+tool	7804	EmptyRgn	2	4	Toolbox Ref. 2, ch. 16
+tool	7904	FrameRgn	0	4	Toolbox Ref. 2, ch. 16
+tool	7A04	PaintRgn	0	4	Toolbox Ref. 2, ch. 16
+tool	7B04	EraseRgn	0	4	Toolbox Ref. 2, ch. 16
+tool	7C04	InvertRgn	0	4	Toolbox Ref. 2, ch. 16
+tool	7D04	FillRgn	0	4,4	Toolbox Ref. 2, ch. 16
+tool	7E04	ScrollRect	0	4,2,2,4	Toolbox Ref. 2, ch. 16
+tool	7F04	PaintPixels	0	4	Toolbox Ref. 2, ch. 16
+tool	8004	AddPt	0	4,4	Toolbox Ref. 2, ch. 16
+tool	8104	SubPt	0	4,4	Toolbox Ref. 2, ch. 16
+tool	8204	SetPt	0	4,2,2	Toolbox Ref. 2, ch. 16
+tool	8304	EqualPt	2	4,4	Toolbox Ref. 2, ch. 16
+tool	8404	LocalToGlobal	0	4	Toolbox Ref. 2, ch. 16
+tool	8504	GlobalToLocal	0	4	Toolbox Ref. 2, ch. 16
+tool	8604	Random	2	-	Toolbox Ref. 2, ch. 16
+tool	8704	SetRandSeed	0	4	Toolbox Ref. 2, ch. 16
+tool	8804	GetPixel	2	2,2	Toolbox Ref. 2, ch. 16
+tool	8904	ScalePt	0	4,4,4	Toolbox Ref. 2, ch. 16
+tool	8A04	MapPt	0	4,4,4	Toolbox Ref. 2, ch. 16
+tool	8B04	MapRect	0	4,4,4	Toolbox Ref. 2, ch. 16
+tool	8C04	MapRgn	0	4,4,4	Toolbox Ref. 2, ch. 16
+tool	8E04	SetCursor	0	4	Toolbox Ref. 2, ch. 16
+tool	8F04	GetCursorAdr	4	-	Toolbox Ref. 2, ch. 16
+tool	9004	HideCursor	0	-	Toolbox Ref. 2, ch. 16
+tool	9104	ShowCursor	0	-	Toolbox Ref. 2, ch. 16
+tool	9204	ObscureCursor	0	-	Toolbox Ref. 2, ch. 16
+tool	9404	SetFont	0	4	Toolbox Ref. 2, ch. 16
+tool	9504	GetFont	4	-	Toolbox Ref. 2, ch. 16
+tool	9604	GetFontInfo	0	4	Toolbox Ref. 2, ch. 16
+tool	9804	SetFontFlags	0	2	Toolbox Ref. 2, ch. 16
+tool	9904	GetFontFlags	2	-	Toolbox Ref. 2, ch. 16
+tool	9A04	SetTextFace	0	2	Toolbox Ref. 2, ch. 16
+tool	9B04	GetTextFace	2	-	Toolbox Ref. 2, ch. 16
+tool	9C04	SetTextMode	0	2	Toolbox Ref. 2, ch. 16
+tool	9D04	GetTextMode	2	-	Toolbox Ref. 2, ch. 16
+tool	9E04	SetSpaceExtra	0	4	Toolbox Ref. 2, ch. 16
+tool	9F04	GetSpaceExtra	4	-	Toolbox Ref. 2, ch. 16
+tool	A004	SetForeColor	0	2	Toolbox Ref. 2, ch. 16
+tool	A104	GetForeColor	2	-	Toolbox Ref. 2, ch. 16
+tool	A204	SetBackColor	0	2	Toolbox Ref. 2, ch. 16
+tool	A304	GetBackColor	2	-	Toolbox Ref. 2, ch. 16
+tool	A404	DrawChar	0	2	Toolbox Ref. 2, ch. 16
+tool	A504	DrawString	0	4	Toolbox Ref. 2, ch. 16
+tool	A604	DrawCString	0	4	Toolbox Ref. 2, ch. 16
+tool	A704	DrawText	0	4,2	Toolbox Ref. 2, ch. 16
+tool	A804	CharWidth	2	2	Toolbox Ref. 2, ch. 16
+tool	A904	StringWidth	2	4	Toolbox Ref. 2, ch. 16
+tool	AA04	CStringWidth	2	4	Toolbox Ref. 2, ch. 16
+tool	AB04	TextWidth	2	4,2	Toolbox Ref. 2, ch. 16
+tool	AC04	CharBounds	0	2,4	Toolbox Ref. 2, ch. 16
+tool	AD04	StringBounds	0	4,4	Toolbox Ref. 2, ch. 16
+tool	AE04	CStringBounds	0	4,4	Toolbox Ref. 2, ch. 16
+tool	AF04	TextBounds	0	4,2,4	Toolbox Ref. 2, ch. 16
+tool	B004	SetArcRot	0	2	Toolbox Ref. 2, ch. 16
+tool	B104	GetArcRot	2	-	Toolbox Ref. 2, ch. 16
+tool	B204	SetSysFont	0	4	Toolbox Ref. 2, ch. 16
+tool	B304	GetSysFont	4	-	Toolbox Ref. 2, ch. 16
+tool	B404	SetVisRgn	0	4	Toolbox Ref. 2, ch. 16
+tool	B504	GetVisRgn	0	4	Toolbox Ref. 2, ch. 16
+tool	BC04	FramePoly	0	4	Toolbox Ref. 2, ch. 16
+tool	BD04	PaintPoly	0	4	Toolbox Ref. 2, ch. 16
+tool	BE04	ErasePoly	0	4	Toolbox Ref. 2, ch. 16
+tool	BF04	InvertPoly	0	4	Toolbox Ref. 2, ch. 16
+tool	C004	FillPoly	0	4,4	Toolbox Ref. 2, ch. 16
+tool	C104	OpenPoly	4	-	Toolbox Ref. 2, ch. 16
+tool	C204	ClosePoly	0	-	Toolbox Ref. 2, ch. 16
+tool	C304	KillPoly	0	4	Toolbox Ref. 2, ch. 16
+tool	C404	OffsetPoly	0	4,2,2	Toolbox Ref. 2, ch. 16
+tool	C504	MapPoly	0	4,4,4	Toolbox Ref. 2, ch. 16
+tool	C604	SetClipHandle	0	4	Toolbox Ref. 2, ch. 16
+tool	C704	GetClipHandle	4	-	Toolbox Ref. 2, ch. 16
+tool	C804	SetVisHandle	0	4	Toolbox Ref. 2, ch. 16
+tool	C904	GetVisHandle	4	-	Toolbox Ref. 2, ch. 16
+tool	CA04	InitCursor	0	-	Toolbox Ref. 2, ch. 16
+tool	CB04	SetBufDims	0	2,2,2	Toolbox Ref. 2, ch. 16
+tool	CC04	ForceBufDims	0	2,2,2	Toolbox Ref. 2, ch. 16
+tool	CD04	SaveBufDims	0	4	Toolbox Ref. 2, ch. 16
+tool	CE04	RestoreBufDims	0	4	Toolbox Ref. 2, ch. 16
+tool	D004	SetFontID	0	4	Toolbox Ref. 2, ch. 16
+tool	D104	GetFontID	4	-	Toolbox Ref. 2, ch. 16
+tool	D204	SetTextSize	0	2	Toolbox Ref. 2, ch. 16
+tool	D304	GetTextSize	2	-	Toolbox Ref. 2, ch. 16
+tool	D404	SetCharExtra	0	4	Toolbox Ref. 2, ch. 16
+tool	D504	GetCharExtra	4	-	Toolbox Ref. 2, ch. 16
+tool	D604	PPToPort	0	4,4,2,2,2	Toolbox Ref. 2, ch. 16
+tool	D704	InflateTextBuffer	0	2,2	Toolbox Ref. 2, ch. 16
+tool	0105	DeskBootInit	0	-	Toolbox Ref. 1, ch. 5
+tool	0205	DeskStartUp	0	-	Toolbox Ref. 1, ch. 5
+tool	0305	DeskShutDown	0	-	Toolbox Ref. 1, ch. 5
+tool	0405	DeskVersion	2	-	Toolbox Ref. 1, ch. 5
+tool	0505	DeskReset	0	-	Toolbox Ref. 1, ch. 5
+tool	0605	DeskStatus	2	-	Toolbox Ref. 1, ch. 5
+tool	0905	SaveScrn	0	-	Toolbox Ref. 1, ch. 5
+tool	0A05	RestScrn	0	-	Toolbox Ref. 1, ch. 5
+tool	0B05	SaveAll	0	-	Toolbox Ref. 1, ch. 5
+tool	0C05	RestAll	0	-	Toolbox Ref. 1, ch. 5
+tool	0E05	InstallNDA	0	4	Toolbox Ref. 1, ch. 5
+tool	0F05	InstallCDA	0	4	Toolbox Ref. 1, ch. 5
+tool	1105	ChooseCDA	0	-	Toolbox Ref. 1, ch. 5
+tool	1305	SetDAStrPtr	0	4,4	Toolbox Ref. 1, ch. 5
+tool	1405	GetDAStrPtr	4	-	Toolbox Ref. 1, ch. 5
+tool	1505	OpenNDA	2	2	Toolbox Ref. 1, ch. 5
+tool	1605	CloseNDA	0	2	Toolbox Ref. 1, ch. 5
+tool	1705	SystemClick	0	4,4,2	Toolbox Ref. 1, ch. 5
+tool	1805	SystemEdit	2	2	Toolbox Ref. 1, ch. 5
+tool	1905	SystemTask	0	-	Toolbox Ref. 1, ch. 5
+tool	1A05	SystemEvent	2	2,4,4,4,2	Toolbox Ref. 1, ch. 5
+tool	1B05	GetNumNDAs	2	-	Toolbox Ref. 1, ch. 5
+tool	1C05	CloseNDAByWinPtr	0	4	Toolbox Ref. 1, ch. 5
+tool	1D05	CloseAllNDAs	0	-	Toolbox Ref. 1, ch. 5
+tool	1E05	FixAppleMenu	0	2	Toolbox Ref. 1, ch. 5
+tool	1F05	AddToRunQ	0	4	Toolbox Ref. 3, ch. 29
+tool	2005	RemoveFromRunQ	0	4	Toolbox Ref. 3, ch. 29
+tool	2105	RemoveCDA	0	4	Toolbox Ref. 3, ch. 29
+tool	2205	RemoveNDA	0	4	Toolbox Ref. 3, ch. 29
+tool	0106	EMBootInit	0	-	Toolbox Ref. 1, ch. 7
+tool	0206	EMStartUp	0	2,2,2,2,2,2,2	Toolbox Ref. 1, ch. 7
+tool	0306	EMShutDown	0	-	Toolbox Ref. 1, ch. 7
+tool	0406	EMVersion	2	-	Toolbox Ref. 1, ch. 7
+tool	0506	EMReset	0	-	Toolbox Ref. 1, ch. 7
+tool	0606	EMStatus	2	-	Toolbox Ref. 1, ch. 7
+tool	0906	DoWindows	2	-	Toolbox Ref. 1, ch. 7
+tool	0A06	GetNextEvent	2	2,4	Toolbox Ref. 1, ch. 7
+tool	0B06	EventAvail	2	2,4	Toolbox Ref. 1, ch. 7
+tool	0C06	GetMouse	0	4	Toolbox Ref. 1, ch. 7
+tool	0D06	Button	2	2	Toolbox Ref. 1, ch. 7
+tool	0E06	StillDown	2	2	Toolbox Ref. 1, ch. 7
+tool	0F06	WaitMouseUp	2	2	Toolbox Ref. 1, ch. 7
+tool	1006	TickCount	4	-	Toolbox Ref. 1, ch. 7
+tool	1106	GetDblTime	4	-	Toolbox Ref. 1, ch. 7
+tool	1206	GetCaretTime	4	-	Toolbox Ref. 1, ch. 7
+tool	1406	PostEvent	2	2,4	Toolbox Ref. 1, ch. 7
+tool	1506	FlushEvents	2	2,2	Toolbox Ref. 1, ch. 7
+tool	1606	GetOSEvent	2	2,4	Toolbox Ref. 1, ch. 7
+tool	1706	OSEventAvail	2	2,4	Toolbox Ref. 1, ch. 7
+tool	1806	SetEventMask	0	2	Toolbox Ref. 1, ch. 7
+tool	1A06	SetAutoKeyLimit	0	2	Toolbox Ref. 3, ch. 31
+tool	1B06	GetKeyTranslation	2	-	Toolbox Ref. 3, ch. 31
+tool	1C06	SetKeyTranslation	0	2	Toolbox Ref. 3, ch. 31
+tool	0109	ADBBootInit	0	-	Toolbox Ref. 1, ch. 3
+tool	0209	ADBStartUp	0	-	Toolbox Ref. 1, ch. 3
+tool	0309	ADBShutDown	0	-	Toolbox Ref. 1, ch. 3
+tool	0409	ADBVersion	2	-	Toolbox Ref. 1, ch. 3
+tool	0509	ADBReset	0	-	Toolbox Ref. 1, ch. 3
+tool	0609	ADBStatus	2	-	Toolbox Ref. 1, ch. 3
+tool	0909	SendInfo	0	2,4,2	Toolbox Ref. 1, ch. 3
+tool	0A09	ReadKeyMicroData	0	2,4,2	Toolbox Ref. 1, ch. 3
+tool	0107	SchBootInit	0	-	Toolbox Ref. 2, ch. 19
+tool	0207	SchStartUp	0	-	Toolbox Ref. 2, ch. 19
+tool	0307	SchShutDown	0	-	Toolbox Ref. 2, ch. 19
+tool	0407	SchVersion	2	-	Toolbox Ref. 2, ch. 19
+tool	0507	SchReset	0	-	Toolbox Ref. 2, ch. 19
+tool	0607	SchStatus	2	-	Toolbox Ref. 2, ch. 19
+tool	0907	SchAddTask	2	4	Toolbox Ref. 2, ch. 19
+tool	0A07	SchFlush	0	-	Toolbox Ref. 2, ch. 19
+tool	0108	SoundBootInit	0	-	Toolbox Ref. 2, ch. 21
+tool	0208	SoundStartUp	0	2	Toolbox Ref. 2, ch. 21
+tool	0308	SoundShutDown	0	-	Toolbox Ref. 2, ch. 21
+tool	0408	SoundVersion	2	-	Toolbox Ref. 2, ch. 21
+tool	0508	SoundReset	0	-	Toolbox Ref. 2, ch. 21
+tool	0608	SoundToolStatus	2	-	Toolbox Ref. 2, ch. 21
+tool	0908	WriteRamBlock	0	4,2,2	Toolbox Ref. 2, ch. 21
+tool	0A08	ReadRamBlock	0	4,2,2	Toolbox Ref. 2, ch. 21
+tool	0B08	GetTableAddress	4	-	Toolbox Ref. 2, ch. 21
+tool	0C08	GetSoundVolume	2	2	Toolbox Ref. 2, ch. 21
+tool	0D08	SetSoundVolume	0	2,2	Toolbox Ref. 2, ch. 21
+tool	0E08	FFStartSound	0	2,4	Toolbox Ref. 2, ch. 21
+tool	0F08	FFStopSound	0	2	Toolbox Ref. 2, ch. 21
+tool	1008	FFSoundStatus	2	-	Toolbox Ref. 2, ch. 21
+tool	1108	FFGeneratorStatus	2	2	Toolbox Ref. 2, ch. 21
+tool	1408	FFSoundDoneStatus	2	2	Toolbox Ref. 2, ch. 21
+tool	1508	FFSetUpSound	0	2,4	Toolbox Ref. 3, ch. 47
+tool	1608	FFStartPlaying	0	2	Toolbox Ref. 3, ch. 47
+tool	1708	SetDOCReg	0	4	Toolbox Ref. 3, ch. 47
+tool	1808	ReadDOCReg	0	4	Toolbox Ref. 3, ch. 47
+tool	010A	SANEBootInit	0	-	Toolbox Ref. 2, ch. 18
+tool	020A	SANEStartUp	0	2	Toolbox Ref. 2, ch. 18
+tool	030A	SANEShutDown	0	-	Toolbox Ref. 2, ch. 18
+tool	040A	SANEVersion	2	-	Toolbox Ref. 2, ch. 18
+tool	050A	SANEReset	0	-	Toolbox Ref. 2, ch. 18
+tool	060A	SANEStatus	2	-	Toolbox Ref. 2, ch. 18
+tool	090A	SANEFP816	0	-	Toolbox Ref. 2, ch. 18
+tool	0A0A	SANEDecStr816	0	-	Toolbox Ref. 2, ch. 18
+tool	0B0A	SANEElems816	0	-	Toolbox Ref. 2, ch. 18
+tool	010B	IMBootInit	0	-	Toolbox Ref. 1, ch. 9
+tool	020B	IMStartUp	0	-	Toolbox Ref. 1, ch. 9
+tool	030B	IMShutDown	0	-	Toolbox Ref. 1, ch. 9
+tool	040B	IMVersion	2	-	Toolbox Ref. 1, ch. 9
+tool	050B	IMReset	0	-	Toolbox Ref. 1, ch. 9
+tool	060B	IMStatus	2	-	Toolbox Ref. 1, ch. 9
+tool	090B	Multiply	4	2,2	Toolbox Ref. 1, ch. 9
+tool	0A0B	SDivide	4	2,2	Toolbox Ref. 1, ch. 9
+tool	0B0B	UDivide	4	2,2	Toolbox Ref. 1, ch. 9
+tool	0C0B	LongMul	8	4,4	Toolbox Ref. 1, ch. 9
+tool	0D0B	LongDivide	8	4,4	Toolbox Ref. 1, ch. 9
+tool	0E0B	FixRatio	4	2,2	Toolbox Ref. 1, ch. 9
+tool	0F0B	FixMul	4	4,4	Toolbox Ref. 1, ch. 9
+tool	100B	FracMul	4	4,4	Toolbox Ref. 1, ch. 9
+tool	110B	FixDiv	4	4,4	Toolbox Ref. 1, ch. 9
+tool	120B	FracDiv	4	4,4	Toolbox Ref. 1, ch. 9
+tool	130B	FixRound	2	4	Toolbox Ref. 1, ch. 9
+tool	140B	FracSqrt	4	4	Toolbox Ref. 1, ch. 9
+tool	150B	FracCos	4	4	Toolbox Ref. 1, ch. 9
+tool	160B	FracSin	4	4	Toolbox Ref. 1, ch. 9
+tool	170B	FixATan2	4	4,4	Toolbox Ref. 1, ch. 9
+tool	180B	HiWord	2	4	Toolbox Ref. 1, ch. 9
+tool	190B	LoWord	2	4	Toolbox Ref. 1, ch. 9
+tool	1A0B	Long2Fix	4	4	Toolbox Ref. 1, ch. 9
+tool	1B0B	Fix2Long	4	4	Toolbox Ref. 1, ch. 9
+tool	1C0B	Fix2Frac	4	4	Toolbox Ref. 1, ch. 9
+tool	1D0B	Frac2Fix	4	4	Toolbox Ref. 1, ch. 9
+tool	1E0B	Fix2X	0	4,4	Toolbox Ref. 1, ch. 9
+tool	1F0B	Frac2X	0	4,4	Toolbox Ref. 1, ch. 9
+tool	200B	X2Fix	4	4	Toolbox Ref. 1, ch. 9
+tool	210B	X2Frac	4	4	Toolbox Ref. 1, ch. 9
+tool	220B	Int2Hex	0	2,4,2	Toolbox Ref. 1, ch. 9
+tool	230B	Long2Hex	0	4,4,2	Toolbox Ref. 1, ch. 9
+tool	240B	Hex2Int	2	4,2	Toolbox Ref. 1, ch. 9
+tool	250B	Hex2Long	4	4,2	Toolbox Ref. 1, ch. 9
+tool	260B	Int2Dec	0	2,4,2,2	Toolbox Ref. 1, ch. 9
+tool	270B	Long2Dec	0	4,4,2,2	Toolbox Ref. 1, ch. 9
+tool	280B	Dec2Int	2	4,2,2	Toolbox Ref. 1, ch. 9
+tool	290B	Dec2Long	4	4,2,2	Toolbox Ref. 1, ch. 9
+tool	2A0B	HexIt	4	2	Toolbox Ref. 1, ch. 9
+tool	010C	TextBootInit	0	-	Toolbox Ref. 2, ch. 23
+tool	020C	TextStartUp	0	-	Toolbox Ref. 2, ch. 23
+tool	030C	TextShutDown	0	-	Toolbox Ref. 2, ch. 23
+tool	040C	TextVersion	2	-	Toolbox Ref. 2, ch. 23
+tool	050C	TextReset	0	-	Toolbox Ref. 2, ch. 23
+tool	060C	TextStatus	2	-	Toolbox Ref. 2, ch. 23
+tool	090C	SetInGlobals	0	2,2	Toolbox Ref. 2, ch. 23
+tool	0A0C	SetOutGlobals	0	2,2	Toolbox Ref. 2, ch. 23
+tool	0B0C	SetErrGlobals	0	2,2	Toolbox Ref. 2, ch. 23
+tool	0C0C	GetInGlobals	4	-	Toolbox Ref. 2, ch. 23
+tool	0D0C	GetOutGlobals	4	-	Toolbox Ref. 2, ch. 23
+tool	0E0C	GetErrGlobals	4	-	Toolbox Ref. 2, ch. 23
+tool	0F0C	SetInputDevice	0	2,4	Toolbox Ref. 2, ch. 23
+tool	100C	SetOutputDevice	0	2,4	Toolbox Ref. 2, ch. 23
+tool	110C	SetErrorDevice	0	2,4	Toolbox Ref. 2, ch. 23
+tool	120C	GetInputDevice	6	-	Toolbox Ref. 2, ch. 23
+tool	130C	GetOutputDevice	6	-	Toolbox Ref. 2, ch. 23
+tool	140C	GetErrorDevice	6	-	Toolbox Ref. 2, ch. 23
+tool	150C	InitTextDev	0	2	Toolbox Ref. 2, ch. 23
+tool	160C	CtlTextDev	0	2,2	Toolbox Ref. 2, ch. 23
+tool	170C	StatusTextDev	0	2,2	Toolbox Ref. 2, ch. 23
+tool	180C	WriteChar	0	2	Toolbox Ref. 2, ch. 23
+tool	190C	ErrWriteChar	0	2	Toolbox Ref. 2, ch. 23
+tool	1A0C	WriteLine	0	4	Toolbox Ref. 2, ch. 23
+tool	1B0C	ErrWriteLine	0	4	Toolbox Ref. 2, ch. 23
+tool	1C0C	WriteString	0	4	Toolbox Ref. 2, ch. 23
+tool	1D0C	ErrWriteString	0	4	Toolbox Ref. 2, ch. 23
+tool	1E0C	TextWriteBlock	0	4,2,2	Toolbox Ref. 2, ch. 23
+tool	1F0C	ErrWriteBlock	0	4,2,2	Toolbox Ref. 2, ch. 23
+tool	200C	WriteCString	0	4	Toolbox Ref. 2, ch. 23
+tool	210C	ErrWriteCString	0	4	Toolbox Ref. 2, ch. 23
+tool	220C	ReadChar	2	2	Toolbox Ref. 2, ch. 23
+tool	230C	TextReadBlock	0	4,2,2,2	Toolbox Ref. 2, ch. 23
+tool	240C	ReadLine	2	4,2,2,2	Toolbox Ref. 2, ch. 23
+tool	010E	WindBootInit	0	-	Toolbox Ref. 2, ch. 25
+tool	020E	WindStartUp	0	2	Toolbox Ref. 2, ch. 25
+tool	030E	WindShutDown	0	-	Toolbox Ref. 2, ch. 25
+tool	040E	WindVersion	2	-	Toolbox Ref. 2, ch. 25
+tool	050E	WindReset	0	-	Toolbox Ref. 2, ch. 25
+tool	060E	WindStatus	2	-	Toolbox Ref. 2, ch. 25
+tool	090E	NewWindow	4	4	Toolbox Ref. 2, ch. 25
+tool	0A0E	CheckUpdate	2	4	Toolbox Ref. 2, ch. 25
+tool	0B0E	CloseWindow	0	4	Toolbox Ref. 2, ch. 25
+tool	0C0E	Desktop	4	2,4	Toolbox Ref. 2, ch. 25
+tool	0D0E	SetWTitle	0	4,4	Toolbox Ref. 2, ch. 25
+tool	0E0E	GetWTitle	4	4	Toolbox Ref. 2, ch. 25
+tool	0F0E	SetFrameColor	0	4,4	Toolbox Ref. 2, ch. 25
+tool	100E	GetFrameColor	0	4,4	Toolbox Ref. 2, ch. 25
+tool	110E	SelectWindow	0	4	Toolbox Ref. 2, ch. 25
+tool	120E	HideWindow	0	4	Toolbox Ref. 2, ch. 25
+tool	130E	ShowWindow	0	4	Toolbox Ref. 2, ch. 25
+tool	140E	SendBehind	0	4,4	Toolbox Ref. 2, ch. 25
+tool	150E	FrontWindow	4	-	Toolbox Ref. 2, ch. 25
+tool	160E	SetInfoDraw	0	4,4	Toolbox Ref. 2, ch. 25
+tool	170E	FindWindow	2	4,2,2	Toolbox Ref. 2, ch. 25
+tool	180E	TrackGoAway	2	2,2,4	Toolbox Ref. 2, ch. 25
+tool	190E	MoveWindow	0	2,2,4	Toolbox Ref. 2, ch. 25
+tool	1A0E	DragWindow	0	2,2,2,2,4,4	Toolbox Ref. 2, ch. 25
+tool	1B0E	GrowWindow	4	2,2,2,2,4	Toolbox Ref. 2, ch. 25
+tool	1C0E	SizeWindow	0	2,2,4	Toolbox Ref. 2, ch. 25
+tool	1D0E	TaskMaster	2	2,4	Toolbox Ref. 2, ch. 25
+tool	1E0E	BeginUpdate	0	4	Toolbox Ref. 2, ch. 25
+tool	1F0E	EndUpdate	0	4	Toolbox Ref. 2, ch. 25
+tool	200E	GetWMgrPort	4	-	Toolbox Ref. 2, ch. 25
+tool	210E	PinRect	4	2,2,4	Toolbox Ref. 2, ch. 25
+tool	220E	HiliteWindow	0	2,4	Toolbox Ref. 2, ch. 25
+tool	230E	ShowHide	0	2,4	Toolbox Ref. 2, ch. 25
+tool	240E	BringToFront	0	4	Toolbox Ref. 2, ch. 25
+tool	250E	WindNewRes	0	-	Toolbox Ref. 2, ch. 25
+tool	260E	TrackZoom	2	2,2,4	Toolbox Ref. 2, ch. 25
+tool	270E	ZoomWindow	0	4	Toolbox Ref. 2, ch. 25
+tool	280E	SetWRefCon	0	4,4	Toolbox Ref. 2, ch. 25
+tool	290E	GetWRefCon	4	4	Toolbox Ref. 2, ch. 25
+tool	2A0E	GetNextWindow	4	4	Toolbox Ref. 2, ch. 25
+tool	2B0E	GetWKind	2	4	Toolbox Ref. 2, ch. 25
+tool	2C0E	GetWFrame	2	4	Toolbox Ref. 2, ch. 25
+tool	2D0E	SetWFrame	0	2,4	Toolbox Ref. 2, ch. 25
+tool	2E0E	GetStructRgn	4	4	Toolbox Ref. 2, ch. 25
+tool	2F0E	GetContentRgn	4	4	Toolbox Ref. 2, ch. 25
+tool	300E	GetUpdateRgn	4	4	Toolbox Ref. 2, ch. 25
+tool	310E	GetDefProc	4	4	Toolbox Ref. 2, ch. 25
+tool	320E	SetDefProc	0	4,4	Toolbox Ref. 2, ch. 25
+tool	330E	GetWControls	4	4	Toolbox Ref. 2, ch. 25
+tool	340E	SetOriginMask	0	2,4	Toolbox Ref. 2, ch. 25
+tool	350E	GetInfoRefCon	4	4	Toolbox Ref. 2, ch. 25
+tool	360E	SetInfoRefCon	0	4,4	Toolbox Ref. 2, ch. 25
+tool	370E	GetZoomRect	4	4	Toolbox Ref. 2, ch. 25
+tool	380E	SetZoomRect	0	4,4	Toolbox Ref. 2, ch. 25
+tool	390E	RefreshDesktop	0	4	Toolbox Ref. 2, ch. 25
+tool	3A0E	InvalRect	0	4	Toolbox Ref. 2, ch. 25
+tool	3B0E	InvalRgn	0	4	Toolbox Ref. 2, ch. 25
+tool	3C0E	ValidRect	0	4	Toolbox Ref. 2, ch. 25
+tool	3D0E	ValidRgn	0	4	Toolbox Ref. 2, ch. 25
+tool	3E0E	GetContentOrigin	4	4	Toolbox Ref. 2, ch. 25
+tool	3F0E	SetContentOrigin	0	2,2,4	Toolbox Ref. 2, ch. 25
+tool	400E	GetDataSize	4	4	Toolbox Ref. 2, ch. 25
+tool	410E	SetDataSize	0	2,2,4	Toolbox Ref. 2, ch. 25
+tool	420E	GetMaxGrow	4	4	Toolbox Ref. 2, ch. 25
+tool	430E	SetMaxGrow	0	2,2,4	Toolbox Ref. 2, ch. 25
+tool	440E	GetScroll	4	4	Toolbox Ref. 2, ch. 25
+tool	450E	SetScroll	0	2,2,4	Toolbox Ref. 2, ch. 25
+tool	460E	GetPage	4	4	Toolbox Ref. 2, ch. 25
+tool	470E	SetPage	0	2,2,4	Toolbox Ref. 2, ch. 25
+tool	480E	GetContentDraw	4	4	Toolbox Ref. 2, ch. 25
+tool	490E	SetContentDraw	0	4,4	Toolbox Ref. 2, ch. 25
+tool	4A0E	GetInfoDraw	4	4	Toolbox Ref. 2, ch. 25
+tool	4B0E	SetSysWindow	0	4	Toolbox Ref. 2, ch. 25
+tool	4C0E	GetSysWFlag	2	4	Toolbox Ref. 2, ch. 25
+tool	4D0E	StartDrawing	0	4	Toolbox Ref. 2, ch. 25
+tool	4F0E	GetRectInfo	0	4,4	Toolbox Ref. 2, ch. 25
+tool	500E	StartInfoDrawing	0	4,4	Toolbox Ref. 2, ch. 25
+tool	510E	EndInfoDrawing	0	-	Toolbox Ref. 2, ch. 25
+tool	520E	GetFirstWindow	4	-	Toolbox Ref. 2, ch. 25
+tool	530E	WindDragRect	4	4,4,2,2,4,4,4,2	Toolbox Ref. 2, ch. 25
+tool	550E	DrawInfoBar	0	4	Toolbox Ref. 3, ch. 52
+tool	560E	WindowGlobal	2	2	Toolbox Ref. 2, ch. 25
+tool	570E	SetContentOrigin2	0	2,2,2,4	Toolbox Ref. 2, ch. 25
+tool	590E	AlertWindow	2	2,4,4	Toolbox Ref. 3, ch. 52
+tool	5C0E	ResizeWindow	0	2,4,4	Toolbox Ref. 3, ch. 52
+tool	5F0E	TaskMasterDA	2	2,4	Toolbox Ref. 3, ch. 52
+tool	600E	CompileText	4	2,4,4,2	Toolbox Ref. 3, ch. 52
+tool	610E	NewWindow2	4	4,4,4,4,2,4,2	Toolbox Ref. 3, ch. 52
+tool	620E	ErrorWindow	2	2,4,2	Toolbox Ref. 3, ch. 52
+tool	6B0E	HandleDiskInsert	4	2,2	GUESS: in no manual, see iigs_windows.c
+tool	6C0E	UpdateWindow	0	2,4	System 6.0.1 Programmer's Ref., Window Manager
+tool	010F	MenuBootInit	0	-	Toolbox Ref. 1, ch. 13
+tool	020F	MenuStartUp	0	2,2	Toolbox Ref. 1, ch. 13
+tool	030F	MenuShutDown	0	-	Toolbox Ref. 1, ch. 13
+tool	040F	MenuVersion	2	-	Toolbox Ref. 1, ch. 13
+tool	050F	MenuReset	0	-	Toolbox Ref. 1, ch. 13
+tool	060F	MenuStatus	2	-	Toolbox Ref. 1, ch. 13
+tool	090F	MenuKey	0	4,4	Toolbox Ref. 1, ch. 13
+tool	0A0F	GetMenuBar	4	-	Toolbox Ref. 1, ch. 13
+tool	0B0F	MenuRefresh	0	4	Toolbox Ref. 1, ch. 13
+tool	0C0F	FlashMenuBar	0	-	Toolbox Ref. 1, ch. 13
+tool	0D0F	InsertMenu	0	4,2	Toolbox Ref. 1, ch. 13
+tool	0E0F	DeleteMenu	0	2	Toolbox Ref. 1, ch. 13
+tool	0F0F	InsertMItem	0	4,2,2	Toolbox Ref. 1, ch. 13
+tool	100F	DeleteMItem	0	2	Toolbox Ref. 1, ch. 13
+tool	110F	GetSysBar	4	-	Toolbox Ref. 1, ch. 13
+tool	120F	SetSysBar	0	4	Toolbox Ref. 1, ch. 13
+tool	130F	FixMenuBar	2	-	Toolbox Ref. 1, ch. 13
+tool	140F	CountMItems	2	2	Toolbox Ref. 1, ch. 13
+tool	150F	NewMenuBar	4	4	Toolbox Ref. 1, ch. 13
+tool	160F	GetMHandle	4	2	Toolbox Ref. 1, ch. 13
+tool	170F	SetBarColors	0	2,2,2	Toolbox Ref. 1, ch. 13
+tool	180F	GetBarColors	4	-	Toolbox Ref. 1, ch. 13
+tool	190F	SetMTitleStart	0	2	Toolbox Ref. 1, ch. 13
+tool	1A0F	GetMTitleStart	2	-	Toolbox Ref. 1, ch. 13
+tool	1B0F	GetMenuMgrPort	4	-	Toolbox Ref. 1, ch. 13
+tool	1C0F	CalcMenuSize	0	2,2,2	Toolbox Ref. 1, ch. 13
+tool	1D0F	SetMTitleWidth	0	2,2	Toolbox Ref. 1, ch. 13
+tool	1E0F	GetMTitleWidth	2	2	Toolbox Ref. 1, ch. 13
+tool	1F0F	SetMenuFlag	0	2,2	Toolbox Ref. 1, ch. 13
+tool	200F	GetMenuFlag	2	2	Toolbox Ref. 1, ch. 13
+tool	210F	SetMenuTitle	0	4,2	Toolbox Ref. 1, ch. 13
+tool	220F	GetMenuTitle	4	2	Toolbox Ref. 1, ch. 13
+tool	230F	MenuGlobal	2	2	Toolbox Ref. 1, ch. 13
+tool	240F	SetMItem	0	4,2	Toolbox Ref. 1, ch. 13
+tool	250F	GetMItem	4	2	Toolbox Ref. 1, ch. 13
+tool	260F	SetMItemFlag	0	2,2	Toolbox Ref. 1, ch. 13
+tool	270F	GetMItemFlag	2	2	Toolbox Ref. 1, ch. 13
+tool	280F	SetMItemBlink	0	2	Toolbox Ref. 1, ch. 13
+tool	290F	MenuNewRes	0	-	Toolbox Ref. 1, ch. 13
+tool	2A0F	DrawMenuBar	0	-	Toolbox Ref. 1, ch. 13
+tool	2B0F	MenuSelect	0	4,4	Toolbox Ref. 1, ch. 13
+tool	2C0F	HiliteMenu	0	2,2	Toolbox Ref. 1, ch. 13
+tool	2D0F	NewMenu	4	4	Toolbox Ref. 1, ch. 13
+tool	2E0F	DisposeMenu	0	4	Toolbox Ref. 1, ch. 13
+tool	2F0F	InitPalette	0	-	Toolbox Ref. 1, ch. 13
+tool	300F	EnableMItem	0	2	Toolbox Ref. 1, ch. 13
+tool	310F	DisableMItem	0	2	Toolbox Ref. 1, ch. 13
+tool	320F	CheckMItem	0	2,2	Toolbox Ref. 1, ch. 13
+tool	330F	SetMItemMark	0	2,2	Toolbox Ref. 1, ch. 13
+tool	340F	GetMItemMark	2	2	Toolbox Ref. 1, ch. 13
+tool	350F	SetMItemStyle	0	2,2	Toolbox Ref. 1, ch. 13
+tool	360F	GetMItemStyle	2	2	Toolbox Ref. 1, ch. 13
+tool	370F	SetMenuID	0	2,2	Toolbox Ref. 1, ch. 13
+tool	380F	SetMItemID	0	2,2	Toolbox Ref. 1, ch. 13
+tool	390F	SetMenuBar	0	4	Toolbox Ref. 1, ch. 13
+tool	3A0F	SetMItemName	0	4,2	Toolbox Ref. 1, ch. 13
+tool	3C0F	PopUpMenuSelect	2	2,2,2,2,4	Toolbox Ref. 3, ch. 37
+tool	3E0F	NewMenu2	4	2,4	Toolbox Ref. 3, ch. 37
+tool	3F0F	InsertMItem2	0	2,4,2,2	Toolbox Ref. 3, ch. 37
+tool	400F	SetMenuTitle2	0	2,4,2	Toolbox Ref. 3, ch. 37
+tool	410F	SetMItem2	0	2,4,2	Toolbox Ref. 3, ch. 37
+tool	420F	SetMItemName2	0	2,4,2	Toolbox Ref. 3, ch. 37
+tool	430F	NewMenuBar2	4	2,4,4	Toolbox Ref. 3, ch. 37
+tool	450F	HideMenuBar	0	-	Toolbox Ref. 3, ch. 37
+tool	460F	ShowMenuBar	0	-	Toolbox Ref. 3, ch. 37
+tool	0110	CtlBootInit	0	-	Toolbox Ref. 1, ch. 4
+tool	0210	CtlStartUp	0	2,2	Toolbox Ref. 1, ch. 4
+tool	0310	CtlShutDown	0	-	Toolbox Ref. 1, ch. 4
+tool	0410	CtlVersion	2	-	Toolbox Ref. 1, ch. 4
+tool	0510	CtlReset	0	-	Toolbox Ref. 1, ch. 4
+tool	0610	CtlStatus	2	-	Toolbox Ref. 1, ch. 4
+tool	0910	NewControl	4	4,4,4,2,2,2,2,4,4,4	Toolbox Ref. 1, ch. 4
+tool	0A10	DisposeControl	0	4	Toolbox Ref. 1, ch. 4
+tool	0B10	KillControls	0	4	Toolbox Ref. 1, ch. 4
+tool	0C10	SetCtlTitle	0	4,4	Toolbox Ref. 1, ch. 4
+tool	0D10	GetCtlTitle	4	4	Toolbox Ref. 1, ch. 4
+tool	0E10	HideControl	0	4	Toolbox Ref. 1, ch. 4
+tool	0F10	ShowControl	0	4	Toolbox Ref. 1, ch. 4
+tool	1010	DrawControls	0	4	Toolbox Ref. 1, ch. 4
+tool	1110	HiliteControl	0	2,4	Toolbox Ref. 1, ch. 4
+tool	1210	CtlNewRes	0	-	Toolbox Ref. 1, ch. 4
+tool	1310	FindControl	2	4,2,2,4	Toolbox Ref. 1, ch. 4
+tool	1410	TestControl	2	2,2,4	Toolbox Ref. 1, ch. 4
+tool	1510	TrackControl	2	2,2,4,4	Toolbox Ref. 1, ch. 4
+tool	1610	MoveControl	0	2,2,4	Toolbox Ref. 1, ch. 4
+tool	1710	DragControl	0	2,2,4,4,2,4	Toolbox Ref. 1, ch. 4
+tool	1810	SetCtlIcons	4	4	Toolbox Ref. 1, ch. 4
+tool	1910	SetCtlValue	0	2,4	Toolbox Ref. 1, ch. 4
+tool	1A10	GetCtlValue	2	4	Toolbox Ref. 1, ch. 4
+tool	1B10	SetCtlParams	0	2,2,4	Toolbox Ref. 1, ch. 4
+tool	1C10	GetCtlParams	4	4	Toolbox Ref. 1, ch. 4
+tool	1D10	DragRect	4	4,4,2,2,4,4,4,2	Toolbox Ref. 1, ch. 4
+tool	1E10	GrowSize	4	-	Toolbox Ref. 1, ch. 4
+tool	1F10	GetCtlDPage	2	-	Toolbox Ref. 1, ch. 4
+tool	2010	SetCtlAction	0	4,4	Toolbox Ref. 1, ch. 4
+tool	2110	GetCtlAction	4	4	Toolbox Ref. 1, ch. 4
+tool	2210	SetCtlRefCon	0	4,4	Toolbox Ref. 1, ch. 4
+tool	2310	GetCtlRefCon	4	4	Toolbox Ref. 1, ch. 4
+tool	2410	EraseControl	0	4	Toolbox Ref. 1, ch. 4
+tool	2510	DrawOneCtl	0	4	Toolbox Ref. 1, ch. 4
+tool	2610	FindTargetCtl	4	-	Toolbox Ref. 3, ch. 28
+tool	2710	MakeNextCtlTarget	4	-	Toolbox Ref. 3, ch. 28
+tool	2810	MakeThisCtlTarget	0	4	Toolbox Ref. 3, ch. 28
+tool	2910	SendEventToCtl	2	2,4,4	Toolbox Ref. 3, ch. 28
+tool	2A10	GetCtlID	4	4	Toolbox Ref. 3, ch. 28
+tool	2B10	SetCtlID	0	4,4	Toolbox Ref. 3, ch. 28
+tool	2C10	CallCtlDefProc	4	4,2,4	Toolbox Ref. 3, ch. 28
+tool	2D10	NotifyCtls	0	2,2,4,4	Toolbox Ref. 3, ch. 28
+tool	2E10	GetCtlMoreFlags	2	4	Toolbox Ref. 3, ch. 28
+tool	2F10	SetCtlMoreFlags	0	2,4	Toolbox Ref. 3, ch. 28
+tool	3010	GetCtlHandleFromID	4	4,4	Toolbox Ref. 3, ch. 28
+tool	3110	NewControl2	4	4,2,4	Toolbox Ref. 3, ch. 28
+tool	3410	SetCtlParamPtr	0	4	Toolbox Ref. 3, ch. 28
+tool	3510	GetCtlParamPtr	4	-	Toolbox Ref. 3, ch. 28
+tool	3710	InvalCtls	0	4	Toolbox Ref. 3, ch. 28
+tool	3C10	SetCtlValueByID	0	2,4,4	System 6.0.1 Programmer's Ref., Control Manager
+tool	3D10	GetCtlValueByID	2	4,4	System 6.0.1 Programmer's Ref., Control Manager
+tool	3E10	InvalOneCtlByID	0	4,4	System 6.0.1 Programmer's Ref., Control Manager
+tool	3F10	HiliteCtlByID	0	2,4,4	System 6.0.1 Programmer's Ref., Control Manager
+tool	0111	LoaderInitialization	0	-	GS/OS Ref., ch. 8
+tool	0211	LoaderStartup	0	-	GS/OS Ref., ch. 8
+tool	0311	LoaderShutDown	0	-	GS/OS Ref., ch. 8
+tool	0411	LoaderVersion	2	-	GS/OS Ref., ch. 8
+tool	0511	LoaderReset	0	-	GS/OS Ref., ch. 8
+tool	0611	LoaderStatus	2	-	GS/OS Ref., ch. 8
+tool	0911	InitialLoad	10	2,4,2	GS/OS Ref., ch. 8
+tool	0A11	Restart	10	2	GS/OS Ref., ch. 8
+tool	0B11	LoadSegNum	4	2,2,2	GS/OS Ref., ch. 8
+tool	0C11	UnloadSegNum	0	2,2,2	GS/OS Ref., ch. 8
+tool	0D11	LoadSegName	10	2,4,4	GS/OS Ref., ch. 8
+tool	0E11	UnloadSeg	6	4	GS/OS Ref., ch. 8
+tool	1011	GetUserID	2	4	GS/OS Ref., ch. 8
+tool	1111	LGetPathname	4	2,2	GS/OS Ref., ch. 8
+tool	1211	UserShutDown	2	2,2	GS/OS Ref., ch. 8
+tool	1311	RenamePathname	0	4,4	GS/OS Ref., ch. 8
+tool	2011	InitialLoad2	10	2,4,2,2	GS/OS Ref., ch. 8
+tool	2111	GetUserID2	2	4	GS/OS Ref., ch. 8
+tool	2211	LGetPathname2	4	2,2	GS/OS Ref., ch. 8
+tool	0112	QDAuxBootInit	0	-	Toolbox Ref. 2, ch. 17
+tool	0212	QDAuxStartUp	0	-	Toolbox Ref. 2, ch. 17
+tool	0312	QDAuxShutDown	0	-	Toolbox Ref. 2, ch. 17
+tool	0412	QDAuxVersion	2	-	Toolbox Ref. 2, ch. 17
+tool	0512	QDAuxReset	0	-	Toolbox Ref. 2, ch. 17
+tool	0612	QDAuxStatus	2	-	Toolbox Ref. 2, ch. 17
+tool	0912	CopyPixels	0	4,4,4,4,2,4	Toolbox Ref. 2, ch. 17
+tool	0A12	WaitCursor	0	-	Toolbox Ref. 2, ch. 17
+tool	0B12	DrawIcon	0	4,2,2,2	Toolbox Ref. 2, ch. 17
+tool	0C12	SpecialRect	0	4,2,2	Toolbox Ref. 3, ch. 44
+tool	0113	PMBootInit	0	-	Toolbox Ref. 1, ch. 15
+tool	0213	PMStartUp	0	2,2	Toolbox Ref. 1, ch. 15
+tool	0313	PMShutDown	0	-	Toolbox Ref. 1, ch. 15
+tool	0413	PMVersion	2	-	Toolbox Ref. 1, ch. 15
+tool	0513	PMReset	0	-	Toolbox Ref. 1, ch. 15
+tool	0613	PMStatus	2	-	Toolbox Ref. 1, ch. 15
+tool	0913	PrDefault	0	4	Toolbox Ref. 1, ch. 15; Technical Note 35
+tool	0A13	PrValidate	2	4	Toolbox Ref. 1, ch. 15; Technical Note 35
+tool	0114	LEBootInit	0	-	Toolbox Ref. 1, ch. 10
+tool	0214	LEStartUp	0	2,2	Toolbox Ref. 1, ch. 10
+tool	0314	LEShutDown	0	-	Toolbox Ref. 1, ch. 10
+tool	0414	LEVersion	2	-	Toolbox Ref. 1, ch. 10
+tool	0514	LEReset	0	-	Toolbox Ref. 1, ch. 10
+tool	0614	LEStatus	2	-	Toolbox Ref. 1, ch. 10
+tool	0914	LENew	4	4,4,2	Toolbox Ref. 1, ch. 10
+tool	0A14	LEDispose	0	4	Toolbox Ref. 1, ch. 10
+tool	0B14	LESetText	0	4,2,4	Toolbox Ref. 1, ch. 10
+tool	0C14	LEIdle	0	4	Toolbox Ref. 1, ch. 10
+tool	0D14	LEClick	0	4,4	Toolbox Ref. 1, ch. 10
+tool	0E14	LESetSelect	0	2,2,4	Toolbox Ref. 1, ch. 10
+tool	0F14	LEActivate	0	4	Toolbox Ref. 1, ch. 10
+tool	1014	LEDeactivate	0	4	Toolbox Ref. 1, ch. 10
+tool	1114	LEKey	0	2,2,4	Toolbox Ref. 1, ch. 10
+tool	1214	LECut	0	4	Toolbox Ref. 1, ch. 10
+tool	1314	LECopy	0	4	Toolbox Ref. 1, ch. 10
+tool	1414	LEPaste	0	4	Toolbox Ref. 1, ch. 10
+tool	1514	LEDelete	0	4	Toolbox Ref. 1, ch. 10
+tool	1614	LEInsert	0	4,2,4	Toolbox Ref. 1, ch. 10
+tool	1714	LEUpdate	0	4	Toolbox Ref. 1, ch. 10
+tool	1814	LETextBox	0	4,2,4,2	Toolbox Ref. 1, ch. 10
+tool	1914	LEFromScrap	0	-	Toolbox Ref. 1, ch. 10
+tool	1A14	LEToScrap	0	-	Toolbox Ref. 1, ch. 10
+tool	1B14	LEScrapHandle	4	-	Toolbox Ref. 1, ch. 10
+tool	1C14	LEGetScrapLen	2	-	Toolbox Ref. 1, ch. 10
+tool	1D14	LESetScrapLen	0	2	Toolbox Ref. 1, ch. 10
+tool	1E14	LESetHilite	0	4,4	Toolbox Ref. 1, ch. 10
+tool	1F14	LESetCaret	0	4,4	Toolbox Ref. 1, ch. 10
+tool	2014	LETextBox2	0	4,2,4,2	Toolbox Ref. 1, ch. 10
+tool	2114	LESetJust	0	2,4	Toolbox Ref. 1, ch. 10
+tool	2214	LEGetTextHand	4	4	Toolbox Ref. 1, ch. 10
+tool	2314	LEGetTextLen	2	4	Toolbox Ref. 1, ch. 10
+tool	2514	LEClassifyKey	2	4	System 6.0.1 Programmer's Ref., LineEdit Tool Set
+tool	0115	DialogBootInit	0	-	Toolbox Ref. 1, ch. 6
+tool	0215	DialogStartUp	0	2	Toolbox Ref. 1, ch. 6
+tool	0315	DialogShutDown	0	-	Toolbox Ref. 1, ch. 6
+tool	0415	DialogVersion	2	-	Toolbox Ref. 1, ch. 6
+tool	0515	DialogReset	0	-	Toolbox Ref. 1, ch. 6
+tool	0615	DialogStatus	2	-	Toolbox Ref. 1, ch. 6
+tool	0915	ErrorSound	0	4	Toolbox Ref. 1, ch. 6
+tool	0A15	NewModalDialog	4	4,2,4	Toolbox Ref. 1, ch. 6
+tool	0B15	NewModelessDialog	4	4,4,4,2,4,4	Toolbox Ref. 1, ch. 6
+tool	0C15	CloseDialog	0	4	Toolbox Ref. 1, ch. 6
+tool	0D15	NewDItem	0	4,2,4,2,4,2,2,4	Toolbox Ref. 1, ch. 6
+tool	0E15	RemoveDItem	0	4,2	Toolbox Ref. 1, ch. 6
+tool	0F15	ModalDialog	2	4	Toolbox Ref. 1, ch. 6
+tool	1015	IsDialogEvent	2	4	Toolbox Ref. 1, ch. 6
+tool	1115	DialogSelect	2	4,4,4	Toolbox Ref. 1, ch. 6
+tool	1215	DlgCut	0	4	Toolbox Ref. 1, ch. 6
+tool	1315	DlgCopy	0	4	Toolbox Ref. 1, ch. 6
+tool	1415	DlgPaste	0	4	Toolbox Ref. 1, ch. 6
+tool	1515	DlgDelete	0	4	Toolbox Ref. 1, ch. 6
+tool	1615	DrawDialog	0	4	Toolbox Ref. 1, ch. 6
+tool	1715	Alert	2	4,4	Toolbox Ref. 1, ch. 6
+tool	1815	StopAlert	2	4,4	Toolbox Ref. 1, ch. 6
+tool	1915	NoteAlert	2	4,4	Toolbox Ref. 1, ch. 6
+tool	1A15	CautionAlert	2	4,4	Toolbox Ref. 1, ch. 6
+tool	1B15	ParamText	0	4,4,4,4	Toolbox Ref. 1, ch. 6
+tool	1C15	SetDAFont	0	4	Toolbox Ref. 1, ch. 6
+tool	1E15	GetControlDItem	4	4,2	Toolbox Ref. 1, ch. 6
+tool	1F15	GetIText	0	4,2,4	Toolbox Ref. 1, ch. 6
+tool	2015	SetIText	0	4,2,4	Toolbox Ref. 1, ch. 6
+tool	2115	SelectIText	0	4,2,2,2	Toolbox Ref. 1, ch. 6
+tool	2215	HideDItem	0	4,2	Toolbox Ref. 1, ch. 6
+tool	2315	ShowDItem	0	4,2	Toolbox Ref. 1, ch. 6
+tool	2415	FindDItem	2	4,4	Toolbox Ref. 1, ch. 6
+tool	2515	UpdateDialog	0	4,4	Toolbox Ref. 1, ch. 6
+tool	2615	GetDItemType	2	4,2	Toolbox Ref. 1, ch. 6
+tool	2715	SetDItemType	0	2,4,2	Toolbox Ref. 1, ch. 6
+tool	2815	GetDItemBox	0	4,2,4	Toolbox Ref. 1, ch. 6
+tool	2915	SetDItemBox	0	4,2,4	Toolbox Ref. 1, ch. 6
+tool	2A15	GetFirstDItem	2	4	Toolbox Ref. 1, ch. 6
+tool	2B15	GetNextDItem	2	4,2	Toolbox Ref. 1, ch. 6
+tool	2C15	ModalDialog2	4	4	Toolbox Ref. 1, ch. 6
+tool	2E15	GetDItemValue	2	4,2	Toolbox Ref. 1, ch. 6
+tool	2F15	SetDItemValue	0	2,4,2	Toolbox Ref. 1, ch. 6
+tool	3215	GetNewModalDialog	4	4	Toolbox Ref. 1, ch. 6
+tool	3315	GetNewDItem	0	4,4	Toolbox Ref. 1, ch. 6
+tool	3415	GetAlertStage	2	-	Toolbox Ref. 1, ch. 6
+tool	3515	ResetAlertStage	0	-	Toolbox Ref. 1, ch. 6
+tool	3615	DefaultFilter	2	4,4,4	Toolbox Ref. 1, ch. 6
+tool	3715	GetDefButton	2	4	Toolbox Ref. 1, ch. 6
+tool	3815	SetDefButton	0	2,4	Toolbox Ref. 1, ch. 6
+tool	3915	DisableDItem	0	4,2	Toolbox Ref. 1, ch. 6
+tool	3A15	EnableDItem	0	4,2	Toolbox Ref. 1, ch. 6
+tool	0116	ScrapBootInit	0	-	Toolbox Ref. 2, ch. 20
+tool	0216	ScrapStartUp	0	-	Toolbox Ref. 2, ch. 20
+tool	0316	ScrapShutDown	0	-	Toolbox Ref. 2, ch. 20
+tool	0416	ScrapVersion	2	-	Toolbox Ref. 2, ch. 20
+tool	0516	ScrapReset	0	-	Toolbox Ref. 2, ch. 20
+tool	0616	ScrapStatus	2	-	Toolbox Ref. 2, ch. 20
+tool	0916	UnloadScrap	0	-	Toolbox Ref. 2, ch. 20
+tool	0A16	LoadScrap	0	-	Toolbox Ref. 2, ch. 20
+tool	0B16	ZeroScrap	0	-	Toolbox Ref. 2, ch. 20
+tool	0C16	PutScrap	0	4,2,4	Toolbox Ref. 2, ch. 20
+tool	0D16	GetScrap	0	4,2	Toolbox Ref. 2, ch. 20
+tool	0E16	GetScrapHandle	4	2	Toolbox Ref. 2, ch. 20
+tool	0F16	GetScrapSize	4	2	Toolbox Ref. 2, ch. 20
+tool	1016	GetScrapPath	4	-	Toolbox Ref. 2, ch. 20
+tool	1116	SetScrapPath	0	4	Toolbox Ref. 2, ch. 20
+tool	1216	GetScrapCount	2	-	Toolbox Ref. 2, ch. 20
+tool	1316	GetScrapState	2	-	Toolbox Ref. 2, ch. 20
+tool	0117	SFBootInit	0	-	Toolbox Ref. 2, ch. 22
+tool	0217	SFStartUp	0	2,2	Toolbox Ref. 2, ch. 22
+tool	0317	SFShutDown	0	-	Toolbox Ref. 2, ch. 22
+tool	0417	SFVersion	2	-	Toolbox Ref. 2, ch. 22
+tool	0517	SFReset	0	-	Toolbox Ref. 2, ch. 22
+tool	0617	SFStatus	2	-	Toolbox Ref. 2, ch. 22
+tool	0917	SFGetFile	0	2,2,4,4,4,4	Toolbox Ref. 2, ch. 22
+tool	0A17	SFPutFile	0	2,2,4,4,2,4	Toolbox Ref. 2, ch. 22
+tool	0B17	SFPGetFile	0	2,2,4,4,4,4,4,4	Toolbox Ref. 2, ch. 22
+tool	0C17	SFPPutFile	0	2,2,4,4,2,4,4,4	Toolbox Ref. 2, ch. 22
+tool	0D17	SFAllCaps	0	2	Toolbox Ref. 2, ch. 22
+tool	0E17	SFGetFile2	0	2,2,2,4,4,4,4	Toolbox Ref. 3, ch. 48
+tool	0F17	SFPutFile2	0	2,2,2,4,2,4,4	Toolbox Ref. 3, ch. 48
+tool	1017	SFPGetFile2	0	2,2,4,2,4,4,4,4,4,4	Toolbox Ref. 3, ch. 48
+tool	1117	SFPPutFile2	0	2,2,4,2,4,2,4,4,4,4	Toolbox Ref. 3, ch. 48
+tool	1217	SFShowInvisible	2	2	Toolbox Ref. 3, ch. 48
+tool	1317	SFReScan	0	4,4	Toolbox Ref. 3, ch. 48
+tool	1417	SFMultiGet2	0	2,2,2,4,4,4,4	Toolbox Ref. 3, ch. 48
+tool	1517	SFPMultiGet2	0	2,2,4,2,4,4,4,4,4,4	Toolbox Ref. 3, ch. 48
+tool	0119	NSBootInit	0	-	Toolbox Ref. 3, ch. 41
+tool	0219	NSStartUp	0	2,4	Toolbox Ref. 3, ch. 41
+tool	0319	NSShutDown	0	-	Toolbox Ref. 3, ch. 41
+tool	0419	NSVersion	2	-	Toolbox Ref. 3, ch. 41
+tool	0519	NSReset	0	-	Toolbox Ref. 3, ch. 41
+tool	0619	NSStatus	2	-	Toolbox Ref. 3, ch. 41
+tool	0919	AllocGen	2	2	Toolbox Ref. 3, ch. 41
+tool	0A19	DeallocGen	0	2	Toolbox Ref. 3, ch. 41
+tool	0B19	NoteOn	0	2,2,2,4	Toolbox Ref. 3, ch. 41
+tool	0C19	NoteOff	0	2,2	Toolbox Ref. 3, ch. 41
+tool	0D19	AllNotesOff	0	-	Toolbox Ref. 3, ch. 41
+tool	0E19	NSSetUpdateRate	2	2	Toolbox Ref. 3, ch. 41
+tool	0F19	NSSetUserUpdateRtn	4	4	Toolbox Ref. 3, ch. 41
+tool	011A	SeqBootInit	0	-	Toolbox Ref. 3, ch. 40
+tool	021A	SeqStartUp	0	2,2,2,2	Toolbox Ref. 3, ch. 40
+tool	031A	SeqShutDown	0	-	Toolbox Ref. 3, ch. 40
+tool	041A	SeqVersion	2	-	Toolbox Ref. 3, ch. 40
+tool	051A	SeqReset	0	-	Toolbox Ref. 3, ch. 40
+tool	061A	SeqStatus	2	-	Toolbox Ref. 3, ch. 40
+tool	091A	SetIncr	0	2	Toolbox Ref. 3, ch. 40
+tool	0A1A	ClearIncr	2	-	Toolbox Ref. 3, ch. 40
+tool	0B1A	GetTimer	2	-	Toolbox Ref. 3, ch. 40
+tool	0C1A	GetLoc	6	-	Toolbox Ref. 3, ch. 40
+tool	0D1A	SeqAllNotesOff	0	-	Toolbox Ref. 3, ch. 40
+tool	0E1A	SetTrkInfo	0	2,2,2	Toolbox Ref. 3, ch. 40
+tool	0F1A	StartSeq	0	4,4,4	Toolbox Ref. 3, ch. 40
+tool	101A	StepSeq	0	-	Toolbox Ref. 3, ch. 40
+tool	111A	StopSeq	0	2	Toolbox Ref. 3, ch. 40
+tool	121A	SetInstTable	0	4	Toolbox Ref. 3, ch. 40
+tool	131A	StartInts	0	-	Toolbox Ref. 3, ch. 40
+tool	141A	StopInts	0	-	Toolbox Ref. 3, ch. 40
+tool	151A	StartSeqRel	0	4,4,4	Toolbox Ref. 3, ch. 40
+tool	011B	FMBootInit	0	-	Toolbox Ref. 1, ch. 8
+tool	021B	FMStartUp	0	2,2	Toolbox Ref. 1, ch. 8
+tool	031B	FMShutDown	0	-	Toolbox Ref. 1, ch. 8
+tool	041B	FMVersion	2	-	Toolbox Ref. 1, ch. 8
+tool	051B	FMReset	0	-	Toolbox Ref. 1, ch. 8
+tool	061B	FMStatus	2	-	Toolbox Ref. 1, ch. 8
+tool	091B	CountFamilies	2	2	Toolbox Ref. 1, ch. 8
+tool	0A1B	FindFamily	2	2,2,4	Toolbox Ref. 1, ch. 8
+tool	0B1B	GetFamInfo	2	2,4	Toolbox Ref. 1, ch. 8
+tool	0C1B	GetFamNum	2	4	Toolbox Ref. 1, ch. 8
+tool	0D1B	AddFamily	0	2,4	Toolbox Ref. 1, ch. 8
+tool	0E1B	InstallFont	0	4,2	Toolbox Ref. 1, ch. 8
+tool	0F1B	SetPurgeStat	0	4,2	Toolbox Ref. 1, ch. 8
+tool	101B	CountFonts	2	4,2	Toolbox Ref. 1, ch. 8
+tool	111B	FindFontStats	0	4,2,2,4	Toolbox Ref. 1, ch. 8
+tool	121B	LoadFont	0	4,2,2,4	Toolbox Ref. 1, ch. 8
+tool	131B	LoadSysFont	0	-	Toolbox Ref. 1, ch. 8
+tool	141B	AddFontVar	0	4,2	Toolbox Ref. 1, ch. 8
+tool	151B	FixFontMenu	0	2,2,2	Toolbox Ref. 1, ch. 8
+tool	171B	ItemID2FamNum	2	2	Toolbox Ref. 1, ch. 8
+tool	181B	FMSetSysFont	0	4	Toolbox Ref. 1, ch. 8
+tool	191B	FMGetSysFID	4	-	Toolbox Ref. 1, ch. 8
+tool	1A1B	FMGetCurFID	4	-	Toolbox Ref. 1, ch. 8
+tool	1B1B	FamNum2ItemID	2	2	Toolbox Ref. 1, ch. 8
+tool	1C1B	InstallWithStats	0	4,2,4	Toolbox Ref. 3, ch. 32
+tool	011C	ListBootInit	0	-	Toolbox Ref. 1, ch. 11
+tool	021C	ListStartUp	0	-	Toolbox Ref. 1, ch. 11
+tool	031C	ListShutDown	0	-	Toolbox Ref. 1, ch. 11
+tool	041C	ListVersion	2	-	Toolbox Ref. 1, ch. 11
+tool	051C	ListReset	0	-	Toolbox Ref. 1, ch. 11
+tool	061C	ListStatus	2	-	Toolbox Ref. 1, ch. 11
+tool	091C	CreateList	4	4,4	Toolbox Ref. 1, ch. 11
+tool	0A1C	SortList	0	4,4	Toolbox Ref. 1, ch. 11
+tool	0B1C	NextMember	4	4,4	Toolbox Ref. 1, ch. 11
+tool	0C1C	DrawMember	0	4,4	Toolbox Ref. 1, ch. 11
+tool	0D1C	SelectMember	0	4,4	Toolbox Ref. 1, ch. 11
+tool	0E1C	GetListDefProc	4	-	Toolbox Ref. 1, ch. 11
+tool	0F1C	ResetMember	4	4	Toolbox Ref. 1, ch. 11
+tool	101C	NewList	0	4,4	Toolbox Ref. 1, ch. 11
+tool	111C	DrawMember2	0	2,4	Toolbox Ref. 3, ch. 35
+tool	121C	NextMember2	2	2,4	Toolbox Ref. 3, ch. 35
+tool	131C	ResetMember2	2	4	Toolbox Ref. 3, ch. 35
+tool	141C	SelectMember2	0	2,4	Toolbox Ref. 3, ch. 35
+tool	151C	SortList2	0	4,4	Toolbox Ref. 3, ch. 35
+tool	161C	NewList2	0	4,2,4,2,2,4	Toolbox Ref. 3, ch. 35
+tool	011D	ACEBootInit	0	-	Toolbox Ref. 3, ch. 27
+tool	021D	ACEStartUp	0	2	Toolbox Ref. 3, ch. 27
+tool	031D	ACEShutDown	0	-	Toolbox Ref. 3, ch. 27
+tool	041D	ACEVersion	2	-	Toolbox Ref. 3, ch. 27
+tool	051D	ACEReset	0	-	Toolbox Ref. 3, ch. 27
+tool	061D	ACEStatus	2	-	Toolbox Ref. 3, ch. 27
+tool	071D	ACEInfo	4	2	Toolbox Ref. 3, ch. 27
+tool	091D	ACECompress	0	4,4,4,4,2,2	Toolbox Ref. 3, ch. 27
+tool	0A1D	ACEExpand	0	4,4,4,4,2,2	Toolbox Ref. 3, ch. 27
+tool	0B1D	ACECompBegin	0	-	Toolbox Ref. 3, ch. 27
+tool	0C1D	ACEExpBegin	0	-	Toolbox Ref. 3, ch. 27
+tool	011E	ResourceBootInit	0	-	Toolbox Ref. 3, ch. 45
+tool	021E	ResourceStartUp	0	2	Toolbox Ref. 3, ch. 45
+tool	031E	ResourceShutDown	0	-	Toolbox Ref. 3, ch. 45
+tool	041E	ResourceVersion	2	-	Toolbox Ref. 3, ch. 45
+tool	051E	ResourceReset	0	-	Toolbox Ref. 3, ch. 45
+tool	061E	ResourceStatus	2	-	Toolbox Ref. 3, ch. 45
+tool	091E	CreateResourceFile	0	4,2,2,4	Toolbox Ref. 3, ch. 45
+tool	0A1E	OpenResourceFile	2	2,4,4	Toolbox Ref. 3, ch. 45
+tool	0B1E	CloseResourceFile	0	2	Toolbox Ref. 3, ch. 45
+tool	0C1E	AddResource	0	4,2,2,4	Toolbox Ref. 3, ch. 45
+tool	0D1E	UpdateResourceFile	0	2	Toolbox Ref. 3, ch. 45
+tool	0E1E	LoadResource	4	2,4	Toolbox Ref. 3, ch. 45
+tool	0F1E	RemoveResource	0	2,4	Toolbox Ref. 3, ch. 45
+tool	101E	MarkResourceChange	0	2,2,4	Toolbox Ref. 3, ch. 45
+tool	111E	SetCurResourceFile	0	2	Toolbox Ref. 3, ch. 45
+tool	121E	GetCurResourceFile	2	-	Toolbox Ref. 3, ch. 45
+tool	131E	SetCurResourceApp	0	2	Toolbox Ref. 3, ch. 45
+tool	141E	GetCurResourceApp	2	-	Toolbox Ref. 3, ch. 45
+tool	151E	HomeResourceFile	2	2,4	Toolbox Ref. 3, ch. 45
+tool	161E	WriteResource	0	2,4	Toolbox Ref. 3, ch. 45
+tool	171E	ReleaseResource	0	2,2,4	Toolbox Ref. 3, ch. 45
+tool	181E	DetachResource	0	2,4	Toolbox Ref. 3, ch. 45
+tool	191E	UniqueResourceID	4	2,2	Toolbox Ref. 3, ch. 45
+tool	1A1E	SetResourceID	0	4,2,4	Toolbox Ref. 3, ch. 45
+tool	1B1E	GetResourceAttr	2	2,4	Toolbox Ref. 3, ch. 45
+tool	1C1E	SetResourceAttr	0	2,2,4	Toolbox Ref. 3, ch. 45
+tool	1D1E	GetResourceSize	4	2,4	Toolbox Ref. 3, ch. 45
+tool	1E1E	MatchResourceHandle	0	4,4	Toolbox Ref. 3, ch. 45
+tool	1F1E	GetOpenFileRefNum	2	2	Toolbox Ref. 3, ch. 45
+tool	201E	CountTypes	2	-	Toolbox Ref. 3, ch. 45
+tool	211E	GetIndType	2	2	Toolbox Ref. 3, ch. 45
+tool	221E	CountResources	4	2	Toolbox Ref. 3, ch. 45
+tool	231E	GetIndResource	4	2,4	Toolbox Ref. 3, ch. 45
+tool	241E	SetResourceLoad	2	2	Toolbox Ref. 3, ch. 45
+tool	251E	SetResourceFileDepth	2	2	Toolbox Ref. 3, ch. 45
+tool	261E	GetMapHandle	4	2	Toolbox Ref. 3, ch. 45
+tool	271E	LoadAbsResource	4	4,4,2,4	Toolbox Ref. 3, ch. 45
+tool	281E	ResourceConverter	0	4,2,2	Toolbox Ref. 3, ch. 45
+tool	2E1E	OpenResourceFileByID	2	2,2	System 6.0.1 Prog. Ref., ch. 1
+tool	2F1E	CompactResourceFile	0	2,2	System 6.0.1 Prog. Ref., ch. 1
+tool	0120	MidiBootInit	0	-	Toolbox Ref. 3, ch. 38
+tool	0220	MidiStartUp	0	2,2	Toolbox Ref. 3, ch. 38
+tool	0320	MidiShutDown	0	-	Toolbox Ref. 3, ch. 38
+tool	0420	MidiVersion	2	-	Toolbox Ref. 3, ch. 38
+tool	0520	MidiReset	0	-	Toolbox Ref. 3, ch. 38
+tool	0620	MidiStatus	2	-	Toolbox Ref. 3, ch. 38
+tool	0920	MidiControl	0	2,4	Toolbox Ref. 3, ch. 38
+tool	0A20	MidiDevice	0	2,4	Toolbox Ref. 3, ch. 38
+tool	0B20	MidiClock	0	2,4	Toolbox Ref. 3, ch. 38
+tool	0C20	MidiInfo	4	2	Toolbox Ref. 3, ch. 38
+tool	0D20	MidiReadPacket	2	4,2	Toolbox Ref. 3, ch. 38
+tool	0E20	MidiWritePacket	2	4	Toolbox Ref. 3, ch. 38
+tool	0122	TEBootInit	0	-	Toolbox Ref. 3, ch. 49
+tool	0222	TEStartUp	0	2,2	Toolbox Ref. 3, ch. 49
+tool	0322	TEShutDown	0	-	Toolbox Ref. 3, ch. 49
+tool	0422	TEVersion	2	-	Toolbox Ref. 3, ch. 49
+tool	0522	TEReset	0	-	Toolbox Ref. 3, ch. 49
+tool	0622	TEStatus	2	-	Toolbox Ref. 3, ch. 49
+tool	0922	TENew	4	4	Toolbox Ref. 3, ch. 49
+tool	0A22	TEKill	0	4	Toolbox Ref. 3, ch. 49
+tool	0B22	TESetText	0	2,4,4,2,4,4	Toolbox Ref. 3, ch. 49
+tool	0C22	TEGetText	4	2,4,4,2,4,4	Toolbox Ref. 3, ch. 49
+tool	0D22	TEGetTextInfo	0	4,2,4	Toolbox Ref. 3, ch. 49
+tool	0E22	TEIdle	0	4	Toolbox Ref. 3, ch. 49
+tool	0F22	TEActivate	0	4	Toolbox Ref. 3, ch. 49
+tool	1022	TEDeactivate	0	4	Toolbox Ref. 3, ch. 49
+tool	1122	TEClick	0	4,4	Toolbox Ref. 3, ch. 49
+tool	1222	TEUpdate	0	4	Toolbox Ref. 3, ch. 49
+tool	1322	TEPaintText	4	4,4,4,2,4	Toolbox Ref. 3, ch. 49
+tool	1422	TEKey	0	4,4	Toolbox Ref. 3, ch. 49
+tool	1622	TECut	0	4	Toolbox Ref. 3, ch. 49
+tool	1722	TECopy	0	4	Toolbox Ref. 3, ch. 49
+tool	1822	TEPaste	0	4	Toolbox Ref. 3, ch. 49
+tool	1922	TEClear	0	4	Toolbox Ref. 3, ch. 49
+tool	1A22	TEInsert	0	2,4,4,2,4,4	Toolbox Ref. 3, ch. 49
+tool	1B22	TEReplace	0	2,4,4,2,4,4	Toolbox Ref. 3, ch. 49
+tool	1C22	TEGetSelection	0	4,4,4	Toolbox Ref. 3, ch. 49
+tool	1D22	TESetSelection	0	4,4,4	Toolbox Ref. 3, ch. 49
+tool	1E22	TEGetSelectionStyle	2	4,4,4	Toolbox Ref. 3, ch. 49
+tool	1F22	TEStyleChange	0	2,4,4	Toolbox Ref. 3, ch. 49
+tool	2022	TEOffsetToPoint	0	4,4,4,4	Toolbox Ref. 3, ch. 49
+tool	2122	TEPointToOffset	4	4,4,4	Toolbox Ref. 3, ch. 49
+tool	2222	TEGetDefProc	4	-	Toolbox Ref. 3, ch. 49
+tool	2322	TEGetRuler	0	2,4,4	Toolbox Ref. 3, ch. 49
+tool	2422	TESetRuler	0	2,4,4	Toolbox Ref. 3, ch. 49
+tool	2522	TEScroll	0	2,4,4,4	Toolbox Ref. 3, ch. 49
+tool	2622	TEGetInternalProc	4	-	Toolbox Ref. 3, ch. 49
+tool	2722	TEGetLastError	2	2,4	Toolbox Ref. 3, ch. 49
+tool	2822	TECompactRecord	0	4	Toolbox Ref. 3, ch. 49
+tool	0132	Speech32BootInit	0	-	Toolbox Ref. 2, table A-3
+tool	0232	Speech32StartUp	0	-	observed; see iigs_speech_tools.c
+tool	0332	Speech32ShutDown	0	-	Toolbox Ref. 2, table A-3
+tool	0432	Speech32Version	2	-	Toolbox Ref. 2, table A-3
+tool	0532	Speech32Reset	0	-	Toolbox Ref. 2, table A-3
+tool	0632	Speech32Status	2	-	Toolbox Ref. 2, table A-3
+tool	0932	Speech32Speak	0	2,2,2,4	observed; see iigs_speech_tools.c
+tool	0133	Speech33BootInit	0	-	Toolbox Ref. 2, table A-3
+tool	0233	Speech33StartUp	0	-	observed; see iigs_speech_tools.c
+tool	0333	Speech33ShutDown	0	-	Toolbox Ref. 2, table A-3
+tool	0433	Speech33Version	2	-	Toolbox Ref. 2, table A-3
+tool	0533	Speech33Reset	0	-	Toolbox Ref. 2, table A-3
+tool	0633	Speech33Status	2	-	Toolbox Ref. 2, table A-3
+tool	0933	Speech33Speak	0	2,2,2,4	observed; see iigs_speech_tools.c
+os	0001	CREATE	0	4,2,2,4,2,2,2	GS/OS Ref., app. A, p. 369
+os	0002	DESTROY	0	4	GS/OS Ref., app. A, p. 374
+os	0004	CHANGE_PATH	0	4,4	GS/OS Ref., app. A, p. 365
+os	0005	SET_FILE_INFO	0	4,2,2,4,2,2,2,2,2	GS/OS Ref., app. A, p. 404
+os	0006	GET_FILE_INFO	0	4,2,2,4,2,2,2,2,2,4	GS/OS Ref., app. A, p. 389
+os	0008	VOLUME	0	4,4,4,4,2	GS/OS Ref., app. A, p. 409
+os	0009	SET_PREFIX	0	2,4	GS/OS Ref., app. A, p. 408
+os	000A	GET_PREFIX	0	2,4	GS/OS Ref., app. A, p. 394
+os	000B	CLEAR_BACKUP_BIT	0	4	GS/OS Ref., app. A, p. 367
+os	000E	EXPAND_PATH	0	4,4,2	GS/OS Ref., app. A, p. 378
+os	0010	OPEN	0	2,4,4	GS/OS Ref., app. A, p. 397
+os	0011	NEWLINE	0	2,2,2	GS/OS Ref., app. A, p. 396
+os	0012	READ	0	2,4,4,4	GS/OS Ref., app. A, p. 400
+os	0013	WRITE	0	2,4,4,4	GS/OS Ref., app. A, p. 411
+os	0014	CLOSE	0	2	GS/OS Ref., app. A, p. 368
+os	0015	FLUSH	0	2	GS/OS Ref., app. A, p. 379
+os	0016	SET_MARK	0	2,4	GS/OS Ref., app. A, p. 407
+os	0017	GET_MARK	0	2,4	GS/OS Ref., app. A, p. 392
+os	0018	SET_EOF	0	2,4	GS/OS Ref., app. A, p. 403
+os	0019	GET_EOF	0	2,4	GS/OS Ref., app. A, p. 388
+os	001A	SET_LEVEL	0	2	GS/OS Ref., app. A, p. 406
+os	001B	GET_LEVEL	0	2	GS/OS Ref., app. A, p. 392
+os	001C	GET_DIR_ENTRY	0	2,2,2,2,4,2,2,4,4,8,8,2,4,2	GS/OS Ref., app. A, p. 384
+os	0020	GET_DEV_NUM	0	4,2	GS/OS Ref., app. A, p. 383
+os	0021	GET_LAST_DEV	0	2	GS/OS Ref., app. A, p. 391
+os	0022	READ_BLOCK	0	2,4,4	GS/OS Ref., app. A, p. 402
+os	0023	WRITE_BLOCK	0	2,4,4	GS/OS Ref., app. A, p. 412
+os	0024	FORMAT	0	4,4,2	GS/OS Ref., app. A, p. 380
+os	0025	ERASE_DISK	0	4,4,2	GS/OS Ref., app. A, p. 376
+os	0027	GET_NAME	0	4	GS/OS Ref., app. A, p. 393
+os	0028	GET_BOOT_VOL	0	4	GS/OS Ref., app. A, p. 382
+os	0029	QUIT	0	4,2	GS/OS Ref., app. A, p. 399
+os	002A	GET_VERSION	0	2	GS/OS Ref., app. A, p. 395
+os	002C	D_INFO	0	2,4	GS/OS Ref., app. A, p. 375
+os	0031	ALLOC_INTERRUPT	0	2,4	GS/OS Ref., app. A, p. 364
+os	0032	DEALLOC_INTERRUPT	0	2	GS/OS Ref., app. A, p. 373
+os	2001	Create	0	4,2,2,4,2,4,4	GS/OS Ref., ch. 7, p. 102
+os	2002	Destroy	0	4	GS/OS Ref., ch. 7, p. 117
+os	2003	OSShutdown	0	2	GS/OS Ref., ch. 7, p. 177
+os	2004	ChangePath	0	4,4	GS/OS Ref., ch. 7, p. 98
+os	2005	SetFileInfo	0	4,2,2,4,2,8,8,4,4,4,4,4	GS/OS Ref., ch. 7, p. 185
+os	2006	GetFileInfo	0	4,2,2,4,2,8,8,4,4,4,4,4	GS/OS Ref., ch. 7, p. 154
+os	2008	Volume	0	4,4,4,4,2,2	GS/OS Ref., ch. 7, p. 195
+os	2009	SetPrefix	0	2,4	GS/OS Ref., ch. 7, p. 191
+os	200A	GetPrefix	0	2,4	GS/OS Ref., ch. 7, p. 163
+os	200B	ClearBackupBit	0	4	GS/OS Ref., ch. 7, p. 100
+os	200C	SetSysPrefs	0	2	GS/OS Ref., ch. 7, p. 192
+os	200D	Null	0	-	GS/OS Ref., ch. 7, p. 172
+os	200E	ExpandPath	0	4,4,2	GS/OS Ref., ch. 7, p. 140
+os	200F	GetSysPrefs	0	2	GS/OS Ref., ch. 7, p. 168
+os	2010	Open	0	2,4,2,2,2,2,4,2,8,8,4,4,4,4,4	GS/OS Ref., ch. 7, p. 173
+os	2011	NewLine	0	2,2,2,4	GS/OS Ref., ch. 7, p. 170
+os	2012	Read	0	2,4,4,4,2	GS/OS Ref., ch. 7, p. 180
+os	2013	Write	0	2,4,4,4,2	GS/OS Ref., ch. 7, p. 197
+os	2014	Close	0	2	GS/OS Ref., ch. 7, p. 101
+os	2015	Flush	0	2,2	GS/OS Ref., ch. 7, p. 142; GS/OS Tech Note 13
+os	2016	SetMark	0	2,2,4	GS/OS Ref., ch. 7, p. 190
+os	2017	GetMark	0	2,4	GS/OS Ref., ch. 7, p. 161
+os	2018	SetEOF	0	2,2,4	GS/OS Ref., ch. 7, p. 184
+os	2019	GetEOF	0	2,4	GS/OS Ref., ch. 7, p. 153
+os	201A	SetLevel	0	2,2	GS/OS Ref., ch. 7, p. 189; GS/OS Tech Note 13
+os	201B	GetLevel	0	2,2	GS/OS Ref., ch. 7, p. 161; GS/OS Tech Note 13
+os	201C	GetDirEntry	0	2,2,2,2,4,2,2,4,4,8,8,2,4,2,4,4,4	GS/OS Ref., ch. 7, p. 148
+os	201D	BeginSession	0	-	GS/OS Ref., ch. 7, p. 96
+os	201E	EndSession	0	-	GS/OS Ref., ch. 7, p. 137
+os	201F	SessionStatus	0	2	GS/OS Ref., ch. 7, p. 183
+os	2020	GetDevNumber	0	4,2	GS/OS Ref., ch. 7, p. 147
+os	2024	Format	0	4,4,2,2	GS/OS Ref., ch. 7, p. 143
+os	2025	EraseDisk	0	4,4,2,2	GS/OS Ref., ch. 7, p. 138
+os	2026	ResetCache	0	-	GS/OS Ref., ch. 7, p. 182
+os	2027	GetName	0	4	GS/OS Ref., ch. 7, p. 162
+os	2028	GetBootVol	0	4	GS/OS Ref., ch. 7, p. 146
+os	2029	Quit	0	4,2	GS/OS Ref., ch. 7, p. 178
+os	202A	GetVersion	0	2	GS/OS Ref., ch. 7, p. 169
+os	202B	GetFSTInfo	0	2,2,4,2,2,2,4,4	GS/OS Ref., ch. 7, p. 158
+os	202C	DInfo	0	2,4,2,4,2,2,2,2,2,2,4	GS/OS Ref., ch. 7, p. 119
+os	202D	DStatus	0	2,2,4,4,4	GS/OS Ref., ch. 7, p. 126
+os	202E	DControl	0	2,2,4,4,4	GS/OS Ref., ch. 7, p. 106
+os	202F	DRead	0	2,4,4,4,2,4	GS/OS Ref., ch. 7, p. 123
+os	2030	DWrite	0	2,4,4,4,2,4	GS/OS Ref., ch. 7, p. 135
+os	2031	BindInt	0	2,2,4	GS/OS Ref., ch. 7, p. 97
+os	2032	UnbindInt	0	2	GS/OS Ref., ch. 7, p. 194
+os	2033	FSTSpecific	0	2,2,2	GS/OS Ref., ch. 7, p. 145; ch. 12, p. 294
+os	2034	AddNotifyProc	0	4	GS/OS Ref., ch. 7, p. 95
+os	2035	DelNotifyProc	0	4	GS/OS Ref., ch. 7, p. 116
+os	2036	DRename	0	2,4	GS/OS Ref., ch. 7, p. 125
+os	2037	GetStdRefNum	0	2,2	GS/OS Ref., ch. 7, p. 167
+os	2038	GetRefNum	0	4,2,2,2,2,2	GS/OS Ref., ch. 7, p. 165
+os	2039	GetRefInfo	0	2,2,4	GS/OS Ref., ch. 7, p. 164

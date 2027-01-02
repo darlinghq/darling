@@ -8,11 +8,21 @@
 #include <string.h>
 
 #include "classic_blocks.h"
+#include "classic_glue.h"
 #include "classic_internal.h"
 #include "classic_mem.h"
 #include "classic_zone.h"
 
 static struct classic_mem *installed;
+
+/* A window's storage is the program's own block. The trap glue names Darling's window by it in every pointer argument; the Memory
+   Manager's calls are about the block. */
+static void *own_block(void *p)
+{
+	void *storage = classic_alias_count ? classic_alias_storage(p) : NULL;
+
+	return storage != NULL ? storage : p;
+}
 
 void classic_mem_install(struct classic_mem *m)
 {
@@ -87,6 +97,8 @@ enum classic_status classic_mem_init(struct classic_mem *m, const struct classic
 	classic_LMSetTheZone(lm, m->the_zone);
 	classic_put32(sys + CLASSIC_ZONE_BKLIM, guest(m, sys) + CLASSIC_SYSHEAP_FREE);
 	classic_put32(sys + CLASSIC_ZONE_ZCBFREE, CLASSIC_SYSHEAP_FREE);
+	classic_put16(app + CLASSIC_ZONE_MOREMAST, CLASSIC_ZONE_MASTERS);
+	classic_put16(sys + CLASSIC_ZONE_MOREMAST, CLASSIC_ZONE_MASTERS);
 	sync_zone(m);
 	return CLASSIC_OK;
 }
@@ -115,6 +127,7 @@ enum classic_status classic_mem_init_zone(struct classic_mem *m, const struct cl
 		memset(m, 0, sizeof *m);
 		return classic_fail(err, CLASSIC_ERR_HOST, "could not allocate the zone records");
 	}
+	classic_zone_set_record(m->zone, app);
 	m->app_zone = cg_host(env, app);
 	m->sys_zone = cg_host(env, sys);
 	m->the_zone = app;
@@ -123,6 +136,8 @@ enum classic_status classic_mem_init_zone(struct classic_mem *m, const struct cl
 	classic_LMSetTheZone(lm, app);
 	classic_put32(m->sys_zone + CLASSIC_ZONE_BKLIM, sys + CLASSIC_SYSHEAP_FREE);
 	classic_put32(m->sys_zone + CLASSIC_ZONE_ZCBFREE, CLASSIC_SYSHEAP_FREE);
+	classic_put16(m->app_zone + CLASSIC_ZONE_MOREMAST, CLASSIC_ZONE_MASTERS);
+	classic_put16(m->sys_zone + CLASSIC_ZONE_MOREMAST, CLASSIC_ZONE_MASTERS);
 	sync_zone(m);
 	classic_zone_publish(m->zone);
 	return CLASSIC_OK;
@@ -132,8 +147,13 @@ void classic_mem_free(struct classic_mem *m)
 {
 	if (m->zone) {
 		classic_reshandles_free(&m->rh);
-		if (m->records)
-			classic_zone_free(m->records);
+		while (m->records) {
+			struct classic_records *r = m->records;
+
+			m->records = r->next;
+			classic_zone_free(&r->zone);
+			free(r);
+		}
 		classic_zone_free(m->zone);
 		free(m->purgeable);
 		memset(m, 0, sizeof *m);
@@ -340,9 +360,19 @@ void classic_HSetState(void *h, int8_t state)
 	set_err(m, 0);
 }
 
+static void (*dispose_notify)(void *handle);
+
+void classic_mem_set_dispose_notify(void (*notify)(void *handle))
+{
+	dispose_notify = notify;
+}
+
 void classic_DisposeHandle(void *h)
 {
 	struct classic_mem *m = heap();
+
+	if (dispose_notify != NULL && h != NULL)
+		dispose_notify(h);
 
 	if (m->zone) {
 		classic_reshandles_forget(&m->rh, guest(m, h));
@@ -358,6 +388,8 @@ void classic_DisposeHandle(void *h)
 void classic_DisposePtr(void *p)
 {
 	struct classic_mem *m = heap();
+
+	p = own_block(p);
 
 	if (m->zone) {
 		classic_zone_dispose_ptr(m->zone, guest(m, p));
@@ -568,6 +600,18 @@ void classic_MoreMasters(void)
 	set_err(m, 0);
 }
 
+void classic_InitApplZone(void)
+{
+	set_err(heap(), 0);
+}
+
+void classic_SetApplBase(void *start)
+{
+	struct classic_mem *m = heap();
+
+	set_err(m, guest(m, start) == guest(m, m->app_zone) ? 0 : CLASSIC_MEM_FULL);
+}
+
 /* What the zone has: the system figure for the system zone, else the room under the cap. */
 static int32_t room(int sys)
 {
@@ -625,6 +669,175 @@ int32_t classic_CompactMemSys(int32_t needed)
 		return zone_op(classic_zone_compact, needed);
 	(void)needed;
 	return room(1);
+}
+
+
+/* ---- the rest of the Memory Manager's reports and blocks ---- */
+
+#define HS_LOCKED 0x80
+
+static int32_t max_block(int sys)
+{
+	struct classic_mem *m = heap();
+
+	if (m->zone) {
+		int32_t r = classic_zone_max_block(m->zone);
+
+		set_err(m, m->zone->err);
+		return r;
+	}
+	return room(sys);
+}
+
+int32_t classic_MaxBlock(void) { return max_block(0); }
+int32_t classic_MaxBlockSys(void) { return max_block(1); }
+
+static void purge_space(int sys, int32_t *total, int32_t *contig)
+{
+	struct classic_mem *m = heap();
+
+	if (m->zone) {
+		classic_zone_purge_space(m->zone, total, contig);
+		set_err(m, m->zone->err);
+		return;
+	}
+	/* nothing is purgeable here, so a purge frees nothing more than what is free: the room under the cap, in one block */
+	*total = *contig = room(sys);
+}
+
+void classic_PurgeSpace(int32_t *total, int32_t *contig) { purge_space(0, total, contig); }
+void classic_PurgeSpaceSys(int32_t *total, int32_t *contig) { purge_space(1, total, contig); }
+
+/* The zone of a block: the system zone for a block made as the system's (32-bit addressing keeps that), else the application zone. A NIL or
+   invalid block gives NIL and the Memory Manager error. */
+static void *zone_of(void *block, int handle)
+{
+	struct classic_mem *m = heap();
+	const struct classic_mem_block *b;
+
+	if (m->zone) {
+		int ok = handle ? classic_zone_get_state(m->zone, guest(m, block)) >= 0 : classic_zone_ptr_size(m->zone, guest(m, block)) >= 0;
+
+		set_err(m, m->zone->err);
+		return ok ? m->app_zone : NULL;
+	}
+	if (block == NULL) {
+		set_err(m, NIL_HANDLE_ERR);
+		return NULL;
+	}
+	b = classic_blocks_find(&m->blocks, block);
+	set_err(m, 0);
+	return b && b->sys ? m->sys_zone : m->app_zone;
+}
+
+void *classic_HandleZone(void *h) { return zone_of(h, 1); }
+void *classic_PtrZone(void *p) { return zone_of(p, 0); }
+
+void classic_SetPtrSize(void *p, int32_t size)
+{
+	struct classic_mem *m = heap();
+	const struct classic_carbon *c = m->carbon;
+	struct classic_mem_block *b;
+	struct classic_mem_block next;
+
+	p = own_block(p);
+	if (m->zone) {
+		classic_zone_set_ptr_size(m->zone, guest(m, p), size);
+		set_err(m, m->zone->err);
+		sync_zone(m);
+		return;
+	}
+	if (!c->set_ptr_size) {
+		set_err(m, CLASSIC_UNIMP_ERR);
+		return;
+	}
+	b = classic_blocks_find(&m->blocks, p);
+	if (b) {
+		next = *b;
+		next.size = size;
+		if (charge(&next) > charge(b) && charge(&next) - charge(b) > m->limit - m->used) {
+			set_err(m, CLASSIC_MEM_FULL);
+			return;
+		}
+	}
+	c->set_ptr_size(c->ctx, p, size);
+	if (c->mem_error(c->ctx) != 0 || !b)
+		return;
+	m->used = m->used - charge(b) + charge(&next);
+	*b = next;
+	sync_zone(m);
+}
+
+void *classic_NewEmptyHandle(void)
+{
+	struct classic_mem *m = heap();
+	const struct classic_carbon *c = m->carbon;
+
+	if (m->zone) {
+		uint32_t at = classic_zone_new_empty_handle(m->zone);
+
+		set_err(m, m->zone->err);
+		sync_zone(m);
+		return at ? cg_host(m->env, at) : NULL;
+	}
+	if (!c->new_empty_handle) {
+		set_err(m, CLASSIC_UNIMP_ERR);
+		return NULL;
+	}
+	return c->new_empty_handle(c->ctx);
+}
+
+/* Temporary memory: the system heap's blocks, so that the partition is not charged for them */
+void *classic_TempNewHandle(int32_t size, int16_t *err)
+{
+	void *h = make(size, 0, 1, 1);
+
+	*err = heap()->carbon->mem_error(heap()->carbon->ctx);
+	return h;
+}
+
+void classic_TempDisposeHandle(void *h, int16_t *err)
+{
+	classic_DisposeHandle(h);
+	*err = heap()->carbon->mem_error(heap()->carbon->ctx);
+}
+
+void classic_TempHLock(void *h, int16_t *err)
+{
+	struct classic_mem *m = heap();
+	int8_t state = classic_HGetState(h);
+
+	if ((*err = m->carbon->mem_error(m->carbon->ctx)) == 0) {
+		classic_HSetState(h, (int8_t)((uint8_t)state | HS_LOCKED));
+		*err = m->carbon->mem_error(m->carbon->ctx);
+	}
+}
+
+void classic_TempHUnlock(void *h, int16_t *err)
+{
+	struct classic_mem *m = heap();
+	int8_t state = classic_HGetState(h);
+
+	if ((*err = m->carbon->mem_error(m->carbon->ctx)) == 0) {
+		classic_HSetState(h, (int8_t)((uint8_t)state & ~HS_LOCKED));
+		*err = m->carbon->mem_error(m->carbon->ctx);
+	}
+}
+
+int32_t classic_TempFreeMem(void) { return room(1); }
+
+int32_t classic_TempMaxMem(int32_t *grow)
+{
+	*grow = 0;
+	return max_block(1);
+}
+
+void *classic_TempTopMem(void)
+{
+	struct classic_mem *m = heap();
+
+	set_err(m, 0);
+	return cg_host(m->env, classic_LMGetApplLimit(m->lm));
 }
 
 /* 32-bit addressing: nothing is purged, as blocks are never purgeable here and the heap does not fill before the cap. In a zone,
@@ -778,6 +991,34 @@ void classic_mem_seam(struct classic_mem *m, struct classic_carbon *out)
 
 static pthread_mutex_t record_lock = PTHREAD_MUTEX_INITIALIZER;
 
+/* the region of the record heap that holds the address, or NULL */
+static struct classic_zone *record_zone(const struct classic_mem *m, uint32_t address)
+{
+	struct classic_records *r;
+
+	for (r = m->records; r; r = r->next)
+		if (classic_zone_owns(&r->zone, address))
+			return &r->zone;
+	return NULL;
+}
+
+/* A block of the regions, with another region if they are full; 0 if there is no region, or no more */
+static uint32_t record_block(struct classic_mem *m, int32_t size)
+{
+	struct classic_records *r;
+	uint32_t raw, at, got, want;
+
+	if (!m->records)
+		return 0;
+	for (r = m->records; r; r = r->next)
+		if ((raw = classic_zone_new_ptr(&r->zone, size, 1)))
+			return raw;
+	want = (uint32_t)size > CLASSIC_RECORD_REGION_MIN / 2 ? (uint32_t)size + CLASSIC_RECORD_REGION_MIN / 2 : CLASSIC_RECORD_REGION_MIN;
+	if (!m->more_records || !m->more_records(m->more_records_ctx, want, &at, &got) || !classic_mem_record_region(m, at, got))
+		return 0;
+	return classic_zone_new_ptr(&m->records->zone, size, 1);
+}
+
 /* A record is 8-byte aligned (a window's record has an aligned member), the zone's blocks are 4-byte aligned: the record starts at the first
    multiple of 8 that leaves 4 bytes before it, which hold the address of the zone's block. */
 static void *rh_new_ptr(void *ctx, long size)
@@ -785,10 +1026,11 @@ static void *rh_new_ptr(void *ctx, long size)
 	struct classic_mem *m = ctx;
 	uint32_t raw, p = 0;
 
+	CLASSIC_ZONE_LOCKED(m->zone);  /* before record_lock: a thread that holds the zone's may make a record */
 	pthread_mutex_lock(&record_lock);
-	raw = size >= 0 && m->records ? classic_zone_new_ptr(m->records, (int32_t)size + 12, 1) : 0;
-	if (!raw)
-		raw = size >= 0 ? classic_zone_new_ptr(m->zone, (int32_t)size + 12, 1) : 0;
+	raw = size >= 0 && size <= INT32_MAX - 12 ? record_block(m, (int32_t)size + 12) : 0;
+	if (!raw)  /* from the top of the zone, out of the way of the program's own nonrelocatable blocks */
+		raw = size >= 0 && size <= INT32_MAX - 12 ? classic_zone_new_ptr_high(m->zone, (int32_t)size + 12) : 0;
 	if (raw) {
 		p = (raw + 4u + 7u) & ~7u;
 		*(uint32_t *)cg_host(m->env, p - 4u) = raw;
@@ -802,10 +1044,12 @@ static void rh_dispose_ptr(void *ctx, void *p)
 {
 	struct classic_mem *m = ctx;
 	uint32_t raw = *(uint32_t *)((uint8_t *)p - 4);
+	struct classic_zone *region;
 
+	CLASSIC_ZONE_LOCKED(m->zone);  /* before record_lock: a thread that holds the zone's may make a record */
 	pthread_mutex_lock(&record_lock);
-	if (m->records && classic_zone_owns(m->records, raw)) {
-		classic_zone_dispose_ptr(m->records, raw);
+	if ((region = record_zone(m, raw))) {
+		classic_zone_dispose_ptr(region, raw);
 	} else {
 		classic_zone_dispose_ptr(m->zone, raw);
 		sync_zone(m);
@@ -813,16 +1057,17 @@ static void rh_dispose_ptr(void *ctx, void *p)
 	pthread_mutex_unlock(&record_lock);
 }
 
-/* A handle of the records is locked: Carbon's code holds a pointer to its block while it works, and the zone may not slide it. */
+/* A handle of the records is pinned, not locked: Carbon's code holds a pointer to its block while it works, and the zone may not slide it,
+   but the program may resize it (a TERec and its text are unlocked handles to it). Its block comes from the top of the free space, so that
+   it does not stand right above a nonrelocatable block of the program that the program may want to grow. */
 static void **rh_new_handle(void *ctx, long size)
 {
 	struct classic_mem *m = ctx;
 	uint32_t h;
 
+	CLASSIC_ZONE_LOCKED(m->zone);  /* before record_lock: a thread that holds the zone's may make a record */
 	pthread_mutex_lock(&record_lock);
-	h = classic_zone_new_handle(m->zone, (int32_t)size, 1);
-	if (h)
-		classic_zone_set_flags(m->zone, h, CLASSIC_FLAG_LOCKED, CLASSIC_FLAG_LOCKED);
+	h = classic_zone_new_pinned_handle(m->zone, (int32_t)size);
 	sync_zone(m);
 	pthread_mutex_unlock(&record_lock);
 	return h ? (void **)cg_host(m->env, h) : NULL;
@@ -834,15 +1079,18 @@ static long rh_set_handle_size(void *ctx, void **h, long size)
 	uint32_t z = guest(m, h);
 	int32_t old;
 	long err;
+	int state;
 
+	CLASSIC_ZONE_LOCKED(m->zone);  /* before record_lock: a thread that holds the zone's may make a record */
 	pthread_mutex_lock(&record_lock);
 	old = classic_zone_handle_size(m->zone, z);
-	/* The lock only keeps compaction from sliding the block under Carbon's pointer; a resize is Carbon's own call, which
+	state = classic_zone_get_state(m->zone, z);
+	/* A lock only keeps compaction from sliding the block under Carbon's pointer; a resize is Carbon's own call, which
 	   dereferences the handle again afterwards, so the block may move to where it fits (a locked block could not). */
 	classic_zone_set_flags(m->zone, z, CLASSIC_FLAG_LOCKED, 0);
 	classic_zone_set_handle_size(m->zone, z, (int32_t)size);
 	err = m->zone->err;
-	classic_zone_set_flags(m->zone, z, CLASSIC_FLAG_LOCKED, CLASSIC_FLAG_LOCKED);
+	classic_zone_set_flags(m->zone, z, CLASSIC_FLAG_LOCKED, state < 0 ? 0 : (uint8_t)state);
 	if (!err && old >= 0 && size > old && classic_zone_deref(m->zone, z))
 		memset((uint8_t *)cg_host(m->env, classic_zone_deref(m->zone, z)) + old, 0, (size_t)(size - old));
 	sync_zone(m);
@@ -855,6 +1103,7 @@ static void rh_dispose_handle(void *ctx, void **h)
 	struct classic_mem *m = ctx;
 	uint32_t z = guest(m, h);
 
+	CLASSIC_ZONE_LOCKED(m->zone);  /* before record_lock: a thread that holds the zone's may make a record */
 	pthread_mutex_lock(&record_lock);
 	classic_reshandles_forget(&m->rh, z);
 	classic_zone_dispose_handle(m->zone, z);
@@ -866,7 +1115,7 @@ static int rh_owns(void *ctx, const void *p)
 {
 	struct classic_mem *m = ctx;
 
-	return classic_zone_owns(m->zone, guest(m, p)) || (m->records && classic_zone_owns(m->records, guest(m, p)));
+	return classic_zone_owns(m->zone, guest(m, p)) || record_zone(m, guest(m, p)) != NULL;
 }
 
 static int rh_owns_handle(void *ctx, void **h)
@@ -879,6 +1128,7 @@ static long rh_handle_size(void *ctx, void **h)
 	struct classic_mem *m = ctx;
 	int32_t size;
 
+	CLASSIC_ZONE_LOCKED(m->zone);  /* before record_lock: a thread that holds the zone's may make a record */
 	pthread_mutex_lock(&record_lock);
 	size = classic_zone_handle_size(m->zone, guest(m, h));
 	pthread_mutex_unlock(&record_lock);
@@ -887,10 +1137,21 @@ static long rh_handle_size(void *ctx, void **h)
 
 int classic_mem_record_region(struct classic_mem *m, uint32_t at, uint32_t length)
 {
-	if (!m->zone || m->records || !classic_zone_init(&m->records_store, m->env, at, length, length))
+	struct classic_records *r = m->zone ? malloc(sizeof *r) : NULL;
+
+	if (!r || !classic_zone_init(&r->zone, m->env, at, length, length)) {
+		free(r);
 		return 0;
-	m->records = &m->records_store;
+	}
+	r->next = m->records;
+	m->records = r;
 	return 1;
+}
+
+void classic_mem_record_source(struct classic_mem *m, int (*more)(void *ctx, uint32_t length, uint32_t *address, uint32_t *got), void *ctx)
+{
+	m->more_records = more;
+	m->more_records_ctx = ctx;
 }
 
 int classic_mem_record_heap(struct classic_mem *m, struct classic_record_heap *out)
@@ -929,7 +1190,7 @@ int32_t classic24_GetHandleSize(void *h)
 int32_t classic24_GetPtrSize(void *p)
 {
 	struct classic_mem *m = heap();
-	int32_t size = classic_zone_ptr_size(m->zone, guest(m, p));
+	int32_t size = classic_zone_ptr_size(m->zone, guest(m, own_block(p)));
 
 	set_err(m, m->zone->err);
 	return size < 0 ? 0 : size;
@@ -960,13 +1221,15 @@ void *classic24_RecoverHandle(void *p)
 	return h ? cg_host(m->env, h) : NULL;
 }
 
-/* Blocks of the zone do not need to move up to be out of the way of nonrelocatable ones (GUESS Z6): the call does nothing. */
+/* MoveHHi moves the block toward the top of the zone, so that a block locked for a while does not split the free space under it
+   (classic_zone_move_hhi; Inside Macintosh: Memory). */
 void classic24_MoveHHi(void *h)
 {
 	struct classic_mem *m = heap();
 
-	classic_zone_get_state(m->zone, guest(m, h));
+	classic_zone_move_hhi(m->zone, guest(m, h));
 	set_err(m, m->zone->err);
+	sync_zone(m);
 }
 
 void classic24_ReserveMem(int32_t bytes)

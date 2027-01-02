@@ -40,11 +40,11 @@ int main(void)
 	CHECK(other.parID == fsRtParID && other.name[0] == volumeName[0] && memcmp(other.name, volumeName, volumeName[0] + 1) == 0);
 	CHECK(FSpMakeFSRef(&other, &back) == noErr && FSCompareFSRefs(&rootRef, &back) == noErr);
 
-	// Items under fsRtDirID
-	CHECK(FSPathMakeRef((const UInt8*) "/tmp", &item, &isDirectory) == noErr);
+	// Items under fsRtDirID. Not /tmp: that is a link, which FSPathMakeRef follows while a specification names it.
+	CHECK(FSPathMakeRef((const UInt8*) "/private", &item, &isDirectory) == noErr);
 	memset(&other, 0x55, sizeof(other));
-	CHECK(FSMakeFSSpec(catalogSpec.vRefNum, fsRtDirID, "\ptmp", &other) == noErr);
-	CHECK(other.parID == fsRtDirID && other.name[0] == 3 && memcmp(other.name + 1, "tmp", 3) == 0);
+	CHECK(FSMakeFSSpec(catalogSpec.vRefNum, fsRtDirID, "\pprivate", &other) == noErr);
+	CHECK(other.parID == fsRtDirID && other.name[0] == 7 && memcmp(other.name + 1, "private", 7) == 0);
 	CHECK(FSpMakeFSRef(&other, &itemBack) == noErr && FSCompareFSRefs(&item, &itemBack) == noErr);
 	CHECK(FSMakeFSSpec(catalogSpec.vRefNum, fsRtDirID, "\pnonexistent_fsspec_root_zz", &other) == fnfErr);
 	CHECK(other.parID == fsRtDirID && other.name[0] == 26);

@@ -16,6 +16,7 @@
 	.set _InitDialogs, 0xA97B
 	.set _NewMenu, 0xA931
 	.set _GetRMenu, 0xA9BF
+	.set _DisableItem, 0xA93A
 	.set _InsertMenu, 0xA935
 	.set _DrawMenuBar, 0xA937
 	.set _CalcMenuSize, 0xA948

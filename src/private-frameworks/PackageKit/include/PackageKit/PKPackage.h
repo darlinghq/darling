@@ -17,7 +17,7 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-@class PKPackageInfo, NSString;
+@class PKPackageInfo, NSString, NSURL;
 
 @interface PKPackage : NSObject
 
@@ -25,5 +25,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 - (PKPackageInfo *)packageInfo;
 - (NSString *)packageIdentifier;
 - (NSString *)packageVersion;
+// The file the package was read from.
+- (NSURL *)url;
 
 @end

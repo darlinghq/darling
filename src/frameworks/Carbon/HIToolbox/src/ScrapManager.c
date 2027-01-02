@@ -27,9 +27,11 @@
 #include <HIServices/Pasteboard.h>
 #include <CarbonCore/MacErrors.h>
 #include <CoreServices/CoreServices.h>
+#include <CoreFoundation/CFPasteboard_Private.h>
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
+#include "HIToolboxInternal.h"
 
 enum
 {
@@ -42,14 +44,29 @@ struct OpaqueScrapRef
 	bool valid;
 	PasteboardRef pasteboard;
 	CFStringRef name;
+	ScrapPromiseKeeperUPP keeper;   // SetScrapPromiseKeeper's function and its data
+	void* keeperData;
 	struct OpaqueScrapRef* next;
 };
 
-// A promise made through PutScrapFlavor (size kScrapFlavorSizeUnknown) is one the program cannot keep: the flavor
-// is announced, and asking for its data fails.
+extern CFPasteboardRef PasteboardGetCFPasteboard(PasteboardRef);
+extern OSStatus _HIPasteboardClearWithGeneration(PasteboardRef, CFIndex*);
+
+static ScrapFlavorType typeOfFlavor(CFStringRef flavor);
+
+// A promise made through PutScrapFlavor (size kScrapFlavorSizeUnknown) is kept by the scrap's promise keeper when the data
+// is asked for: it puts the data with PutScrapFlavor. With no keeper, or one that does not put it, asking fails (Scrap
+// Manager Reference, ScrapPromiseKeeperProcPtr).
 static OSStatus scrapPromiseKeeper(PasteboardRef pasteboard, PasteboardItemID item, CFStringRef flavor, void* context)
 {
-	return cantGetFlavorErr;
+	struct OpaqueScrapRef* scrap = context;
+	ScrapFlavorType type = typeOfFlavor(flavor);
+
+	(void) pasteboard;
+	(void) item;
+	if (!scrap || !scrap->keeper || !type)
+		return cantGetFlavorErr;
+	return scrap->keeper(scrap, type, scrap->keeperData);
 }
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -73,7 +90,7 @@ static ScrapRef scrapNamed(CFStringRef name)
 
 	if (scrap && PasteboardCreate(pasteboardName, &scrap->pasteboard) == noErr)
 	{
-		PasteboardSetPromiseKeeper(scrap->pasteboard, scrapPromiseKeeper, NULL);
+		PasteboardSetPromiseKeeper(scrap->pasteboard, scrapPromiseKeeper, scrap);
 		scrap->magic = kScrapMagic;
 		scrap->valid = true;
 		scrap->name = CFRetain(name);
@@ -150,6 +167,15 @@ OSStatus GetCurrentScrap(ScrapRef* scrap)
 	return *scrap ? noErr : internalScrapErr;
 }
 
+// Classic focus and low-memory state need the store generation even if a scrap read
+// already synchronized the PasteboardRef.
+UInt32 _HIScrapClipboardGeneration(void)
+{
+	ScrapRef scrap = scrapNamed(kScrapClipboardScrap);
+
+	return scrap ? (UInt32) CFPasteboardGetChangeCount(PasteboardGetCFPasteboard(scrap->pasteboard)) : 0;
+}
+
 OSStatus GetScrapByName(CFStringRef name, OptionBits options, ScrapRef* scrap)
 {
 	if (!name || !scrap)
@@ -175,7 +201,7 @@ OSStatus ClearCurrentScrap(void)
 // Not documented. Evidence: black-box observation on Mojave 10.14.4 i386 (tier 2: the reference after the clear
 // differed from the one before, and the old one was refused by every call). ClearScrap(NULL) is paramErr there.
 // Test: test_flavors, test_named_scrap and test_invalid in tests/src/classic_scrap_manager.c
-OSStatus ClearScrap(ScrapRef* scrap)
+static OSStatus clearScrap(ScrapRef* scrap, CFIndex* generation)
 {
 	if (!scrap)
 		return paramErr;
@@ -184,7 +210,7 @@ OSStatus ClearScrap(ScrapRef* scrap)
 
 	struct OpaqueScrapRef* fresh = calloc(1, sizeof(*fresh));
 
-	if (!fresh || PasteboardClear((*scrap)->pasteboard) != noErr)
+	if (!fresh || _HIPasteboardClearWithGeneration((*scrap)->pasteboard, generation) != noErr)
 	{
 		free(fresh);
 		return internalScrapErr;
@@ -199,8 +225,37 @@ OSStatus ClearScrap(ScrapRef* scrap)
 	// The old reference stays allocated (and in the list), so that it can never be mistaken for a new one
 	(*scrap)->valid = false;
 	pthread_mutex_unlock(&g_lock);
+	// promises put on the scrap from now on belong to the new reference and are kept by its promise keeper (none yet)
+	PasteboardSetPromiseKeeper(fresh->pasteboard, scrapPromiseKeeper, fresh);
 	*scrap = fresh;
 	return noErr;
+}
+
+OSStatus ClearScrap(ScrapRef* scrap)
+{
+	return clearScrap(scrap, NULL);
+}
+
+OSStatus _HIClearClipboardScrap(UInt32* generation)
+{
+	ScrapRef scrap = scrapNamed(kScrapClipboardScrap);
+	CFIndex cleared = 0;
+	OSStatus status = scrap ? clearScrap(&scrap, &cleared) : internalScrapErr;
+
+	if (status == noErr)
+		*generation = (UInt32) cleared;
+	return status;
+}
+
+static ScrapFlavorFlags scrapFlavorFlags(PasteboardFlavorFlags flags)
+{
+	ScrapFlavorFlags scrapFlags = 0;
+
+	if (flags & kPasteboardFlavorSenderOnly)
+		scrapFlags |= kScrapFlavorMaskSenderOnly;
+	if (flags & kPasteboardFlavorSystemTranslated)
+		scrapFlags |= kScrapFlavorMaskTranslated;
+	return scrapFlags;
 }
 
 OSStatus GetScrapFlavorFlags(ScrapRef scrap, ScrapFlavorType flavorType, ScrapFlavorFlags* flavorFlags)
@@ -222,11 +277,7 @@ OSStatus GetScrapFlavorFlags(ScrapRef scrap, ScrapFlavorType flavorType, ScrapFl
 	CFRelease(flavor);
 	if (status != noErr)
 		return noTypeErr;
-	*flavorFlags = 0;
-	if (flags & kPasteboardFlavorSenderOnly)
-		*flavorFlags |= kScrapFlavorMaskSenderOnly;
-	if (flags & kPasteboardFlavorSystemTranslated)
-		*flavorFlags |= kScrapFlavorMaskTranslated;
+	*flavorFlags = scrapFlavorFlags(flags);
 	return noErr;
 }
 
@@ -324,15 +375,17 @@ OSStatus PutScrapFlavor(ScrapRef scrap, ScrapFlavorType flavorType, ScrapFlavorF
 		flags |= kPasteboardFlavorSenderOnly;
 	if (flavor && (data || promise))
 	{
-		// A flavor the scrap already has cannot be put again (the scrap is cleared first)
-		CFStringRef existing = NULL;
-		PasteboardFlavorFlags unused;
-
-		(void) existing;
-		if (count > 0 && PasteboardGetItemFlavorFlags(scrap->pasteboard, item, flavor, &unused) == noErr)
+		// A flavor the scrap already has cannot be put again (the scrap is cleared first), except that the data of a
+		// promised flavor is put this way to keep the promise
+		CFPasteboardFlavorFlags existing;
+		if (promise && count > 0 && CFPasteboardGetDataFlags(PasteboardGetCFPasteboard(scrap->pasteboard),
+			(CFPasteboardItemID)(uintptr_t) item, flavor, &existing) == kCFPasteboardSuccess)
 			status = duplicateScrapFlavorErr;
 		else
-			status = PasteboardPutItemFlavor(scrap->pasteboard, item, flavor, data, flags) == noErr ? noErr : internalScrapErr;
+		{
+			OSStatus put = PasteboardPutItemFlavor(scrap->pasteboard, item, flavor, data, flags);
+			status = put == noErr ? noErr : put == duplicatePasteboardFlavorErr ? duplicateScrapFlavorErr : internalScrapErr;
+		}
 	}
 	if (flavor)
 		CFRelease(flavor);
@@ -360,7 +413,12 @@ OSStatus GetScrapFlavorCount(ScrapRef scrap, UInt32* infoCount)
 
 	if (PasteboardCopyItemFlavors(scrap->pasteboard, item, &flavors) != noErr)
 		return internalScrapErr;
-	*infoCount = (UInt32) CFArrayGetCount(flavors);
+	*infoCount = 0;
+	for (CFIndex i = 0; i < CFArrayGetCount(flavors); i++)
+	{
+		if (typeOfFlavor(CFArrayGetValueAtIndex(flavors, i)) != 0)
+			(*infoCount)++;
+	}
 	CFRelease(flavors);
 	return noErr;
 }
@@ -387,18 +445,44 @@ OSStatus GetScrapFlavorInfoList(ScrapRef scrap, UInt32* infoCount, ScrapFlavorIn
 		return internalScrapErr;
 	for (CFIndex i = 0; i < CFArrayGetCount(flavors) && filled < *infoCount; i++)
 	{
-		ScrapFlavorType type = typeOfFlavor(CFArrayGetValueAtIndex(flavors, i));
+		CFStringRef flavor = CFArrayGetValueAtIndex(flavors, i);
+		ScrapFlavorType type = typeOfFlavor(flavor);
+		PasteboardFlavorFlags flags = 0;
 
 		// Flavors that have no OSType form are not flavors of a scrap
 		if (type == 0)
 			continue;
+		status = PasteboardGetItemFlavorFlags(scrap->pasteboard, item, flavor, &flags);
+		if (status != noErr)
+		{
+			CFRelease(flavors);
+			return internalScrapErr;
+		}
 		info[filled].flavorType = type;
-		info[filled].flavorFlags = 0;
-		GetScrapFlavorFlags(scrap, type, &info[filled].flavorFlags);
+		info[filled].flavorFlags = scrapFlavorFlags(flags);
 		filled++;
 	}
 	CFRelease(flavors);
 	*infoCount = filled;
+	return noErr;
+}
+
+ScrapPromiseKeeperUPP NewScrapPromiseKeeperUPP(ScrapPromiseKeeperProcPtr userRoutine) { return userRoutine; }
+void DisposeScrapPromiseKeeperUPP(ScrapPromiseKeeperUPP userUPP) { (void) userUPP; }
+OSStatus InvokeScrapPromiseKeeperUPP(ScrapRef scrap, ScrapFlavorType flavorType, void* userData, ScrapPromiseKeeperUPP userUPP)
+{
+	return userUPP(scrap, flavorType, userData);
+}
+
+// The function that keeps the promises of a scrap; NULL removes it (Scrap Manager Reference, SetScrapPromiseKeeper)
+OSStatus SetScrapPromiseKeeper(ScrapRef scrap, ScrapPromiseKeeperUPP upp, const void* userData)
+{
+	if (!isScrap(scrap))
+		return badScrapRefErr;
+	pthread_mutex_lock(&g_lock);
+	scrap->keeper = upp;
+	scrap->keeperData = (void*) userData;
+	pthread_mutex_unlock(&g_lock);
 	return noErr;
 }
 
@@ -408,5 +492,10 @@ OSStatus CallInScrapPromises(void)
 
 	return scrap ? (PasteboardResolvePromises(scrap->pasteboard) == noErr ? noErr : internalScrapErr) : internalScrapErr;
 }
+
+// These move the scrap between memory and the scrap file, and do nothing when it is there already (Scrap Manager
+// Reference). Darling has no scrap file, so there is nothing to move.
+OSStatus LoadScrap(void) { return noErr; }
+OSStatus UnloadScrap(void) { return noErr; }
 
 #endif
