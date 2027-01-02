@@ -5878,8 +5878,18 @@ darling_guest_test(screencapturekit_frame_rectangles DISPLAY ARCHS x86_64 LIBRAR
 # Screenshots: one frame of a stream
 darling_guest_test(screencapturekit_screenshot DISPLAY ARCHS x86_64 LIBRARIES ScreenCaptureKit AppKit CoreGraphics
 	CoreMedia CoreVideo)
-darling_guest_test(screencapturekit_filters DISPLAY ARCHS x86_64 LIBRARIES ScreenCaptureKit AppKit CoreGraphics
-	CoreMedia CoreVideo)
+if ("x86_64" IN_LIST DARLING_ARCHS)
+	# Only X11 can leave windows out of a picture. On Wayland the filters have to be errors.
+	add_darling_executable(screencapturekit_filters_x86_64 ARCHS x86_64 SOURCES screencapturekit_filters.m)
+	target_link_libraries(screencapturekit_filters_x86_64 objc Foundation ScreenCaptureKit AppKit CoreGraphics CoreMedia
+		CoreVideo)
+	add_test(NAME screencapturekit_filters_x86_64 COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-x11.sh ${DARLING_TEST_RUNNER}
+		$<TARGET_FILE:screencapturekit_filters_x86_64>)
+	add_test(NAME screencapturekit_filters_refused_x86_64 COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-wayland.sh
+		${DARLING_TEST_RUNNER} $<TARGET_FILE:screencapturekit_filters_x86_64> refused)
+	set_tests_properties(screencapturekit_filters_x86_64 screencapturekit_filters_refused_x86_64 PROPERTIES TIMEOUT 240
+		SKIP_RETURN_CODE 77)
+endif()
 
 # CommonCrypto: one buffer for CCCrypt input and output
 darling_guest_test(commoncrypto_cbc_in_place)
