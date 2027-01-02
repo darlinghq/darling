@@ -23,11 +23,13 @@
 #import <CoreGraphics/CGGeometry.h>
 #include <pthread.h>
 
+@class AVAsset;
 struct AVPECancelToken;
 
 // Private state of the public class of the same name without "Internal".
 @interface AVAssetInternal : NSObject {
 @public
+    __unsafe_unretained AVAsset *owner;
     NSURL *URL;
     NSDictionary *options;
     CMTime duration;
@@ -39,7 +41,7 @@ struct AVPECancelToken;
 
     pthread_mutex_t loadLock;
     pthread_cond_t loadCond;
-    int loadState; // 0 = loaded, 1 = loading, 2 = failed
+    int loadState; // 0 = loaded, 1 = pending, 2 = loading, 3 = failed
     NSError *loadError;
     NSMutableArray *loadHandlers;
     struct AVPECancelToken *loadCancelToken;

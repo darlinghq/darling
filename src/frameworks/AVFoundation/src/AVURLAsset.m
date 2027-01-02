@@ -36,16 +36,8 @@ BOOL AVPlaybackIsHTTPURL(NSURL *URL)
                       [scheme caseInsensitiveCompare:@"https"] == NSOrderedSame);
 }
 
-@implementation AVURLAsset
-
-+ (instancetype)URLAssetWithURL:(NSURL *)URL options:(NSDictionary<NSString *, id> *)options
+static void AVPopulateAssetStateLocked(AVAssetInternal *state, AVAsset *owner, AVPEMedia *media)
 {
-    return [[[self alloc] initWithURL:URL options:options] autorelease];
-}
-
-- (void)_populateStateLockedFromMedia:(AVPEMedia *)media
-{
-    AVAssetInternal *state = [self _internal];
     state->duration = CMTimeMake(AVPEMediaDurationUs(media), 1000000);
     NSMutableArray *tracks = [[NSMutableArray alloc] init];
     BOOL hasVideo = NO, hasDecodableVideo = NO, hasDecodableAudio = NO;
@@ -89,7 +81,7 @@ BOOL AVPlaybackIsHTTPURL(NSURL *URL)
                 CFRelease(adesc);
             }
         }
-        AVAssetTrack *track = [[AVAssetTrack alloc] _initWithAsset:self
+        AVAssetTrack *track = [[AVAssetTrack alloc] _initWithAsset:owner
                                                            trackID:(CMPersistentTrackID)info->trackID
                                                          mediaType:type
                                                        naturalSize:CGSizeMake(info->width, info->height)
@@ -105,17 +97,106 @@ BOOL AVPlaybackIsHTTPURL(NSURL *URL)
     state->readable = [tracks count] > 0;
 }
 
+@implementation AVURLAsset
+
++ (instancetype)URLAssetWithURL:(NSURL *)URL options:(NSDictionary<NSString *, id> *)options
+{
+    return [[[self alloc] initWithURL:URL options:options] autorelease];
+}
+
+- (void)dealloc
+{
+    AVAssetInternal *state = [self _internal];
+    pthread_mutex_lock(&state->loadLock);
+    state->owner = nil;
+    pthread_mutex_unlock(&state->loadLock);
+    [self cancelLoading];
+    [super dealloc];
+}
+
+- (void)_startLoadLocked
+{
+    AVAssetInternal *state = [self _internal];
+    if (state->loadState != 1)
+        return;
+    state->loadState = 2;
+    if (!state->loadHandlers)
+        state->loadHandlers = [[NSMutableArray alloc] init];
+    state->loadCancelToken = AVPECancelTokenCreate();
+    AVPECancelToken *token = AVPECancelTokenRetain(state->loadCancelToken);
+    AVAssetInternal *captured = [state retain];
+    NSString *urlStr = [[state->URL absoluteString] copy];
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        @autoreleasepool {
+            AVPEMedia *media = AVPEMediaOpenURL([urlStr UTF8String], token);
+            pthread_mutex_lock(&captured->loadLock);
+            NSArray *handlers = nil;
+            if (captured->loadState == 2 && captured->owner != nil) {
+                if (media) {
+                    AVPopulateAssetStateLocked(captured, captured->owner, media);
+                    captured->loadState = 0;
+                } else {
+                    captured->loadState = 3;
+                    [captured->loadError release];
+                    captured->loadError = [[NSError errorWithDomain:AVFoundationErrorDomain
+                                                               code:-11828
+                                                           userInfo:@{ NSLocalizedDescriptionKey: @"Cannot Open" }] retain];
+                }
+                handlers = [captured->loadHandlers copy];
+                [captured->loadHandlers removeAllObjects];
+                pthread_cond_broadcast(&captured->loadCond);
+            }
+            pthread_mutex_unlock(&captured->loadLock);
+            if (media)
+                AVPEMediaClose(media);
+            for (void (^h)(void) in handlers)
+                h();
+            [handlers release];
+        }
+        AVPECancelTokenRelease(token);
+    });
+    [captured release];
+    [urlStr release];
+}
+
+- (void)cancelLoading
+{
+    AVAssetInternal *state = [self _internal];
+    pthread_mutex_lock(&state->loadLock);
+    AVPECancelToken *tok = NULL;
+    NSArray *handlers = nil;
+    if (state->loadState == 1 || state->loadState == 2) {
+        state->loadState = 4;
+        [state->loadError release];
+        state->loadError = nil;
+        tok = state->loadCancelToken;
+        state->loadCancelToken = NULL;
+        handlers = [state->loadHandlers copy];
+        [state->loadHandlers removeAllObjects];
+        pthread_cond_broadcast(&state->loadCond);
+    }
+    pthread_mutex_unlock(&state->loadLock);
+
+    if (tok) {
+        AVPECancelTokenCancel(tok);
+        AVPECancelTokenRelease(tok);
+    }
+    for (void (^h)(void) in handlers)
+        h();
+    [handlers release];
+}
+
 - (void)_populateIfNeededFromMedia:(AVPEMedia *)media
 {
     if (!media)
         return;
     AVAssetInternal *state = [self _internal];
     pthread_mutex_lock(&state->loadLock);
-    if (state->loadState != 1) {
+    if (state->loadState != 1 && state->loadState != 2) {
         pthread_mutex_unlock(&state->loadLock);
         return;
     }
-    [self _populateStateLockedFromMedia:media];
+    AVPopulateAssetStateLocked(state, self, media);
     state->loadState = 0;
     AVPECancelToken *tok = state->loadCancelToken;
     state->loadCancelToken = NULL;
@@ -137,7 +218,9 @@ BOOL AVPlaybackIsHTTPURL(NSURL *URL)
 {
     AVAssetInternal *state = [self _internal];
     pthread_mutex_lock(&state->loadLock);
-    while (state->loadState == 1)
+    if (state->loadState == 1)
+        [self _startLoadLocked];
+    while (state->loadState == 2)
         pthread_cond_wait(&state->loadCond, &state->loadLock);
     pthread_mutex_unlock(&state->loadLock);
 }
@@ -146,50 +229,18 @@ BOOL AVPlaybackIsHTTPURL(NSURL *URL)
 {
     if ((self = [super init])) {
         AVAssetInternal *state = [self _internal];
+        state->owner = self;
         state->URL = [URL copy];
         state->options = [options copy];
 
         if ([URL isFileURL]) {
             AVPEMedia *media = AVPEMediaOpen([[URL path] fileSystemRepresentation]);
             if (media) {
-                [self _populateStateLockedFromMedia:media];
+                AVPopulateAssetStateLocked(state, self, media);
                 AVPEMediaClose(media);
             }
         } else if (AVPlaybackIsHTTPURL(URL)) {
             state->loadState = 1;
-            state->loadHandlers = [[NSMutableArray alloc] init];
-            state->loadCancelToken = AVPECancelTokenCreate();
-            AVPECancelToken *token = AVPECancelTokenRetain(state->loadCancelToken);
-            NSString *urlStr = [[URL absoluteString] copy];
-            dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-                @autoreleasepool {
-                    AVPEMedia *media = AVPEMediaOpenURL([urlStr UTF8String], token);
-                    pthread_mutex_lock(&state->loadLock);
-                    NSArray *handlers = nil;
-                    if (state->loadState == 1) {
-                        if (media) {
-                            [self _populateStateLockedFromMedia:media];
-                            state->loadState = 0;
-                        } else {
-                            state->loadState = 2;
-                            state->loadError = [[NSError errorWithDomain:AVFoundationErrorDomain
-                                                                    code:-11828
-                                                                userInfo:@{ NSLocalizedDescriptionKey: @"Cannot Open" }] retain];
-                        }
-                        handlers = [state->loadHandlers copy];
-                        [state->loadHandlers removeAllObjects];
-                        pthread_cond_broadcast(&state->loadCond);
-                    }
-                    pthread_mutex_unlock(&state->loadLock);
-                    if (media)
-                        AVPEMediaClose(media);
-                    for (void (^h)(void) in handlers)
-                        h();
-                    [handlers release];
-                }
-                AVPECancelTokenRelease(token);
-            });
-            [urlStr release];
         }
     }
     return self;
@@ -206,33 +257,45 @@ BOOL AVPlaybackIsHTTPURL(NSURL *URL)
     AVAssetInternal *state = [self _internal];
     pthread_mutex_lock(&state->loadLock);
     int st = state->loadState;
-    NSError *err = st == 2 ? [state->loadError retain] : nil;
+    NSError *err = st == 3 ? [state->loadError retain] : nil;
     pthread_mutex_unlock(&state->loadLock);
     if (st == 1) {
         if (outError)
             *outError = nil;
-        return AVKeyValueStatusLoading;
+        return AVKeyValueStatusUnknown;
     }
     if (st == 2) {
+        if (outError)
+            *outError = nil;
+        return AVKeyValueStatusLoading;
+    }
+    if (st == 3) {
         if (outError)
             *outError = [err autorelease];
         else
             [err release];
         return AVKeyValueStatusFailed;
     }
+    if (st == 4) {
+        if (outError)
+            *outError = nil;
+        return AVKeyValueStatusCancelled;
+    }
     return [super statusOfValueForKey:key error:outError];
 }
 
 - (void)loadValuesAsynchronouslyForKeys:(NSArray<NSString *> *)keys completionHandler:(void (^)(void))handler
 {
-    if (!handler)
-        return;
     AVAssetInternal *state = [self _internal];
     pthread_mutex_lock(&state->loadLock);
-    if (state->loadState == 1) {
-        void (^copy)(void) = [handler copy];
-        [state->loadHandlers addObject:copy];
-        [copy release];
+    if (state->loadState == 1)
+        [self _startLoadLocked];
+    if (state->loadState == 2) {
+        if (handler) {
+            void (^copy)(void) = [handler copy];
+            [state->loadHandlers addObject:copy];
+            [copy release];
+        }
         pthread_mutex_unlock(&state->loadLock);
         return;
     }

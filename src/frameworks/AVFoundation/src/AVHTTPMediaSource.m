@@ -5,11 +5,13 @@
 
 #import "AVHTTPMediaSource.h"
 #import <Foundation/Foundation.h>
+#include <libavformat/avio.h>
 #include <libavutil/error.h>
 #include <errno.h>
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #define HTTP_PROBE_BYTES (64 * 1024)
 #define HTTP_READAHEAD_BYTES (256 * 1024)
@@ -29,16 +31,40 @@ static int64_t parseContentRangeTotal(NSString *hdr)
 {
     if (!hdr)
         return -1;
-    NSRange slash = [hdr rangeOfString:@"/"];
-    if (slash.location == NSNotFound || slash.location + 1 >= [hdr length])
+    const char *p = [hdr UTF8String];
+    if (!p)
         return -1;
-    NSString *s = [[hdr substringFromIndex:slash.location + 1]
-        stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
-    if ([s isEqualToString:@"*"] || [s length] == 0)
+    while (*p == ' ' || *p == '\t')
+        p++;
+    if (strncasecmp(p, "bytes ", 6) != 0)
+        return -1;
+    p += 6;
+    while (*p == ' ' || *p == '\t')
+        p++;
+    if (*p < '0' || *p > '9')
         return -1;
     char *end = NULL;
-    long long v = strtoll([s UTF8String], &end, 10);
-    return (end && *end == '\0' && v > 0) ? (int64_t)v : -1;
+    errno = 0;
+    long long start = strtoll(p, &end, 10);
+    if (errno == ERANGE || !end || *end != '-' || start < 0)
+        return -1;
+    p = end + 1;
+    if (*p < '0' || *p > '9')
+        return -1;
+    errno = 0;
+    long long rangeEnd = strtoll(p, &end, 10);
+    if (errno == ERANGE || !end || *end != '/' || rangeEnd < start)
+        return -1;
+    p = end + 1;
+    if (*p < '0' || *p > '9')
+        return -1;
+    errno = 0;
+    long long total = strtoll(p, &end, 10);
+    if (errno == ERANGE || !end || total <= rangeEnd)
+        return -1;
+    while (*end == ' ' || *end == '\t')
+        end++;
+    return (*end == '\0') ? (int64_t)total : -1;
 }
 
 struct AVPECancelToken {
@@ -162,9 +188,13 @@ didReceiveResponse:(NSURLResponse *)resp completionHandler:(void (^)(NSURLSessio
         int64_t len = [resp expectedContentLength];
         if (len < 0) {
             NSString *cl = httpHeader(http, @"Content-Length");
-            char *end = NULL;
-            long long v = cl ? strtoll([cl UTF8String], &end, 10) : -1;
-            if (cl && end && *end == '\0' && v >= 0) len = (int64_t)v;
+            if (cl) {
+                char *end = NULL;
+                errno = 0;
+                long long v = strtoll([cl UTF8String], &end, 10);
+                if (errno != ERANGE && end && *end == '\0' && v >= 0)
+                    len = (int64_t)v;
+            }
         }
         state->totalSize = len;
         state->ring = malloc(HTTP_RING_CAPACITY);
@@ -308,6 +338,9 @@ AVHTTPMediaSource *AVHTTPMediaSourceOpen(const char *urlStr, AVPECancelToken *ca
         src->totalSize = -1;
         src->url = [url retain];
 
+        AVHTTPStreamState *state = [[AVHTTPStreamState alloc] init];
+        src->streamState = state;
+
         if (cancelToken) {
             src->cancelToken = AVPECancelTokenRetain(cancelToken);
             pthread_mutex_lock(&cancelToken->lock);
@@ -320,10 +353,8 @@ AVHTTPMediaSource *AVHTTPMediaSourceOpen(const char *urlStr, AVPECancelToken *ca
             pthread_mutex_unlock(&cancelToken->lock);
         }
 
-        AVHTTPStreamState *state = [[AVHTTPStreamState alloc] init];
         AVHTTPStreamDelegate *del = [[AVHTTPStreamDelegate alloc] init];
         del->state = [state retain];
-        src->streamState = state;
         NSOperationQueue *q = [[NSOperationQueue alloc] init];
         [q setMaxConcurrentOperationCount:1];
         src->streamSession = [[NSURLSession sessionWithConfiguration:[NSURLSessionConfiguration ephemeralSessionConfiguration]

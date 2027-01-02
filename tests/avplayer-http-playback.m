@@ -53,6 +53,8 @@ static BOOL spin(double timeout, BOOL (^condition)(void))
 
 #pragma mark - In-process loopback HTTP/1.1 server
 
+#define MAX_ACTIVE_CONNS 64
+
 typedef struct {
     int listenFd;
     uint16_t port;
@@ -62,6 +64,11 @@ typedef struct {
     volatile int rangeRequests;
     volatile int partialResponses;
     pthread_t thread;
+    pthread_mutex_t lock;
+    pthread_cond_t cond;
+    int activeHandlers;
+    int activeFds[MAX_ACTIVE_CONNS];
+    int activeFdCount;
 } TestServer;
 
 typedef struct {
@@ -192,6 +199,16 @@ static void *handleConn(void *arg)
         writeAll(fd, hdr, (size_t)hlen);
     }
     close(fd);
+    pthread_mutex_lock(&srv->lock);
+    for (int i = 0; i < srv->activeFdCount; i++) {
+        if (srv->activeFds[i] == fd) {
+            srv->activeFds[i] = srv->activeFds[--srv->activeFdCount];
+            break;
+        }
+    }
+    srv->activeHandlers--;
+    pthread_cond_broadcast(&srv->cond);
+    pthread_mutex_unlock(&srv->lock);
     return NULL;
 }
 
@@ -207,9 +224,28 @@ static void *serverLoop(void *arg)
         if (!ca) { close(cfd); continue; }
         ca->srv = srv;
         ca->fd = cfd;
+        pthread_mutex_lock(&srv->lock);
+        if (srv->activeFdCount < MAX_ACTIVE_CONNS)
+            srv->activeFds[srv->activeFdCount++] = cfd;
+        srv->activeHandlers++;
+        pthread_mutex_unlock(&srv->lock);
         pthread_t tid;
-        if (pthread_create(&tid, NULL, handleConn, ca) == 0) pthread_detach(tid);
-        else { free(ca); close(cfd); }
+        if (pthread_create(&tid, NULL, handleConn, ca) == 0) {
+            pthread_detach(tid);
+        } else {
+            pthread_mutex_lock(&srv->lock);
+            for (int i = 0; i < srv->activeFdCount; i++) {
+                if (srv->activeFds[i] == cfd) {
+                    srv->activeFds[i] = srv->activeFds[--srv->activeFdCount];
+                    break;
+                }
+            }
+            srv->activeHandlers--;
+            pthread_cond_broadcast(&srv->cond);
+            pthread_mutex_unlock(&srv->lock);
+            free(ca);
+            close(cfd);
+        }
     }
     return NULL;
 }
@@ -245,7 +281,16 @@ static BOOL startServer(TestServer *srv, const char *fixturePath)
         return NO;
     }
     srv->port = ntohs(addr.sin_port);
-    return pthread_create(&srv->thread, NULL, serverLoop, srv) == 0;
+    pthread_mutex_init(&srv->lock, NULL);
+    pthread_cond_init(&srv->cond, NULL);
+    if (pthread_create(&srv->thread, NULL, serverLoop, srv) != 0) {
+        pthread_cond_destroy(&srv->cond);
+        pthread_mutex_destroy(&srv->lock);
+        close(srv->listenFd);
+        free(srv->fixture);
+        return NO;
+    }
+    return YES;
 }
 
 static void stopServer(TestServer *srv)
@@ -254,6 +299,14 @@ static void stopServer(TestServer *srv)
     shutdown(srv->listenFd, SHUT_RDWR);
     close(srv->listenFd);
     pthread_join(srv->thread, NULL);
+    pthread_mutex_lock(&srv->lock);
+    for (int i = 0; i < srv->activeFdCount; i++)
+        shutdown(srv->activeFds[i], SHUT_RDWR);
+    while (srv->activeHandlers > 0)
+        pthread_cond_wait(&srv->cond, &srv->lock);
+    pthread_mutex_unlock(&srv->lock);
+    pthread_cond_destroy(&srv->cond);
+    pthread_mutex_destroy(&srv->lock);
     free(srv->fixture);
 }
 

@@ -449,7 +449,6 @@ static BOOL mediaHasPlayableTrack(const AVPEMedia *media)
                         pthread_mutex_lock(&ownerLock);
                         pthread_mutex_lock(&lock);
                         BOOL active = (player != nil && !invalidated && loadGeneration == gen && item == current);
-                        float rateToApply = requestedRate;
                         pthread_mutex_unlock(&lock);
                         if (active) {
                             NSError *result = nil;
@@ -458,6 +457,9 @@ static BOOL mediaHasPlayableTrack(const AVPEMedia *media)
                                 engine = AVPEEngineCreate(media, callbacks);
                                 [self updateVolume];
                                 [self updateAudioTimePitchAlgorithm];
+                                pthread_mutex_lock(&lock);
+                                float rateToApply = requestedRate;
+                                pthread_mutex_unlock(&lock);
                                 if (engine && rateToApply != 0.0f)
                                     AVPEEngineSetRate(engine, rateToApply);
                             }
