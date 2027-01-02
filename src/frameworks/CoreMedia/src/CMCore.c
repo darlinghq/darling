@@ -1403,6 +1403,13 @@ size_t CMSampleBufferGetSampleSize(CMSampleBufferRef sbuf, CMItemIndex sampleInd
 /* One size entry for many samples gives each sample's size. */
 size_t CMSampleBufferGetTotalSampleSize(CMSampleBufferRef sbuf)
 {
+	// QUIRK: the sample of an image buffer is as big as the pixel buffer's data size, although it has no sample size
+	// entries (CMSampleBufferGetSampleSize gives 0 for it). Evidence: black-box observation of Apple's CoreMedia on
+	// macOS 26.1, arm64 and x86_64 (tier 2), with packed, planar, IOSurface-backed, CreateWithBytes and
+	// CreateWithPlanarBytes buffers (the last with data sizes 0, 4096 and 99999).
+	// Test: the sample buffer checks of tests/src/coremedia_sample_buffer_data.c.
+	if (sbuf != NULL && sbuf->imageBuffer != NULL)
+		return CVPixelBufferGetDataSize(sbuf->imageBuffer);
 	if (sbuf == NULL || sbuf->numSizes == 0)
 		return 0;
 	if (sbuf->numSizes == 1)

@@ -798,7 +798,7 @@ static uint16_t reset(struct iigs_invocation *call)
 static uint16_t start(const struct iigs_invocation *call, uint16_t id)
 {
 	struct iigs_resources *resources = state(call);
-	if (!id || iigs_id_status(call->dispatch->mm, id))
+	if (!id) /* as NewHandle answers it */
 		return IIGS_MM_ID;
 	if (!application(resources, id)) {
 		struct application *app = application(resources, 0);

@@ -34,6 +34,7 @@
 // CoreVideo finds it, the EAGLContext class and the GL entry points at run time.
 
 #include "CVInternal.h"
+#include "../private/CVPixelBufferGuard.h"
 #include <CoreVideo/CVOpenGLESTextureCache.h>
 #include <OpenGLES/gltypes.h>
 #include <dispatch/dispatch.h>
@@ -449,10 +450,13 @@ static Boolean uploadPlane(CVPixelBufferRef buffer, size_t plane, size_t bytesPe
 {
 	if (CVPixelBufferLockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess)
 		return false;
-	const uint8_t* base = CVPixelBufferIsPlanar(buffer) ? CVPixelBufferGetBaseAddressOfPlane(buffer, plane)
-		: CVPixelBufferGetBaseAddress(buffer);
-	size_t bytesPerRow = CVPixelBufferIsPlanar(buffer) ? CVPixelBufferGetBytesPerRowOfPlane(buffer, plane)
-		: CVPixelBufferGetBytesPerRow(buffer);
+	// A buffer around the caller's memory may have no address or a stride below a row.
+	uint8_t* base = NULL;
+	size_t bytesPerRow = 0;
+	if (!CVPixelBufferGuardPlane(buffer, plane, bytesPerPixel, (size_t) width, (size_t) height, &base, &bytesPerRow)) {
+		CVPixelBufferUnlockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly);
+		return false;
+	}
 	size_t rowBytes = (size_t) width * bytesPerPixel;
 	Boolean swap = CVPixelBufferGetPixelFormatType(buffer) == 'BGRA' && format == GL_RGBA;
 

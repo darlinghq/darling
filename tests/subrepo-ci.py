@@ -4,6 +4,8 @@
 usage: tests/subrepo-ci.py
 """
 import argparse
+import contextlib
+import io
 import json
 import os
 import re
@@ -455,7 +457,7 @@ class UnitPack(unittest.TestCase):
 
     def test_a_unit_packs_the_paths_its_targets_write_outside_their_directories(self):
         with tempfile.TemporaryDirectory() as tmp:
-            for f in ("src/d/out.txt", "certs/Bundle/Index.data", "other/x"):
+            for f in ("src/d/out.txt", "certs/Bundle/Index.data", "other/x", "mods/one", "mods/two"):
                 os.makedirs(os.path.dirname(os.path.join(tmp, f)), exist_ok=True)
                 open(os.path.join(tmp, f), "w").write("x")
             os.symlink("missing.crt", os.path.join(tmp, "certs/abc.0"))
@@ -463,6 +465,11 @@ class UnitPack(unittest.TestCase):
             self.assertEqual(sorted(names), ["certs/Bundle/Index.data", "certs/abc.0", "src/d/out.txt", "units/u.cmake"])
             self.assertEqual(sorted(ci.unit_buildtree_names(tmp, "units/u.cmake", ["src/d"], {})),
                              ["src/d/out.txt", "units/u.cmake"])
+            # a single file, without its neighbour, and a path that a slice does not write
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                names = ci.unit_buildtree_names(tmp, "units/u.cmake", [], {"build_paths": ["mods/one", "none"]})
+            self.assertEqual(sorted(names), ["mods/one", "units/u.cmake"])
+            self.assertEqual(out.getvalue(), "units/u.cmake: no build path none\n")
 
 
 class MakeRoom(unittest.TestCase):

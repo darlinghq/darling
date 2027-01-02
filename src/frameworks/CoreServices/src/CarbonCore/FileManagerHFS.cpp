@@ -213,6 +213,10 @@ static OSErr volumeOfRefNum(SInt16 vRefNum, FSVolume& vol)
 {
 	if (vRefNum < kClassicFirstDrive)
 		vRefNum = fsClassicVolumeOfDrive(vRefNum);  // the disk in a floppy drive
+	// a drive with no disk has no volume (Inside Macintosh: Files, "Naming volumes")
+	FSVolumeRefNum inDrive;
+	if (g_fsClassicProgram && vRefNum > 0 && fsClassicFloppyDrive(vRefNum, &inDrive, nullptr) && !inDrive)
+		return nsvErr;
 	if (vRefNum >= 0)
 		return fsVolumeForPath(hfsDefaultDirectory(), vol) ? (OSErr) noErr : (OSErr) nsvErr;
 	return fsVolumeByRefNum(vRefNum, vol) ? (OSErr) noErr : (OSErr) nsvErr;
@@ -703,6 +707,61 @@ static bool accessPathForRefNum(FSIORefNum refNum, ForkSnapshot* snapshot)
 	else if (::stat(snapshot->path.c_str(), &st) == 0)
 		snapshot->logicalSize = st.st_size;
 	return true;
+}
+
+// The volume flush that runs behind FlushVol. 0: none running; 1: one running; 2: one running and another wanted once it
+// ends, so any number of requests while one runs cost at most one more flush.
+static std::atomic<int> g_volumeFlushState(0);
+
+static void startBackgroundVolumeFlush()
+{
+	int state = g_volumeFlushState.load();
+	for (;;)
+	{
+		if (state == 2)
+			return;
+		if (state == 1)
+		{
+			if (g_volumeFlushState.compare_exchange_weak(state, 2))
+				return;
+		}
+		else if (g_volumeFlushState.compare_exchange_weak(state, 1))
+			break;
+	}
+
+	try
+	{
+		std::thread([] {
+			for (;;)
+			{
+				// This thread is the one that waits for the volume's data; the error of a flush nobody waits for has no caller.
+				::sync_volume_np("/", SYNC_VOLUME_WAIT);
+				int running = 1;
+				if (g_volumeFlushState.compare_exchange_strong(running, 0))
+					return;
+				g_volumeFlushState.store(1);
+			}
+		}).detach();
+	}
+	catch (...)
+	{
+		// No thread could be made: write the volume out here, which is what a waiting flush does.
+		::sync_volume_np("/", SYNC_VOLUME_WAIT);
+		g_volumeFlushState.store(0);
+	}
+}
+
+// The FSVolumeRefNum-only form of FlushVol, with the same flush. Unlike FlushVol it takes no default volume: 0 is
+// no volume (black-box observation, macOS 26.7.3: noErr for the startup volume, nsvErr for 0 and unknown numbers).
+OSStatus FSFlushVolume(FSVolumeRefNum vRefNum)
+{
+	FSVolume volume;
+	if (!fsVolumeByRefNum(vRefNum, volume))
+		return nsvErr;
+	// other volumes are read-only disk images; see FlushVol for why the startup volume's flush is not waited for
+	if (volume.vRefNum == kBootVolumeRefNum)
+		startBackgroundVolumeFlush();
+	return noErr;
 }
 
 #if !__LP64__
@@ -1656,48 +1715,6 @@ OSErr HSetVol(ConstStr63Param volName, FSVolumeRefNum vRefNum, SInt32 dirID)
 }
 
 
-
-// The volume flush that runs behind FlushVol. 0: none running; 1: one running; 2: one running and another wanted once it
-// ends, so any number of requests while one runs cost at most one more flush.
-static std::atomic<int> g_volumeFlushState(0);
-
-static void startBackgroundVolumeFlush()
-{
-	int state = g_volumeFlushState.load();
-	for (;;)
-	{
-		if (state == 2)
-			return;
-		if (state == 1)
-		{
-			if (g_volumeFlushState.compare_exchange_weak(state, 2))
-				return;
-		}
-		else if (g_volumeFlushState.compare_exchange_weak(state, 1))
-			break;
-	}
-
-	try
-	{
-		std::thread([] {
-			for (;;)
-			{
-				// This thread is the one that waits for the volume's data; the error of a flush nobody waits for has no caller.
-				::sync_volume_np("/", SYNC_VOLUME_WAIT);
-				int running = 1;
-				if (g_volumeFlushState.compare_exchange_strong(running, 0))
-					return;
-				g_volumeFlushState.store(1);
-			}
-		}).detach();
-	}
-	catch (...)
-	{
-		// No thread could be made: write the volume out here, which is what a waiting flush does.
-		::sync_volume_np("/", SYNC_VOLUME_WAIT);
-		g_volumeFlushState.store(0);
-	}
-}
 
 OSErr FlushVol(ConstStr63Param volName, FSVolumeRefNum vRefNum)
 {

@@ -509,7 +509,7 @@ static void start_up_tools(struct fixture *f)
 	put(&f->c, RECORD, 2, 1);
 	ERR(1801, EDGE, 0x103, id, 0, RECORD);
 	put(&f->c, RECORD, 2, 0);
-	ERR(1801, EDGE, 0x207, 0x3fff, 0, RECORD);
+	ERR(1801, EDGE, 0x207, 0, 0, RECORD);
 	ERR(1801, EDGE, 0x46, id, 0, RECORD); /* GS/OS runs no program. */
 
 	/* The program has a resource fork with a record in it. */

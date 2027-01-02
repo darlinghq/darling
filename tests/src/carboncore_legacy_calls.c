@@ -41,8 +41,8 @@ int main(void)
 	// Text Encoding Converter
 	ItemCount count = 0, actual = 0;
 	CHECK(TECCountAvailableTextEncodings(&count) == noErr && count >= 4);
-	TextEncoding list[32];
-	CHECK(TECGetAvailableTextEncodings(list, 32, &actual) == noErr && actual == count);
+	TextEncoding list[64];
+	CHECK(TECGetAvailableTextEncodings(list, 64, &actual) == noErr && actual == count);
 	CHECK(TECCountMailTextEncodings(0, &count) == kTECMissingTableErr && count == 0);
 	TECSnifferObjectRef sniffer = (TECSnifferObjectRef) 1;
 	CHECK(TECCreateSniffer(&sniffer, list, 2) == kTECMissingTableErr && sniffer == NULL);

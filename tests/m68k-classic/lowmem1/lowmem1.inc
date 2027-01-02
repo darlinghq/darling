@@ -9,9 +9,18 @@
 	.set _Write, 0xA003
 	.set _Close, 0xA001
 	.set _InitGraf, 0xA86E
+	.set _InitFonts, 0xA8FE
+	.set _InitWindows, 0xA912
+	.set _TEInit, 0xA9CC
+	.set _InitDialogs, 0xA97B
+	.set _StopAlert, 0xA986
+	.set _CurResFile, 0xA994
+	.set _NewHandleClear, 0xA322
 
 | The low-memory globals (addresses of the generated list, Multiversal).
 	.set LM_MonkeyLives, 0x100
+	.set LM_ScrVRes, 0x102
+	.set LM_ScrHRes, 0x104
 	.set LM_ScreenRow, 0x106
 	.set LM_ROM85, 0x28E
 	.set LM_Lo3Bytes, 0x31A
@@ -23,6 +32,9 @@
 	.set LM_MinusOne, 0xA06
 	.set LM_AppParmHandle, 0xAEC
 	.set LM_SoundGlue, 0xAE8
+	.set LM_TimeDBRA, 0xD00
+	.set LM_TimeSCCDB, 0xD02
+	.set LM_TimeSCSIDB, 0xDA6
 
 | The jump table: one routine in segment 1.
 	.set JT_OFFSET, 32
@@ -63,8 +75,19 @@
 	.set R_STRIP, 56		| long: an address with flag bits in the high byte, stripped as the glue of the era does
 	.set R_SOUNDGLUE, 60		| long: SoundGlue's unavailable sentinel
 	.set R_MINUSONE, 64		| long: the Memory Manager's MinusOne constant
-	.set RECORD_SIZE, 68
+	.set R_TIMEDBRA, 68		| word: the global timing variables, before any Toolbox call
+	.set R_TIMESCCDB, 70		| word
+	.set R_TIMESCSIDB, 72		| word
+	.set R_SCRVRES, 74		| word: the screen's dots per inch
+	.set R_SCRHRES, 76		| word
+	.set R_CURRES, 78		| word: CurResFile
+	.set R_NOALERT, 80		| word: StopAlert of an ALRT resource that does not exist
+	.set R_CLEARED, 82		| word: 1 when every byte of a NewHandleClear block is 0
+	.set RECORD_SIZE, 84
 	.set RECORD_MAGIC, 0x4C4D4731
+
+	.set CLEAR_SIZE, 0x800
+	.set NO_ALERT, 9999
 
 	.set PB_SIZE, 128
 	.set IO_RESULT, 16

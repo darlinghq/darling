@@ -27,302 +27,320 @@
 extern "C" {
 #endif
 
+#if defined(__clang__)
+#define CS_NULLABLE _Nullable
+#define CS_NONNULL _Nonnull
+#else
+#define CS_NULLABLE
+#define CS_NONNULL
+#endif
+
 // ColorSyncDevice.h: the UUID of a display and the display of a UUID
-CFUUIDRef CGDisplayCreateUUIDFromDisplayID(uint32_t displayID);
-uint32_t CGDisplayGetDisplayIDFromUUID(CFUUIDRef uuid);
-void* CMProfileFromColorSyncProfile(void);
-void* ColorSyncCMMCopyCMMIdentifier(void);
-void* ColorSyncCMMCopyLocalizedName(void);
-void* ColorSyncCMMCreate(void);
-void* ColorSyncCMMGetBundle(void);
-void* ColorSyncCMMGetTypeID(void);
-void* ColorSyncCodeFragmentGetMD5(void);
-void* ColorSyncConvertDoubleXYZToD50(void);
-void* ColorSyncConvertXYZToXYZWithChromaticAdaptationMatrix(void);
-void* ColorSyncCreateCodeFragment(void);
-void* ColorSyncCreateCodeFragmentPriv(void);
-void* ColorSyncCreateGammaTablesFromVCGT(void);
-void* ColorSyncCreateInputPoppyProfile(void);
-void* ColorSyncCreateOutputPoppyProfile(void);
-void* ColorSyncCreateOutputPoppyProfileForRGBData(void);
-void* ColorSyncCreateSignatureFromFourCharCode(void);
-void* ColorSyncDataCanBeIgnoredOnSRGBDevice(void);
-void* ColorSyncDeviceCopyDeviceInfo(void);
-void* ColorSyncDeviceCopyDeviceRegistrationInfo(void);
-void* ColorSyncDeviceSetCustomProfiles(void);
-void* ColorSyncDisplayServicesUpdateProfiles(void);
-void* ColorSyncGetAdaptationMtx(void);
-void* ColorSyncGetDisplayTransferFormulaFromVCGT(void);
-void* ColorSyncGetFourCharCodeFromSignature(void);
-void* ColorSyncGetMainDisplayID(void);
-void* ColorSyncGetUInt32FromUUID(void);
-void* ColorSyncIterateDeviceProfiles(void);
-void* ColorSyncIterateInstalledCMMs(void);
-void* ColorSyncMakeProfile(void);
-void* ColorSyncMatrixGetFunction(void);
-void* ColorSyncMatrixGetOptions(void);
-void* ColorSyncMatrixGetProperties(void);
-void* ColorSyncMatrixGetRange(void);
-void* ColorSyncMatrixGetTypeID(void);
-void* ColorSyncNxMLUTGetFunction(void);
-void* ColorSyncNxMLUTGetOptions(void);
-void* ColorSyncNxMLUTGetProperties(void);
-void* ColorSyncNxMLUTGetRange(void);
-void* ColorSyncNxMLUTGetTypeID(void);
-void* ColorSyncProfileCopyASCIIDescriptionString(void);
-void* ColorSyncProfileCopyLocalizedDescriptionString(void);
-void* ColorSyncProfileCopyLocalizedStringDictionary(void);
-void* ColorSyncProfileCreateDeviceProfile(void);
-void* ColorSyncProfileCreateDisplayTransferTablesFromVCGT(void);
-void* ColorSyncProfileCreateLink(void);
-void* ColorSyncProfileCreateMutable(void);
-void* ColorSyncProfileCreateSanitizedCopy(void);
-void* ColorSyncProfileEstimateGamma(void);
-void* ColorSyncProfileEstimateGammaWithDisplayID(void);
-void* ColorSyncProfileFromCMProfile(void);
-void* ColorSyncProfileGetData(void);
-void* ColorSyncProfileGetDisplayTransferFormulaFromVCGT(void);
-void* ColorSyncProfileInstall(void);
-void* ColorSyncProfileIsWideGamut(void);
-void* ColorSyncProfileProducesMatrixTransform(void);
-void* ColorSyncProfileRemoveTag(void);
-void* ColorSyncProfileSetDescriptionTag(void);
-void* ColorSyncProfileSetLocalizedStringDictionary(void);
-void* ColorSyncProfileSetParametricTRCTag(void);
-void* ColorSyncProfileSetTag(void);
-void* ColorSyncProfileStreamPS2Definition(void);
-void* ColorSyncProfileUninstall(void);
-void* ColorSyncProfileVerify(void);
-void* ColorSyncProfileWriteToFile(void);
-void* ColorSyncPureGammaOriginalTRC(void);
-void* ColorSyncSwapProfileHeader(void);
-void* ColorSyncTRCGetFunction(void);
-void* ColorSyncTRCGetGammaID(void);
-void* ColorSyncTRCGetLuminanceScale(void);
-void* ColorSyncTRCGetOptions(void);
-void* ColorSyncTRCGetProperties(void);
-void* ColorSyncTRCGetRange(void);
-void* ColorSyncTRCGetTypeID(void);
-void* ColorSyncTransformConvert(void);
-void* ColorSyncTransformCopyProperty(void);
-void* ColorSyncTransformCreate(void);
-void* ColorSyncTransformCreateWithName(void);
-void* ColorSyncTransformGetTypeID(void);
-void* ColorSyncTransformIterate(void);
-void* ColorSyncTransformSetProperty(void);
-void* ColorSyncVerifyAdobeRGBData(void);
-void* ColorSyncVerifyDisplayP3Data(void);
-void* ColorSyncVerifyGenericGrayGamma2_2Data(void);
-void* ColorSyncVerifyGenericLabData(void);
-void* ColorSyncVerifySRGBData(void);
+CFUUIDRef CS_NULLABLE CGDisplayCreateUUIDFromDisplayID(uint32_t displayID);
+uint32_t CGDisplayGetDisplayIDFromUUID(CFUUIDRef CS_NONNULL uuid);
 
-// fixed-up declarations
-
-// GUESS: the pages name ColorSyncProfileRef but not its struct tag or constness; this is a plain pointer to an
-// opaque struct.
 typedef struct __ColorSyncProfile* ColorSyncProfileRef;
-
-// The public ColorSyncProfile.h of the MacOSX10.15 SDK (github.com/phracker/MacOSX-SDKs) declares the mutable reference
-// as a pointer to the same struct as the profile reference, without the const: a mutable profile is a profile with a flag.
 typedef struct __ColorSyncProfile* ColorSyncMutableProfileRef;
+typedef struct __ColorSyncTransform* ColorSyncTransformRef;
+typedef struct __ColorSyncCMM* ColorSyncCMMRef;
 
-CFTypeID ColorSyncProfileGetTypeID(void);
+typedef bool (*ColorSyncCMMIterateCallback)(ColorSyncCMMRef CS_NONNULL cmm, void* CS_NULLABLE userInfo);
+typedef bool (*ColorSyncDeviceProfileIterateCallback)(CFDictionaryRef CS_NONNULL profileInfo, void* CS_NULLABLE userInfo);
+typedef bool (*ColorSyncProfileIterateCallback)(CFDictionaryRef CS_NONNULL profileInfo, void* CS_NULLABLE userInfo);
 
-// As the public ColorSyncProfile.h of the MacOSX10.15 SDK declares them (github.com/phracker/MacOSX-SDKs): the length is
-// 16 and the digest type is an unnamed struct of that many bytes.
 #define COLORSYNC_MD5_LENGTH 16
-
 typedef struct {
 	uint8_t digest[COLORSYNC_MD5_LENGTH];
 } ColorSyncMD5;
 
-ColorSyncMD5 ColorSyncProfileGetMD5(ColorSyncProfileRef prof);
+typedef uint32_t ColorSyncDataDepth;
+enum {
+	kColorSync1BitGamut = 1,
+	kColorSync8BitInteger = 2,
+	kColorSync16BitInteger = 3,
+	kColorSync16BitFloat = 4,
+	kColorSync32BitInteger = 5,
+	kColorSync32BitFloat = 7,
+	kColorSync10BitInteger = 8
+};
 
-ColorSyncProfileRef ColorSyncProfileCreate(CFDataRef data, CFErrorRef* error);
-CFDataRef ColorSyncProfileCopyData(ColorSyncProfileRef prof, CFErrorRef* error);
-ColorSyncProfileRef ColorSyncProfileCreateWithName(CFStringRef name);
-bool ColorSyncProfileContainsTag(ColorSyncProfileRef prof, CFStringRef signature);
-CFDataRef ColorSyncProfileCopyTag(ColorSyncProfileRef prof, CFStringRef signature);
-CFStringRef ColorSyncProfileCopyDescriptionString(ColorSyncProfileRef prof);
-CFArrayRef ColorSyncProfileCopyTagSignatures(ColorSyncProfileRef prof);
-bool ColorSyncProfileIsMatrixBased(ColorSyncProfileRef prof);
-ColorSyncProfileRef ColorSyncProfileCreateWithDisplayID(uint32_t displayID);
-ColorSyncProfileRef ColorSyncProfileCreateWithURL(CFURLRef url, CFErrorRef* error);
-CFURLRef ColorSyncProfileGetURL(ColorSyncProfileRef prof, CFErrorRef* error);
-ColorSyncMutableProfileRef ColorSyncProfileCreateMutableCopy(ColorSyncProfileRef prof);
-CFDataRef ColorSyncProfileCopyHeader(ColorSyncProfileRef prof);
-void ColorSyncProfileSetHeader(ColorSyncMutableProfileRef prof, CFDataRef header);
+typedef uint32_t ColorSyncDataLayout;
+enum {
+	kColorSyncAlphaNone = 0,
+	kColorSyncAlphaPremultipliedLast = 1,
+	kColorSyncAlphaPremultipliedFirst = 2,
+	kColorSyncAlphaLast = 3,
+	kColorSyncAlphaFirst = 4,
+	kColorSyncAlphaNoneSkipLast = 5,
+	kColorSyncAlphaNoneSkipFirst = 6,
+	kColorSyncAlphaInfoMask = 0x1f,
+	kColorSyncByteOrderDefault = 0,
+	kColorSyncByteOrder16Little = 1 << 12,
+	kColorSyncByteOrder32Little = 2 << 12,
+	kColorSyncByteOrder16Big = 3 << 12,
+	kColorSyncByteOrder32Big = 4 << 12,
+	kColorSyncByteOrderMask = 7 << 12
+};
 
-// As declared in the public ColorSyncProfile.h of the MacOSX SDK: the callback gets a dictionary per profile and stops the
-// iteration by returning false.
-typedef bool (*ColorSyncProfileIterateCallback)(CFDictionaryRef profileInfo, void* userInfo);
-void ColorSyncIterateInstalledProfiles(ColorSyncProfileIterateCallback callBack, uint32_t* seed, void* userInfo, CFErrorRef* error);
-void ColorSyncIterateInstalledProfilesWithOptions(ColorSyncProfileIterateCallback callBack, uint32_t* seed, void* userInfo, CFDictionaryRef options, CFErrorRef* error);
+uint32_t ColorSyncAPIVersion(void);
+CFStringRef CS_NULLABLE ColorSyncCMMCopyCMMIdentifier(ColorSyncCMMRef CS_NONNULL cmm);
+CFStringRef CS_NULLABLE ColorSyncCMMCopyLocalizedName(ColorSyncCMMRef CS_NONNULL cmm);
+ColorSyncCMMRef CS_NULLABLE ColorSyncCMMCreate(CFBundleRef CS_NONNULL cmmBundle);
+CFBundleRef CS_NULLABLE ColorSyncCMMGetBundle(ColorSyncCMMRef CS_NONNULL cmm);
+CFTypeID ColorSyncCMMGetTypeID(void);
 
-CFUUIDRef ColorSyncCreateUUIDFromUInt32(unsigned int uuid);
-bool ColorSyncRegisterDevice(CFStringRef deviceClass, CFUUIDRef uuid, CFDictionaryRef info);
-bool ColorSyncUnregisterDevice(CFStringRef deviceClass, CFUUIDRef uuid);
+CFTypeRef CS_NONNULL ColorSyncCreateCodeFragment(CFArrayRef CS_NONNULL operations,
+	CFDictionaryRef CS_NONNULL options);
+CFDictionaryRef CS_NULLABLE ColorSyncDeviceCopyDeviceInfo(CFStringRef CS_NONNULL deviceClass,
+	CFUUIDRef CS_NONNULL deviceID);
+bool ColorSyncDeviceSetCustomProfiles(CFStringRef CS_NONNULL deviceClass, CFUUIDRef CS_NONNULL deviceID,
+	CFDictionaryRef CS_NONNULL profileInfo);
 
-extern CFStringRef kColorSyncDeviceProfileURL;
-extern CFStringRef kColorSyncDeviceModeDescriptions;
-extern CFStringRef kColorSyncDeviceDefaultProfileID;
-extern CFStringRef kColorSyncDeviceDescriptions;
-extern CFStringRef kColorSyncFactoryProfiles;
-extern CFStringRef kColorSyncDeviceUserScope;
-extern CFStringRef kColorSyncDeviceHostScope;
-extern CFStringRef kColorSyncPrinterDeviceClass;
-extern CFStringRef kColorSyncCustomProfiles;
-extern CFStringRef kColorSyncDisplayDeviceClass;
+void ColorSyncIterateDeviceProfiles(ColorSyncDeviceProfileIterateCallback CS_NONNULL callback,
+	void * CS_NULLABLE userInfo);
+void ColorSyncIterateInstalledCMMs(ColorSyncCMMIterateCallback CS_NONNULL callback, void * CS_NULLABLE userInfo);
+void ColorSyncIterateInstalledProfiles(ColorSyncProfileIterateCallback CS_NULLABLE callBack,
+	uint32_t * CS_NULLABLE seed, void * CS_NULLABLE userInfo, CFErrorRef CS_NULLABLE * CS_NULLABLE error);
+void ColorSyncIterateInstalledProfilesWithOptions(ColorSyncProfileIterateCallback CS_NULLABLE callBack,
+	uint32_t * CS_NULLABLE seed, void * CS_NULLABLE userInfo, CFDictionaryRef CS_NULLABLE options,
+	CFErrorRef CS_NULLABLE * CS_NULLABLE error);
 
-void* ColorSyncProfileCreateWithURLAndOptions(void);
-void* ColorSyncProfileCopyFlexGTCInfo(void);
-void* ColorSyncProfileCreateFlexGTCLookupData(void);
+bool ColorSyncProfileContainsHeadroomAdaptiveGainCurve(ColorSyncProfileRef CS_NONNULL prof);
+bool ColorSyncProfileContainsTag(ColorSyncProfileRef CS_NONNULL prof, CFStringRef CS_NONNULL signature);
+CFDataRef CS_NONNULL ColorSyncProfileCopyData(ColorSyncProfileRef CS_NONNULL prof,
+	CFErrorRef CS_NULLABLE * CS_NULLABLE error);
+CFStringRef CS_NULLABLE ColorSyncProfileCopyDescriptionString(ColorSyncProfileRef CS_NONNULL prof);
+CFDataRef CS_NONNULL ColorSyncProfileCopyHeader(ColorSyncProfileRef CS_NONNULL prof);
+CFDictionaryRef CS_NULLABLE ColorSyncProfileCopyHeadroomAdaptiveGainCurveInfoDictionary(ColorSyncProfileRef CS_NONNULL prof);
+CFDataRef CS_NULLABLE ColorSyncProfileCopyHeadroomAdaptiveGainCurveMetadata(ColorSyncProfileRef CS_NONNULL prof);
+CFDataRef CS_NULLABLE ColorSyncProfileCopyTag(ColorSyncProfileRef CS_NONNULL prof,
+	CFStringRef CS_NONNULL signature);
+CFArrayRef CS_NULLABLE ColorSyncProfileCopyTagSignatures(ColorSyncProfileRef CS_NONNULL prof);
+ColorSyncProfileRef CS_NULLABLE ColorSyncProfileCreate(CFDataRef CS_NONNULL data,
+	CFErrorRef CS_NULLABLE * CS_NULLABLE error);
+ColorSyncProfileRef CS_NULLABLE ColorSyncProfileCreateCopyWithHeadroomAdaptiveGainCurveInfoDictionary(ColorSyncProfileRef CS_NONNULL prof,
+	CFDictionaryRef CS_NONNULL info);
+ColorSyncProfileRef CS_NULLABLE ColorSyncProfileCreateCopyWithHeadroomAdaptiveGainCurveMetadata(ColorSyncProfileRef CS_NONNULL prof,
+	CFDataRef CS_NONNULL metadata, CFDictionaryRef CS_NULLABLE options);
+ColorSyncProfileRef CS_NULLABLE ColorSyncProfileCreateDeviceProfile(CFStringRef CS_NONNULL deviceClass,
+	CFUUIDRef CS_NONNULL deviceID, CFTypeRef CS_NONNULL profileID);
+CFDataRef CS_NULLABLE ColorSyncProfileCreateDisplayTransferTablesFromVCGT(ColorSyncProfileRef CS_NONNULL prof,
+	size_t * CS_NONNULL nSamples);
+ColorSyncProfileRef CS_NULLABLE ColorSyncProfileCreateLink(CFArrayRef CS_NONNULL profileInfo,
+	CFDictionaryRef CS_NULLABLE options);
+ColorSyncMutableProfileRef CS_NULLABLE ColorSyncProfileCreateMutable(void);
+ColorSyncMutableProfileRef CS_NULLABLE ColorSyncProfileCreateMutableCopy(ColorSyncProfileRef CS_NONNULL prof);
+ColorSyncProfileRef CS_NULLABLE ColorSyncProfileCreateWithDisplayID(uint32_t displayID);
+ColorSyncProfileRef CS_NULLABLE ColorSyncProfileCreateWithName(CFStringRef CS_NONNULL name);
+ColorSyncProfileRef CS_NULLABLE ColorSyncProfileCreateWithURL(CFURLRef CS_NONNULL url,
+	CFErrorRef CS_NULLABLE * CS_NULLABLE error);
+ColorSyncProfileRef CS_NULLABLE ColorSyncProfileCreateWithURLAndOptions(CFURLRef CS_NONNULL url,
+	CFDictionaryRef CS_NULLABLE options, CFErrorRef CS_NULLABLE * CS_NULLABLE error);
+float ColorSyncProfileEstimateGamma(ColorSyncProfileRef CS_NONNULL prof,
+	CFErrorRef CS_NULLABLE * CS_NULLABLE error);
+float ColorSyncProfileEstimateGammaWithDisplayID(const int32_t displayID,
+	CFErrorRef CS_NULLABLE * CS_NULLABLE error);
+bool ColorSyncProfileGetDisplayTransferFormulaFromVCGT(ColorSyncProfileRef CS_NONNULL prof,
+	float * CS_NONNULL redMin, float * CS_NONNULL redMax, float * CS_NONNULL redGamma, float * CS_NONNULL greenMin,
+	float * CS_NONNULL greenMax, float * CS_NONNULL greenGamma, float * CS_NONNULL blueMin,
+	float * CS_NONNULL blueMax, float * CS_NONNULL blueGamma);
+ColorSyncMD5 ColorSyncProfileGetMD5(ColorSyncProfileRef CS_NONNULL prof);
+CFTypeID ColorSyncProfileGetTypeID(void);
+CFURLRef CS_NONNULL ColorSyncProfileGetURL(ColorSyncProfileRef CS_NONNULL prof,
+	CFErrorRef CS_NULLABLE * CS_NULLABLE error);
+bool ColorSyncProfileInstall(ColorSyncProfileRef CS_NONNULL prof, CFStringRef CS_NONNULL domain,
+	CFStringRef CS_NONNULL subpath, CFErrorRef CS_NULLABLE * CS_NULLABLE error);
+bool ColorSyncProfileIsHLGBased(ColorSyncProfileRef CS_NONNULL prof);
+bool ColorSyncProfileIsMatrixBased(ColorSyncProfileRef CS_NONNULL prof);
+bool ColorSyncProfileIsPQBased(ColorSyncProfileRef CS_NONNULL prof);
+bool ColorSyncProfileIsWideGamut(ColorSyncProfileRef CS_NONNULL prof);
+void ColorSyncProfileRemoveTag(ColorSyncMutableProfileRef CS_NONNULL prof, CFStringRef CS_NONNULL signature);
+void ColorSyncProfileSetHeader(ColorSyncMutableProfileRef CS_NONNULL prof, CFDataRef CS_NONNULL header);
+void ColorSyncProfileSetTag(ColorSyncMutableProfileRef CS_NONNULL prof, CFStringRef CS_NONNULL signature,
+	CFDataRef CS_NONNULL data);
+bool ColorSyncProfileUninstall(ColorSyncProfileRef CS_NONNULL prof, CFErrorRef CS_NULLABLE * CS_NULLABLE error);
+bool ColorSyncProfileVerify(ColorSyncProfileRef CS_NONNULL prof, CFErrorRef CS_NULLABLE * CS_NULLABLE errors,
+	CFErrorRef CS_NULLABLE * CS_NULLABLE warnings);
 
-extern CFStringRef kColorSyncGenericGrayProfile;
-extern CFStringRef kColorSyncGenericRGBProfile;
-extern CFStringRef kColorSyncGenericGrayGamma22Profile;
-extern CFStringRef kColorSyncGenericLabProfile;
-extern CFStringRef kColorSyncGenericXYZProfile;
-extern CFStringRef kColorSyncGenericCMYKProfile;
-extern CFStringRef kColorSyncSRGBProfile;
-extern CFStringRef kColorSyncAdobeRGB1998Profile;
-extern CFStringRef kColorSyncITUR2020Profile;
+bool ColorSyncRegisterDevice(CFStringRef CS_NONNULL deviceClass, CFUUIDRef CS_NONNULL uuid,
+	CFDictionaryRef CS_NONNULL info);
 
-extern CFStringRef kColorSyncProfileHeader;
-extern CFStringRef kColorSyncProfileDescription;
-extern CFStringRef kColorSyncProfileURL;
-extern CFStringRef kColorSyncProfileMD5Digest;
+bool ColorSyncTransformConvert(ColorSyncTransformRef CS_NONNULL transform, size_t width, size_t height,
+	void * CS_NONNULL dst, ColorSyncDataDepth dstDepth, ColorSyncDataLayout dstLayout, size_t dstBytesPerRow,
+	const void * CS_NONNULL src, ColorSyncDataDepth srcDepth, ColorSyncDataLayout srcLayout, size_t srcBytesPerRow,
+	CFDictionaryRef CS_NULLABLE options);
+CFTypeRef CS_NULLABLE ColorSyncTransformCopyProperty(ColorSyncTransformRef CS_NONNULL transform,
+	CFTypeRef CS_NONNULL key, CFDictionaryRef CS_NULLABLE options);
+ColorSyncTransformRef CS_NULLABLE ColorSyncTransformCreate(CFArrayRef CS_NULLABLE profileSequence,
+	CFDictionaryRef CS_NULLABLE options);
+CFArrayRef CS_NULLABLE ColorSyncTransformGetProfileSequence(ColorSyncTransformRef CS_NONNULL transform);
+CFTypeID ColorSyncTransformGetTypeID(void);
+void ColorSyncTransformSetProperty(ColorSyncTransformRef CS_NONNULL transform, CFTypeRef CS_NONNULL key,
+	CFTypeRef CS_NULLABLE value);
 
-extern CFStringRef kColorSyncBadDescription;
-extern CFStringRef kColorSyncMissingDescription;
-extern CFStringRef kColorSyncDoNotValidateProfiles;
+bool ColorSyncUnregisterDevice(CFStringRef CS_NONNULL deviceClass, CFUUIDRef CS_NONNULL uuid);
 
-extern CFStringRef kColorSyncProfile;
-extern CFStringRef kColorSyncRenderingIntent;
-extern CFStringRef kColorSyncRenderingIntentUseProfileHeader;
-extern CFStringRef kColorSyncRenderingIntentPerceptual;
-extern CFStringRef kColorSyncRenderingIntentRelative;
-extern CFStringRef kColorSyncRenderingIntentSaturation;
-extern CFStringRef kColorSyncRenderingIntentAbsolute;
-extern CFStringRef kColorSyncTransformTag;
-extern CFStringRef kColorSyncTransformDeviceToPCS;
-extern CFStringRef kColorSyncTransformPCSToPCS;
-extern CFStringRef kColorSyncTransformPCSToDevice;
-extern CFStringRef kColorSyncTransformGamutCheck;
-extern CFStringRef kColorSyncTransformSimplifiedConversionData;
-extern CFStringRef kColorSyncConversion3DLut;
-extern CFStringRef kColorSyncConversionGridPoints;
-extern CFStringRef kColorSyncBlackPointCompensation;
-extern CFStringRef kColorSyncExtendedRange;
-extern CFStringRef kColorSyncDoNotSubstituteProfiles;
-extern CFStringRef kColorSyncWaitForCacheReply;
-extern CFStringRef kColorSyncGainMapBaselineHeadroom;
-extern CFStringRef kColorSyncMonoGainMapParams;
 
-extern CFStringRef kColorSyncACESCGLinearProfile;
-extern CFStringRef kColorSyncBestQuality;
-extern CFStringRef kColorSyncCameraDeviceClass;
-extern CFStringRef kColorSyncConversion1DLut;
-extern CFStringRef kColorSyncConversionBPC;
-extern CFStringRef kColorSyncConversionChannelID;
-extern CFStringRef kColorSyncConversionInpChan;
-extern CFStringRef kColorSyncConversionMatrix;
-extern CFStringRef kColorSyncConversionNDLut;
-extern CFStringRef kColorSyncConversionOutChan;
-extern CFStringRef kColorSyncConversionParamCurve0;
-extern CFStringRef kColorSyncConversionParamCurve1;
-extern CFStringRef kColorSyncConversionParamCurve2;
-extern CFStringRef kColorSyncConversionParamCurve3;
-extern CFStringRef kColorSyncConversionParamCurve4;
-extern CFStringRef kColorSyncConvertQuality;
-extern CFStringRef kColorSyncConvertUseExtendedRange;
-extern CFStringRef kColorSyncDCIP3Profile;
-extern CFStringRef kColorSyncDeviceClass;
-extern CFStringRef kColorSyncDeviceDescription;
-extern CFStringRef kColorSyncDeviceID;
-extern CFStringRef kColorSyncDeviceModeDescription;
-extern CFStringRef kColorSyncDeviceProfileID;
-extern CFStringRef kColorSyncDeviceProfileIsCurrent;
-extern CFStringRef kColorSyncDeviceProfileIsDefault;
-extern CFStringRef kColorSyncDeviceProfileIsFactory;
-extern CFStringRef kColorSyncDeviceProfilesNotification;
-extern CFStringRef kColorSyncDeviceRegisteredNotification;
-extern CFStringRef kColorSyncDeviceUnregisteredNotification;
-extern CFStringRef kColorSyncDisplayDeviceProfilesNotification;
-extern CFStringRef kColorSyncDisplayP3Profile;
-extern CFStringRef kColorSyncDraftQuality;
-extern CFStringRef kColorSyncFixedPointRange;
-extern CFStringRef kColorSyncHDRDerivative;
-extern CFStringRef kColorSyncHLGDerivative;
-extern CFStringRef kColorSyncITUR709Profile;
-extern CFStringRef kColorSyncNormalQuality;
-extern CFStringRef kColorSyncPQDerivative;
-extern CFStringRef kColorSyncPreferredCMM;
-extern CFStringRef kColorSyncProfileCacheSeed;
-extern CFStringRef kColorSyncProfileClass;
-extern CFStringRef kColorSyncProfileColorSpace;
-extern CFStringRef kColorSyncProfileComputerDomain;
-extern CFStringRef kColorSyncProfileHostScope;
-extern CFStringRef kColorSyncProfileIsValid;
-extern CFStringRef kColorSyncProfilePCS;
-extern CFStringRef kColorSyncProfileRepositoryChangeNotification;
-extern CFStringRef kColorSyncProfileUserDomain;
-extern CFStringRef kColorSyncProfileUserScope;
-extern CFStringRef kColorSyncROMMRGBProfile;
-extern CFStringRef kColorSyncRegistrationUpdateWindowServer;
-extern CFStringRef kColorSyncScannerDeviceClass;
-extern CFStringRef kColorSyncSigAToB0Tag;
-extern CFStringRef kColorSyncSigAToB1Tag;
-extern CFStringRef kColorSyncSigAToB2Tag;
-extern CFStringRef kColorSyncSigAbstractClass;
-extern CFStringRef kColorSyncSigBToA0Tag;
-extern CFStringRef kColorSyncSigBToA1Tag;
-extern CFStringRef kColorSyncSigBToA2Tag;
-extern CFStringRef kColorSyncSigBlueColorantTag;
-extern CFStringRef kColorSyncSigBlueTRCTag;
-extern CFStringRef kColorSyncSigCmykData;
-extern CFStringRef kColorSyncSigColorSpaceClass;
-extern CFStringRef kColorSyncSigCopyrightTag;
-extern CFStringRef kColorSyncSigDeviceMfgDescTag;
-extern CFStringRef kColorSyncSigDeviceModelDescTag;
-extern CFStringRef kColorSyncSigDisplayClass;
-extern CFStringRef kColorSyncSigGamutTag;
-extern CFStringRef kColorSyncSigGrayData;
-extern CFStringRef kColorSyncSigGrayTRCTag;
-extern CFStringRef kColorSyncSigGreenColorantTag;
-extern CFStringRef kColorSyncSigGreenTRCTag;
-extern CFStringRef kColorSyncSigInputClass;
-extern CFStringRef kColorSyncSigLabData;
-extern CFStringRef kColorSyncSigLinkClass;
-extern CFStringRef kColorSyncSigMediaBlackPointTag;
-extern CFStringRef kColorSyncSigMediaWhitePointTag;
-extern CFStringRef kColorSyncSigNamedColor2Tag;
-extern CFStringRef kColorSyncSigNamedColorClass;
-extern CFStringRef kColorSyncSigOutputClass;
-extern CFStringRef kColorSyncSigPreview0Tag;
-extern CFStringRef kColorSyncSigPreview1Tag;
-extern CFStringRef kColorSyncSigPreview2Tag;
-extern CFStringRef kColorSyncSigProfileDescriptionTag;
-extern CFStringRef kColorSyncSigProfileSequenceDescTag;
-extern CFStringRef kColorSyncSigRedColorantTag;
-extern CFStringRef kColorSyncSigRedTRCTag;
-extern CFStringRef kColorSyncSigRgbData;
-extern CFStringRef kColorSyncSigTechnologyTag;
-extern CFStringRef kColorSyncSigViewingCondDescTag;
-extern CFStringRef kColorSyncSigViewingConditionsTag;
-extern CFStringRef kColorSyncSigXYZData;
-extern CFStringRef kColorSyncTransformCodeFragmentMD5;
-extern CFStringRef kColorSyncTransformCodeFragmentType;
-extern CFStringRef kColorSyncTransformCreator;
-extern CFStringRef kColorSyncTransformDeviceToDevice;
-extern CFStringRef kColorSyncTransformDstSpace;
-extern CFStringRef kColorSyncTransformFullConversionData;
-extern CFStringRef kColorSyncTransformInfo;
-extern CFStringRef kColorSyncTransformParametricConversionData;
-extern CFStringRef kColorSyncTransformProfileSequnce;
-extern CFStringRef kColorSyncTransformSrcSpace;
-extern CFStringRef kColorSyncTransformUseITU709OETF;
-extern CFStringRef kColorSyncWebSafeColorsProfile;
+extern CFStringRef CS_NONNULL kColorSyncDeviceProfileURL;
+extern CFStringRef CS_NONNULL kColorSyncDeviceModeDescriptions;
+extern CFStringRef CS_NONNULL kColorSyncDeviceDefaultProfileID;
+extern CFStringRef CS_NONNULL kColorSyncDeviceDescriptions;
+extern CFStringRef CS_NONNULL kColorSyncFactoryProfiles;
+extern CFStringRef CS_NONNULL kColorSyncDeviceUserScope;
+extern CFStringRef CS_NONNULL kColorSyncDeviceHostScope;
+extern CFStringRef CS_NONNULL kColorSyncPrinterDeviceClass;
+extern CFStringRef CS_NONNULL kColorSyncCustomProfiles;
+extern CFStringRef CS_NONNULL kColorSyncDisplayDeviceClass;
+
+
+extern CFStringRef CS_NONNULL kColorSyncGenericGrayProfile;
+extern CFStringRef CS_NONNULL kColorSyncGenericRGBProfile;
+extern CFStringRef CS_NONNULL kColorSyncGenericGrayGamma22Profile;
+extern CFStringRef CS_NONNULL kColorSyncGenericLabProfile;
+extern CFStringRef CS_NONNULL kColorSyncGenericXYZProfile;
+extern CFStringRef CS_NONNULL kColorSyncGenericCMYKProfile;
+extern CFStringRef CS_NONNULL kColorSyncSRGBProfile;
+extern CFStringRef CS_NONNULL kColorSyncAdobeRGB1998Profile;
+extern CFStringRef CS_NONNULL kColorSyncITUR2020Profile;
+
+extern CFStringRef CS_NONNULL kColorSyncProfileHeader;
+extern CFStringRef CS_NONNULL kColorSyncProfileDescription;
+extern CFStringRef CS_NONNULL kColorSyncProfileURL;
+extern CFStringRef CS_NONNULL kColorSyncProfileMD5Digest;
+
+extern CFStringRef CS_NONNULL kColorSyncBadDescription;
+extern CFStringRef CS_NONNULL kColorSyncMissingDescription;
+extern CFStringRef CS_NONNULL kColorSyncDoNotValidateProfiles;
+
+extern CFStringRef CS_NONNULL kColorSyncProfile;
+extern CFStringRef CS_NONNULL kColorSyncRenderingIntent;
+extern CFStringRef CS_NONNULL kColorSyncRenderingIntentUseProfileHeader;
+extern CFStringRef CS_NONNULL kColorSyncRenderingIntentPerceptual;
+extern CFStringRef CS_NONNULL kColorSyncRenderingIntentRelative;
+extern CFStringRef CS_NONNULL kColorSyncRenderingIntentSaturation;
+extern CFStringRef CS_NONNULL kColorSyncRenderingIntentAbsolute;
+extern CFStringRef CS_NONNULL kColorSyncTransformTag;
+extern CFStringRef CS_NONNULL kColorSyncTransformDeviceToPCS;
+extern CFStringRef CS_NONNULL kColorSyncTransformPCSToPCS;
+extern CFStringRef CS_NONNULL kColorSyncTransformPCSToDevice;
+extern CFStringRef CS_NONNULL kColorSyncTransformGamutCheck;
+extern CFStringRef CS_NONNULL kColorSyncTransformSimplifiedConversionData;
+extern CFStringRef CS_NONNULL kColorSyncConversion3DLut;
+extern CFStringRef CS_NONNULL kColorSyncConversionGridPoints;
+extern CFStringRef CS_NONNULL kColorSyncBlackPointCompensation;
+extern CFStringRef CS_NONNULL kColorSyncExtendedRange;
+extern CFStringRef CS_NONNULL kColorSyncDoNotSubstituteProfiles;
+extern CFStringRef CS_NONNULL kColorSyncWaitForCacheReply;
+extern CFStringRef CS_NONNULL kColorSyncGainMapBaselineHeadroom;
+extern CFStringRef CS_NONNULL kColorSyncMonoGainMapParams;
+
+extern CFStringRef CS_NONNULL kColorSyncACESCGLinearProfile;
+extern CFStringRef CS_NONNULL kColorSyncBestQuality;
+extern CFStringRef CS_NONNULL kColorSyncCameraDeviceClass;
+extern CFStringRef CS_NONNULL kColorSyncConversion1DLut;
+extern CFStringRef CS_NONNULL kColorSyncConversionBPC;
+extern CFStringRef CS_NONNULL kColorSyncConversionChannelID;
+extern CFStringRef CS_NONNULL kColorSyncConversionInpChan;
+extern CFStringRef CS_NONNULL kColorSyncConversionMatrix;
+extern CFStringRef CS_NONNULL kColorSyncConversionNDLut;
+extern CFStringRef CS_NONNULL kColorSyncConversionOutChan;
+extern CFStringRef CS_NONNULL kColorSyncConversionParamCurve0;
+extern CFStringRef CS_NONNULL kColorSyncConversionParamCurve1;
+extern CFStringRef CS_NONNULL kColorSyncConversionParamCurve2;
+extern CFStringRef CS_NONNULL kColorSyncConversionParamCurve3;
+extern CFStringRef CS_NONNULL kColorSyncConversionParamCurve4;
+extern CFStringRef CS_NONNULL kColorSyncConvertQuality;
+extern CFStringRef CS_NONNULL kColorSyncConvertUseExtendedRange;
+extern CFStringRef CS_NONNULL kColorSyncDCIP3Profile;
+extern CFStringRef CS_NONNULL kColorSyncDeviceClass;
+extern CFStringRef CS_NONNULL kColorSyncDeviceDescription;
+extern CFStringRef CS_NONNULL kColorSyncDeviceID;
+extern CFStringRef CS_NONNULL kColorSyncDeviceModeDescription;
+extern CFStringRef CS_NONNULL kColorSyncDeviceProfileID;
+extern CFStringRef CS_NONNULL kColorSyncDeviceProfileIsCurrent;
+extern CFStringRef CS_NONNULL kColorSyncDeviceProfileIsDefault;
+extern CFStringRef CS_NONNULL kColorSyncDeviceProfileIsFactory;
+extern CFStringRef CS_NONNULL kColorSyncDeviceProfilesNotification;
+extern CFStringRef CS_NONNULL kColorSyncDeviceRegisteredNotification;
+extern CFStringRef CS_NONNULL kColorSyncDeviceUnregisteredNotification;
+extern CFStringRef CS_NONNULL kColorSyncDisplayDeviceProfilesNotification;
+extern CFStringRef CS_NONNULL kColorSyncDisplayP3Profile;
+extern CFStringRef CS_NONNULL kColorSyncDraftQuality;
+extern CFStringRef CS_NONNULL kColorSyncFixedPointRange;
+extern CFStringRef CS_NONNULL kColorSyncHDRDerivative;
+extern CFStringRef CS_NONNULL kColorSyncHLGDerivative;
+extern CFStringRef CS_NONNULL kColorSyncITUR709Profile;
+extern CFStringRef CS_NONNULL kColorSyncNormalQuality;
+extern CFStringRef CS_NONNULL kColorSyncPQDerivative;
+extern CFStringRef CS_NONNULL kColorSyncPreferredCMM;
+extern CFStringRef CS_NONNULL kColorSyncProfileCacheSeed;
+extern CFStringRef CS_NONNULL kColorSyncProfileClass;
+extern CFStringRef CS_NONNULL kColorSyncProfileColorSpace;
+extern CFStringRef CS_NONNULL kColorSyncProfileComputerDomain;
+extern CFStringRef CS_NONNULL kColorSyncProfileHostScope;
+extern CFStringRef CS_NONNULL kColorSyncProfileIsValid;
+extern CFStringRef CS_NONNULL kColorSyncProfilePCS;
+extern CFStringRef CS_NONNULL kColorSyncProfileRepositoryChangeNotification;
+extern CFStringRef CS_NONNULL kColorSyncProfileUserDomain;
+extern CFStringRef CS_NONNULL kColorSyncProfileUserScope;
+extern CFStringRef CS_NONNULL kColorSyncROMMRGBProfile;
+extern CFStringRef CS_NONNULL kColorSyncRegistrationUpdateWindowServer;
+extern CFStringRef CS_NONNULL kColorSyncScannerDeviceClass;
+extern CFStringRef CS_NONNULL kColorSyncSigAToB0Tag;
+extern CFStringRef CS_NONNULL kColorSyncSigAToB1Tag;
+extern CFStringRef CS_NONNULL kColorSyncSigAToB2Tag;
+extern CFStringRef CS_NONNULL kColorSyncSigAbstractClass;
+extern CFStringRef CS_NONNULL kColorSyncSigBToA0Tag;
+extern CFStringRef CS_NONNULL kColorSyncSigBToA1Tag;
+extern CFStringRef CS_NONNULL kColorSyncSigBToA2Tag;
+extern CFStringRef CS_NONNULL kColorSyncSigBlueColorantTag;
+extern CFStringRef CS_NONNULL kColorSyncSigBlueTRCTag;
+extern CFStringRef CS_NONNULL kColorSyncSigCmykData;
+extern CFStringRef CS_NONNULL kColorSyncSigColorSpaceClass;
+extern CFStringRef CS_NONNULL kColorSyncSigCopyrightTag;
+extern CFStringRef CS_NONNULL kColorSyncSigDeviceMfgDescTag;
+extern CFStringRef CS_NONNULL kColorSyncSigDeviceModelDescTag;
+extern CFStringRef CS_NONNULL kColorSyncSigDisplayClass;
+extern CFStringRef CS_NONNULL kColorSyncSigGamutTag;
+extern CFStringRef CS_NONNULL kColorSyncSigGrayData;
+extern CFStringRef CS_NONNULL kColorSyncSigGrayTRCTag;
+extern CFStringRef CS_NONNULL kColorSyncSigGreenColorantTag;
+extern CFStringRef CS_NONNULL kColorSyncSigGreenTRCTag;
+extern CFStringRef CS_NONNULL kColorSyncSigInputClass;
+extern CFStringRef CS_NONNULL kColorSyncSigLabData;
+extern CFStringRef CS_NONNULL kColorSyncSigLinkClass;
+extern CFStringRef CS_NONNULL kColorSyncSigMediaBlackPointTag;
+extern CFStringRef CS_NONNULL kColorSyncSigMediaWhitePointTag;
+extern CFStringRef CS_NONNULL kColorSyncSigNamedColor2Tag;
+extern CFStringRef CS_NONNULL kColorSyncSigNamedColorClass;
+extern CFStringRef CS_NONNULL kColorSyncSigOutputClass;
+extern CFStringRef CS_NONNULL kColorSyncSigPreview0Tag;
+extern CFStringRef CS_NONNULL kColorSyncSigPreview1Tag;
+extern CFStringRef CS_NONNULL kColorSyncSigPreview2Tag;
+extern CFStringRef CS_NONNULL kColorSyncSigProfileDescriptionTag;
+extern CFStringRef CS_NONNULL kColorSyncSigProfileSequenceDescTag;
+extern CFStringRef CS_NONNULL kColorSyncSigRedColorantTag;
+extern CFStringRef CS_NONNULL kColorSyncSigRedTRCTag;
+extern CFStringRef CS_NONNULL kColorSyncSigRgbData;
+extern CFStringRef CS_NONNULL kColorSyncSigTechnologyTag;
+extern CFStringRef CS_NONNULL kColorSyncSigViewingCondDescTag;
+extern CFStringRef CS_NONNULL kColorSyncSigViewingConditionsTag;
+extern CFStringRef CS_NONNULL kColorSyncSigXYZData;
+extern CFStringRef CS_NONNULL kColorSyncTransformCodeFragmentMD5;
+extern CFStringRef CS_NONNULL kColorSyncTransformCodeFragmentType;
+extern CFStringRef CS_NONNULL kColorSyncTransformCreator;
+extern CFStringRef CS_NONNULL kColorSyncTransformDeviceToDevice;
+extern CFStringRef CS_NONNULL kColorSyncTransformDstSpace;
+extern CFStringRef CS_NONNULL kColorSyncTransformFullConversionData;
+extern CFStringRef CS_NONNULL kColorSyncTransformInfo;
+extern CFStringRef CS_NONNULL kColorSyncTransformParametricConversionData;
+extern CFStringRef CS_NONNULL kColorSyncTransformProfileSequnce;
+extern CFStringRef CS_NONNULL kColorSyncTransformSrcSpace;
+extern CFStringRef CS_NONNULL kColorSyncTransformUseITU709OETF;
+extern CFStringRef CS_NONNULL kColorSyncWebSafeColorsProfile;
+
+#undef CS_NULLABLE
+#undef CS_NONNULL
 
 #ifdef __cplusplus
 };

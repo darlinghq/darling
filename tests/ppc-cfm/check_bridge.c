@@ -395,6 +395,21 @@ static void test_the_port_refresh_limits(void)
 		== NULL);
 }
 
+/* a second name of a library, or of a manager that InterfaceLib has too, gets the same routines */
+static void test_library_names(void)
+{
+	static const struct { const char *library, *name, *of; } same[] = {
+		{ "ICAp;InternetConfigLib", "ICChooseConfig", "InternetConfigLib" }, { "InternetConfig", "ICChooseConfig", "InternetConfigLib" },
+		{ "PowerMgrLib", "GetCPUSpeed", "InterfaceLib" }, { "Translation", "ExtendFileTypeList", "InterfaceLib" },
+	};
+
+	for (size_t i = 0; i < sizeof same / sizeof same[0]; i++)
+		CHECK(same[i].library, cfm_bridge_find(same[i].of, same[i].name) != NULL
+			&& cfm_bridge_find(same[i].library, same[i].name) == cfm_bridge_find(same[i].of, same[i].name));
+	CHECK("a library of other managers does not get them", cfm_bridge_find("AppleScriptLib", "InitGraf") == NULL
+		&& cfm_bridge_find("MPLibrary", "InitGraf") == NULL);
+}
+
 int main(void)
 {
 	test_port_table();
@@ -403,6 +418,7 @@ int main(void)
 	test_second_init_graf();
 	test_the_port_refresh_limits();
 	test_table();
+	test_library_names();
 	test_carbonlib_set_control_font_style();
 	test_key_thresholds();
 	test_make_data_executable();

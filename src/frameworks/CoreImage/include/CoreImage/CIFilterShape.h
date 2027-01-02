@@ -18,7 +18,14 @@
 */
 
 #include <Foundation/Foundation.h>
+#include <CoreGraphics/CoreGraphics.h>
 
-@interface CIFilterShape : NSObject
+@interface CIFilterShape : NSObject {
+    CGRect _extent;
+}
+
++ (CIFilterShape *) shapeWithRect: (CGRect) rect;
+- (instancetype) initWithRect: (CGRect) rect;
+@property(readonly) CGRect extent;
 
 @end

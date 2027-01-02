@@ -75,7 +75,7 @@ ENTRY(truncl)
 ENTRY(truncl)
     fldt    FRAME_SIZE( STACKP )				// { x }
     movzwl  8+FRAME_SIZE( STACKP ),     %eax
-	movswl	%cx,						%edx
+	movswl  8+FRAME_SIZE( STACKP ),     %edx	// sign + exponent
     andl    $0x7fff,                    %eax
 	subl	$0x3fff,					%eax	// push |x| < 1.0L negative
     cmpl    $63,						%eax

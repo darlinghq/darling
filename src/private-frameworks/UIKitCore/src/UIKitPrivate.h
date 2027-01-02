@@ -53,6 +53,9 @@ extern UIColor *_UIKitConfigureBackdrop(CALayer *_Nullable __strong *_Nullable l
 /* Called on every view of a subtree when its window changes. */
 - (void)_propagateWillMoveToWindow:(nullable UIWindow *)window;
 - (void)_propagateDidMoveToWindow;
+/* Gives the focus to a view of this tree that asked for it outside a visible window.  For a tree that has just come into
+ * a window and a window that has just been shown. */
+- (void)_grantAwaitedFocus;
 @end
 
 @interface UICubicTimingParameters (UIKitCorePrivate)

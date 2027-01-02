@@ -45,7 +45,7 @@ static uint16_t find(struct iigs_managers *managers, Point where, struct iigs_wi
 			code = CONTENT;
 		else if (where.v < place.top)
 			code = INFO_BAR;
-		else if ((window->frame & GROW_BOX) && where.h >= whole.right - BAR && where.v >= whole.bottom - BAR)
+		else if ((window->frame & GROW_BOX) && where.h >= whole.right - iigs_window_room(window, 'r') && where.v >= whole.bottom - BAR)
 			/* The size box belongs to the active window. */
 			code = window->window == FrontWindow() ? GROW : FRAME;
 		break;
@@ -328,7 +328,7 @@ static uint16_t content_task(struct iigs_invocation *call, struct iigs_managers 
 	bool bar = control->kind == IIGS_CONTROL_BAR;
 	uint32_t id = iigs_control_id(managers, handle);
 	put_control(managers, task, handle, part, id);
-	uint16_t released = iigs_control_track(call, managers, handle, task->event.where, 0xffffffff);
+	uint16_t released = iigs_control_track(call, managers, handle, task->event.where, 0xffffffff, task->event.modifiers);
 	if (released || bar) {
 		put_control(managers, task, handle, (uint32_t)released << 16 | part, id);
 		iigs_control_toggle(call, managers, handle);
@@ -390,7 +390,12 @@ static uint16_t menu_task(struct iigs_invocation *call, struct iigs_managers *ma
 			/* The routines that are called may look at the record. */
 			iigs_write(bytes, 4, choice);
 			iigs_guest_write(managers->memory, task->record + IIGS_EVENT_SIZE, bytes, 4);
-			if (!(task->mask & TM_CONTROL_MENU) || !control_event(call, managers, task, true))
+			if (!(task->mask & TM_CONTROL_MENU))
+				return code;
+			uint32_t target;
+			if (special && iigs_control_edit_menu(call, managers, front, item, &target))
+				put_control(managers, task, target, 0, iigs_control_id(managers, target));
+			else if (!control_event(call, managers, task, true))
 				return code;
 			did = IN_CONTROL_MENU;
 		} else if (item == CLOSE_ITEM) {

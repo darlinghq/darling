@@ -28,6 +28,7 @@
 #include <CarbonCore/MixedModeCallable.h>
 #include <CarbonCore/MacErrors.h>
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -421,4 +422,15 @@ void _HIDiscardQueuedEvents(EventQueueRef queue)
 Boolean InvokeEventComparatorUPP(EventRef inEvent, void* inCompareData, EventComparatorUPP userUPP)
 {
 	return userUPP && _MixedModeCallableProc(userUPP)(inEvent, inCompareData);
+}
+
+// TV and Music import this private function. Its arguments and result are
+// unknown, so it is a stub that never finds an event; the signature is a guess.
+void* _AcquireMatchingCGEvent(void)
+{
+	static int logged;
+
+	if (!__sync_lock_test_and_set(&logged, 1))
+		fprintf(stderr, "HIToolbox STUB: _AcquireMatchingCGEvent is not implemented\n");
+	return NULL;
 }

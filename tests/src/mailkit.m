@@ -78,7 +78,23 @@ static int check_email_address_and_recipients(void)
 		{ @"user(a\\)b)@example.com", @"user@example.com" },
 		{ @"user(a\\\\)@example.com", @"user@example.com" },
 		{ @"\"local(lit)\"@example.com", @"\"local(lit)\"@example.com" },
-		{ @"First <one@example.com> <two@example.com>", @"one@example.com" },
+		{ @"First <one@example.com> <two@example.com>", nil },
+		// A list is not one address: none is taken out of it.
+		{ @"Ann <a@x.org>, Bob <b@x.org>", nil }, { @"a@x.org, Bob <b@x.org>", nil }, { @"Ann <a@x.org>, b@x.org", nil },
+		{ @"\"Example, Ann\" <a@x.org>", @"a@x.org" }, { @"a@x.org", @"a@x.org" },
+		// QUIRK (see EmailAddressing.m): a name with an "@" leaves the address in the brackets.
+		{ @"a@x.org Bob <b@x.org>", @"b@x.org" }, { @"bob@x.org <ann@x.org>", @"ann@x.org" },
+		{ @"[a@x.org] <b@x.org>", nil },
+		{ @"a@x.org\r\nBob <b@x.org>", nil }, { @"a@x.org\uFF0CBob <b@x.org>", nil },
+		{ @"Ann \uFF1Ca@x.org\uFF1E\uFF0CBob <b@x.org>", nil }, { @"Team:a@x.org", nil }, { @"mailto:a@x.org", nil },
+		{ @"Ann\uFF1Ca@x.org\uFF1E", nil }, { @"a@x.org) <b@x.org>", nil }, { @"Ann :) <a@x.org>", nil },
+		{ @"Ann 5\" Doe <a@x.org>", nil }, { @"a@x.org,,", nil },
+		{ @"ann@x.org <ann@x.org>", @"ann@x.org" }, { @"O'Brien <o'brien@x.org>", @"o'brien@x.org" },
+		{ @"John Q. Public <jqp@x.org>", @"jqp@x.org" }, { @"Ann (Work) <a@x.org>", @"a@x.org" },
+		{ @"a@x.org (one (two@y), three:)", @"a@x.org" }, { @"a@x.org,", @"a@x.org" }, { @"Ann <a@x.org>;", @"a@x.org" },
+		{ @"Ann@X.org <ann@x.org>", @"ann@x.org" }, { @"a@X.ORG <a@x.org>", @"a@x.org" },
+		{ @"a@x.org\uFF1B", nil }, { @"Team\uFF1Aa@x.org", nil }, { @"\uFEFFa@x.org", nil },
+		{ @"Ann <a@x\u200B.org>", nil }, { @"a@x.org(c)b", nil },
 		{ @"\U0001F600 <emoji@example.com>", @"emoji@example.com" },
 		{ @"\"\"@example.com", @"\"\"@example.com" },
 		{ @"user@localhost", @"user@localhost" },
@@ -390,7 +406,7 @@ static int check_macho(const uint8_t *base, size_t sz)
 	const struct mach_header_64 *mh = (const struct mach_header_64 *)base;
 	if (sz < sizeof(*mh) || mh->magic != MH_MAGIC_64 || mh->sizeofcmds > sz - sizeof(*mh)) { fprintf(stderr, "FAIL macho: header\n"); return 1; }
 	uint32_t off = 0, id_n = 0, load_n = 0, extra_n = 0, sym_n = 0, dysym_n = 0, csig_n = 0, csig_ok = 0;
-	uint32_t has_sys = 0, has_objc = 0, has_fnd = 0, has_ext = 0, nextdef = 0;
+	uint32_t has_sys = 0, has_objc = 0, has_fnd = 0, has_ea = 0, has_ext = 0, nextdef = 0;
 	struct symtab_command st = {0};
 	const uint8_t *cmds = base + sizeof(*mh);
 	int f = 0;
@@ -414,6 +430,7 @@ static int check_macho(const uint8_t *base, size_t sz)
 				else if (ends_with(nm, "/libobjc.A.dylib") || strcmp(nm, "libobjc.A.dylib") == 0) ++has_objc;
 				else if (strstr(nm, "/Foundation.framework/") && ends_with(nm, "/Foundation")) ++has_fnd;
 				else if (strstr(nm, "/AppKit.framework/") && ends_with(nm, "/AppKit")) ++has_ext;
+				else if (strstr(nm, "/EmailAddressing.framework/") && ends_with(nm, "/EmailAddressing")) ++has_ea;
 				else { fprintf(stderr, "FAIL macho: unexpected dep %s\n", nm); ++f; }
 			}
 		} else if (lc->cmd == LC_SYMTAB && lc->cmdsize >= sizeof(st)) { ++sym_n; memcpy(&st, lc, sizeof(st)); }
@@ -427,10 +444,10 @@ static int check_macho(const uint8_t *base, size_t sz)
 		}
 		off += lc->cmdsize;
 	}
-	if (off != mh->sizeofcmds || id_n != 1 || extra_n != 0 || load_n != 4 || has_sys != 1 || has_objc != 1 ||
+	if (off != mh->sizeofcmds || id_n != 1 || extra_n != 0 || load_n != 5 || has_ea != 1 || has_sys != 1 || has_objc != 1 ||
 	    has_fnd != 1 || has_ext != 1 || sym_n != 1 || dysym_n != 1 || nextdef != kExpectedCount || csig_n != 1 || csig_ok != 1) {
-		fprintf(stderr, "FAIL macho: id=%u load=%u(%u,%u,%u,%u) extra=%u nextdef=%u csig=%u/%u\n",
-		        id_n, load_n, has_sys, has_objc, has_fnd, has_ext, extra_n, nextdef, csig_ok, csig_n);
+		fprintf(stderr, "FAIL macho: id=%u load=%u(%u,%u,%u,%u,%u) extra=%u nextdef=%u csig=%u/%u\n",
+		        id_n, load_n, has_sys, has_objc, has_fnd, has_ea, has_ext, extra_n, nextdef, csig_ok, csig_n);
 		return f + 1;
 	}
 	if (st.symoff > sz || st.nsyms > (sz - st.symoff) / sizeof(struct nlist_64) ||
@@ -585,6 +602,25 @@ static int check_class(void *h, const void *fbase, const char *name)
 	return f;
 }
 
+static int check_mail_start(void)
+{
+	int f = 0;
+	MEAppExtensionsController *controller = [NSClassFromString(@"MEAppExtensionsController") sharedInstance];
+	if (![controller respondsToSelector:@selector(registerMailAppExtensionsObserver:capabilities:includeDisabled:completion:)]) {
+		fprintf(stderr, "FAIL no registerMailAppExtensionsObserver:\n"); return 1;
+	}
+	dispatch_semaphore_t called = dispatch_semaphore_create(0);
+	__block NSError *failure = nil;
+	void (^completion)(NSError *) = ^(NSError *error) { failure = [error retain]; dispatch_semaphore_signal(called); };
+	if ([controller registerMailAppExtensionsObserver:nil capabilities:0 includeDisabled:NO completion:completion] != nil ||
+	    dispatch_semaphore_wait(called, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) != 0 ||
+	    dispatch_semaphore_wait(called, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2)) == 0 || ![failure isKindOfClass:NSError.class]) {
+		fprintf(stderr, "FAIL completion of registerMailAppExtensionsObserver:\n"); ++f;
+	}
+	[failure release];
+	return f;
+}
+
 int main(void)
 {
 	@autoreleasepool {
@@ -623,6 +659,7 @@ int main(void)
 		if (check_reload_handlers()) { fprintf(stderr, "FAIL completion handlers\n"); return 1; }
 		if (check_email_address_and_recipients()) { fprintf(stderr, "FAIL email/recipients\n"); return 1; }
 		if (check_compose_models()) { fprintf(stderr, "FAIL compose models\n"); return 1; }
+		if (check_mail_start()) return 1;
 		printf("PASS: mailkit_test\n");
 		return 0;
 	}

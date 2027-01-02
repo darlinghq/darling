@@ -55,7 +55,7 @@ if (HAVE_PIPEWIRE_LIBRARY)
 	target_include_directories(darling-pwclient-elf PRIVATE ${CMAKE_SOURCE_DIR}/src/libpipewire/include
 		${PIPEWIRE_INCLUDE_DIR} ${PC_PIPEWIRE_INCLUDE_DIRS})
 	target_compile_definitions(darling-pwclient-elf PRIVATE _GNU_SOURCE)
-	target_link_libraries(darling-pwclient-elf PRIVATE ${PIPEWIRE_ELF_LIBRARY})
+	target_link_libraries(darling-pwclient-elf PRIVATE ${PIPEWIRE_ELF_LIBRARY} ${CMAKE_DL_LIBS})
 	target_link_options(darling-pwclient-elf PRIVATE -Wl,--no-undefined)
 	install(TARGETS darling-pwclient-elf DESTINATION libexec/darling/lib)
 endif()
@@ -234,6 +234,11 @@ endif()
 add_test(NAME mldr_slice_choice COMMAND mldr_slice_choice_test ${mldr_slice_choice_loader})
 set_tests_properties(mldr_slice_choice PROPERTIES SKIP_RETURN_CODE 77)
 
+# Launch Services' choice of what it refuses (LSRunnableSlices.h); plain C, so it is built with these host tests
+add_executable(mldr_ls_runnable_slices_test ${CMAKE_SOURCE_DIR}/tests/mldr/ls_runnable_slices.c)
+target_include_directories(mldr_ls_runnable_slices_test PRIVATE ${CMAKE_SOURCE_DIR}/src/frameworks/CoreServices/src/LaunchServices)
+add_test(NAME mldr_ls_runnable_slices COMMAND mldr_ls_runnable_slices_test)
+
 add_executable(mldr_exec_target_test ${CMAKE_SOURCE_DIR}/tests/mldr/exec_target.c exec_target.c)
 target_include_directories(mldr_exec_target_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME mldr_exec_target COMMAND mldr_exec_target_test)
@@ -297,6 +302,14 @@ if (NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
 	add_executable(mldr_cpu_caps_x86_test ${CMAKE_SOURCE_DIR}/tests/mldr/cpu_caps_x86.c cpu_caps_x86.c)
 	target_include_directories(mldr_cpu_caps_x86_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 	add_test(NAME mldr_cpu_caps_x86 COMMAND mldr_cpu_caps_x86_test)
+endif()
+
+if (DARLING_EMU_GUESTS)
+	# the direct copy of a bridged call's arguments (emu_guest_call_begin)
+	add_executable(mldr_emu_call_page_test ${CMAKE_SOURCE_DIR}/tests/mldr/emu_call_page.c emu/emu_guest_common.c)
+	target_include_directories(mldr_emu_call_page_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	add_test(NAME mldr_emu_call_page COMMAND mldr_emu_call_page_test)
+	set_tests_properties(mldr_emu_call_page PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 
 if (DARLING_EMU_GUESTS AND NOT DARLING_EMU_COMPAT32)
@@ -455,6 +468,24 @@ if (DARLING_EMU_GUESTS)
 		-Wl,--dynamic-list=${CMAKE_CURRENT_SOURCE_DIR}/emu/lowheap.dynlist)
 	target_link_libraries(mldr_emu_hostlib32_indeterminate_ptr_test PRIVATE ${CMAKE_DL_LIBS} m)
 	add_test(NAME mldr_emu_hostlib32_indeterminate_ptr COMMAND mldr_emu_hostlib32_indeterminate_ptr_test)
+
+	# an array whose length only the library knows, and a buffer lent to a callback, with memory after them that goes
+	add_executable(mldr_emu_hostlib32_open_array_test
+		${CMAKE_SOURCE_DIR}/tests/mldr/emu_hostlib32_open_array.c
+		emu/emu_x11_thunks.c emu/emu_dlsym32.c emu/emu_dlsym32_sigs.c emu/emu_dlsym32_gl_sigs.c emu/emu_guest_alloc32.c
+		emu/emu_hostobj32.c emu/emu_x11_layout.c emu/emu_lowheap32.c ${MLDR_EMU_HOSTLIB_SOURCES})
+	if (CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
+		target_sources(mldr_emu_hostlib32_open_array_test PRIVATE emu/emu_aapcs64_invoke.S)
+	else()
+		target_sources(mldr_emu_hostlib32_open_array_test PRIVATE emu/emu_sysv64_invoke.S
+			emu/emu_hostlib32_x86_64.S)
+	endif()
+	target_include_directories(mldr_emu_hostlib32_open_array_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	target_compile_options(mldr_emu_hostlib32_open_array_test PRIVATE -pthread)
+	target_link_options(mldr_emu_hostlib32_open_array_test PRIVATE -pthread
+		-Wl,--dynamic-list=${CMAKE_CURRENT_SOURCE_DIR}/emu/lowheap.dynlist)
+	target_link_libraries(mldr_emu_hostlib32_open_array_test PRIVATE ${CMAKE_DL_LIBS} m)
+	add_test(NAME mldr_emu_hostlib32_open_array COMMAND mldr_emu_hostlib32_open_array_test)
 
 	# a string of a file that a host library has mapped above 4 GiB, with the host heap below it
 	add_executable(mldr_emu_hostlib32_mapped_string_test

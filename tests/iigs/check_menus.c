@@ -62,7 +62,22 @@ static uint32_t system_width(const uint8_t *string)
 	return width;
 }
 
+extern OSStatus _HIClassicScreenSetMenuBarHeight(SInt16 height);
+extern void _HIClassicScreenSetSquareCorners(Boolean square);
+
 static uint32_t apple, file, style;
+
+/* The bar is an outlined rectangle of 13 lines (Toolbox Reference 1, chapter 13), and the titles are whole inside of the outline. */
+static void bar_text(void)
+{
+	const short across = (short)(desk_width / 320), width = (short)desk_width;
+	const Rect text = ink_bounds((Rect){1, across, 12, (short)(width - across)});
+	CHECK(text.top == 4 && text.bottom <= 12 && text.left >= 5 * across && text.right < width / 2);
+	for (short h = 0; h < width; ++h)
+		CHECK(!pixel_of(h, 0) && !pixel_of(h, 12));
+	for (short v = 0; v < 13; ++v)
+		CHECK(!pixel_of(across - 1, v) && !pixel_of(width - across, v));
+}
 
 static void lists(void)
 {
@@ -87,6 +102,7 @@ static void lists(void)
 
 	CHECK(TOOL(0x130f) == (uint32_t)GetMBarHeight() && get_word(get_long(system) + 12) == GetMBarHeight());
 	TOOL(0x2a0f);
+	bar_text();
 	const uint32_t record = get_long(file);
 	CHECK(get_word(record) == 2 && get_word(record + 2) > 20 && get_word(record + 4) > 40 && get_word(record + 12) == 5);
 	CHECK(is_string(TOOL(0x220f, 2), "  File  ") && is_string(TOOL(0x250f, 261), "Open...") && !TOOL(0x250f, 999));
@@ -579,6 +595,8 @@ static void accessories(void)
 
 int main(int count, char **names)
 {
+	CHECK(_HIClassicScreenSetMenuBarHeight(13) == noErr);
+	_HIClassicScreenSetSquareCorners(true);
 	open_desk(count > 1 && atoi(names[1]) == 640);
 	check_rows(0x0f, 65);
 	CHECK(TOOL(0x060f) == 0 && TOOL(0x040f) == 0x0302 && TOOL(0x110f) == 0 && TOOL(0x2d0f, TEXT) == 0);
@@ -586,7 +604,7 @@ int main(int count, char **names)
 	CHECK(!tool_error);
 	TOOL(0x0206, 0x1100, 0, 0, (uint32_t)desk_width, 0, 200, m.id);
 	TOOL(0x020e, m.id);
-	TOOL(0x020f, 0x7fff, 0x1200);
+	TOOL(0x020f, 0, 0x1200);
 	CHECK(tool_error && TOOL(0x060f) == 0);
 	TOOL(0x020f, m.id, 0x1200);
 	CHECK(!tool_error && TOOL(0x060f) == 0xffff);

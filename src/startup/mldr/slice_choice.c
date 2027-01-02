@@ -25,6 +25,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <unistd.h>
 #include "slice_choice.h"
 #include "dylinker_path.h"
+#include "host_address.h"
 
 #define PATH_SIZE 4096
 // no program's load commands come near this
@@ -143,4 +144,36 @@ bool mldr_loader_lacks_arch(const char* path, uint32_t cputype, char* why, size_
 			used += snprintf(why + used, why_size - used, "%s%s", used ? " " : "", mldr_arch_name(known[i]));
 	}
 	return used != 0;
+}
+
+const char* mldr_x86_64_no_address_space(uintptr_t commpage)
+{
+	return host_has_address(commpage) ? NULL : "it needs a 47-bit address space, and this system's kernel offers less";
+}
+
+bool mldr_prefs_without_x86_64(const uint8_t* header, size_t length, uint64_t file_size, const uint32_t prefs[4],
+		uint32_t out[4])
+{
+	const uint32_t x86_64 = 0x01000007u, any = 0xffffffffu;
+	uint32_t kept[4] = { 0, 0, 0, 0 };
+	size_t count = 0;
+	bool listed = false, accepts_other = false;
+
+	for (size_t i = 0; i < 4 && prefs[i] != 0; i++)
+	{
+		struct mldr_fat_slice slice;
+
+		if (prefs[i] == x86_64)
+		{
+			listed = true;
+			continue;
+		}
+		kept[count++] = prefs[i];
+		accepts_other = accepts_other || prefs[i] == any ||
+			mldr_fat_select(header, length, file_size, NULL, prefs[i], 0, 0, &slice) == MLDR_FAT_OK;
+	}
+	if (!listed || !accepts_other)
+		return false;
+	memcpy(out, kept, sizeof(kept));
+	return true;
 }

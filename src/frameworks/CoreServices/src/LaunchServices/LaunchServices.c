@@ -17,6 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include <strings.h>
 #include <LaunchServices/LaunchServices.h>
 #include <LaunchServices/LaunchServicesPriv.h>
 #include "LSHostOpen.h"
@@ -40,8 +41,8 @@
 #ifdef LS_UNDEF_PRIVATE
 #undef PRIVATE
 #endif
-#include <darling/commpage_caps.h>
 #endif
+#include <darling/commpage_caps.h>
 #include <uuid/uuid.h>
 #include <pthread.h>
 #include "LSDProtocol.h"
@@ -52,6 +53,8 @@
 #endif
 #include "LSDeliver.h"
 #include "LSClassic.h"
+#include "LSIIgs.h"
+#include "LSRunnableSlices.h"
 
 static void get_main_executable_info(CFURLRef appURL, CFStringRef *exec, CFStringRef *bundleName, CFDictionaryRef *info);
 static Boolean is_file_url(CFURLRef url);
@@ -61,9 +64,11 @@ struct launch_parameters
 	CFArrayRef argv;
 	CFDictionaryRef environment;
 	const AppleEvent *initialEvent; /* for a running application as well */
-	/* for a classic application that takes its documents as application parameters (file URLs), else NULL */
+	/* for a single-file application that takes its documents as paths when it starts (file URLs), else NULL */
 	CFArrayRef documents;
 	Boolean printDocuments;
+	/* the name of the program in Contents/MacOS to start instead of CFBundleExecutable, else NULL */
+	CFStringRef executable;
 };
 
 static OSStatus launch_application_pid(CFURLRef appPath, const struct launch_parameters *params, pid_t *outPid);
@@ -522,13 +527,15 @@ static OSStatus deliver_items(CFURLRef appURL, CFArrayRef urls, Boolean newInsta
 
 	if (!newInstance && bundleID[0] != 0)
 		pid = find_running_instance(bundleID);
-	else if (!newInstance && _LSIsClassicApplicationURL(appURL))
+	else if (!newInstance && _LSIsSingleFileApplicationURL(appURL))
 		pid = find_classic_instance(appURL);
 
 	/* A classic application that takes no high-level events gets no Apple events: the documents it is launched with are its
 	   application parameters (Inside Macintosh: Files, "Introduction to File Management", GetAppParms).
-	   GUESS: one that is running already is only left running; the system of the time could not hand it documents. */
-	Boolean byParameters = _LSIsClassicApplicationURL(appURL) && !_LSClassicTakesAppleEvents(appURL);
+	   GUESS: one that is running already is only left running; the system of the time could not hand it documents.
+	   An application of the Apple IIgs gets them in the same way, from the message that the Finder left there (Apple IIGS Toolbox
+	   Reference, volume 1, MessageCenter). */
+	Boolean byParameters = _LSIsSingleFileApplicationURL(appURL) && !_LSClassicTakesAppleEvents(appURL);
 	struct launch_parameters local = { 0 };
 	CFMutableArrayRef documents = NULL;
 
@@ -775,10 +782,41 @@ OSStatus _LSOpenFromURLSpecWithParameters(const LSLaunchURLSpec *inLaunchSpec, C
  * A URL may be relative to a base URL (a path relative to the caller's current folder, such as open gives). What leaves
  * the process, a launched program's path and the URLs of its events, has no base to resolve it against.
  */
+/*
+ * For the URL of a file in the Contents/MacOS directory of an application bundle, the bundle; *executable is then
+ * the name of the file. NULL for any other URL.
+ */
+static CFURLRef copy_bundle_of_executable(CFURLRef url, CFStringRef *executable)
+{
+	char path[PATH_MAX];
+	struct stat info;
+	char *name, *directory;
+	size_t length;
+
+	if (!CFURLGetFileSystemRepresentation(url, true, (UInt8 *) path, sizeof(path)) || stat(path, &info) != 0 || !S_ISREG(info.st_mode))
+		return NULL;
+	name = strrchr(path, '/');
+	if (name == NULL)
+		return NULL;
+	*name++ = '\0';
+	length = strlen(path);
+	directory = length > strlen("/Contents/MacOS") ? path + length - strlen("/Contents/MacOS") : NULL;
+	if (directory == NULL || strcmp(directory, "/Contents/MacOS") != 0)
+		return NULL;
+	*directory = '\0';
+	length = strlen(path);
+	if (length < 4 || strcasecmp(path + length - 4, ".app") != 0)
+		return NULL;
+	*executable = CFStringCreateWithFileSystemRepresentation(kCFAllocatorDefault, name);
+	if (*executable == NULL)
+		return NULL;
+	return CFURLCreateFromFileSystemRepresentation(kCFAllocatorDefault, (const UInt8 *) path, length, true);
+}
+
 OSStatus _LSOpenFromURLSpecWithInitialEvent(const LSLaunchURLSpec *inLaunchSpec, CFArrayRef argv,
 	CFDictionaryRef environment, const AppleEvent *initialEvent, CFURLRef *outLaunchedURL, pid_t *outApplicationPID)
 {
-	const struct launch_parameters params = { argv, environment, initialEvent };
+	struct launch_parameters params = { argv, environment, initialEvent };
 	LSLaunchURLSpec spec;
 	CFURLRef app = NULL;
 	CFMutableArrayRef items = NULL;
@@ -788,7 +826,24 @@ OSStatus _LSOpenFromURLSpecWithInitialEvent(const LSLaunchURLSpec *inLaunchSpec,
 		return open_from_url_spec(inLaunchSpec, &params, outLaunchedURL, outApplicationPID);
 	spec = *inLaunchSpec;
 	if (spec.appURL != NULL)
+	{
+		CFURLRef bundle;
+
 		spec.appURL = app = CFURLCopyAbsoluteURL(spec.appURL);
+		/*
+		 * QUIRK: the application URL may be that of a program in the Contents/MacOS directory of a bundle, the main
+		 * executable or another one. That program is started, as the application of the bundle. Not documented.
+		 * Evidence: black-box observation of -[NSWorkspace launchApplicationAtURL:options:configuration:error:] on
+		 * macOS 10.14.4 (tier 2): the running application has the bundle's identifier and URL and the named
+		 * executable, which receives the arguments. Test: tests/src/launchservices_bundle_executable.m
+		 */
+		bundle = app != NULL ? copy_bundle_of_executable(app, &params.executable) : NULL;
+		if (bundle != NULL)
+		{
+			CFRelease(app);
+			spec.appURL = app = bundle;
+		}
+	}
 	if (spec.itemURLs != NULL)
 	{
 		items = CFArrayCreateMutable(kCFAllocatorDefault, 0, &kCFTypeArrayCallBacks);
@@ -806,6 +861,8 @@ OSStatus _LSOpenFromURLSpecWithInitialEvent(const LSLaunchURLSpec *inLaunchSpec,
 		CFRelease(app);
 	if (items != NULL)
 		CFRelease(items);
+	if (params.executable != NULL)
+		CFRelease(params.executable);
 	return status;
 }
 
@@ -847,10 +904,10 @@ static OSStatus open_from_url_spec(const LSLaunchURLSpec *inLaunchSpec, const st
 		if (is_file_url(url))
 		{
 			/*
-			 * An application bundle, or a classic application (a single file), is opened like an application without items: a running instance
+			 * An application bundle, or a single-file application, is opened like an application without items: a running instance
 			 * is reopened unless a new one is asked for. Any other file is opened by its handler.
 			 */
-			if (is_application_url(url) || _LSIsClassicApplicationURL(url))
+			if (is_application_url(url) || _LSIsSingleFileApplicationURL(url))
 				temp = deliver_items(url, NULL, newInstance, print, params, outLaunchedURL, outApplicationPID);
 			else if (is_folder_without_handler(url))
 				/* No application is registered for folders (Finder is not installed): the host's file manager shows it. */
@@ -1090,12 +1147,22 @@ static cpu_type_t ls_architecture_from_name(CFStringRef name)
 	return 0;
 }
 
+#if defined(__arm64__)
+/* What mldr says about the programs it can run besides arm64 ones (darling/commpage_caps.h) */
+static uint8_t ls_arm64_guests(void)
+{
+	return *(const volatile uint8_t *) DARLING_COMMPAGE_ARM64_GUESTS_ADDRESS;
+}
+#endif
+
 static Boolean ls_ppc_runnable(void)
 {
 #if defined(__ppc__)
 	return TRUE;
 #elif defined(__x86_64__) || defined(__i386__)
 	return (*(const uint64_t *) _COMM_PAGE_CPU_CAPABILITIES64 & DARLING_COMMPAGE_CAP_PPC_GUEST) != 0;
+#elif defined(__arm64__)
+	return (ls_arm64_guests() & DARLING_COMMPAGE_ARM64_PPC_GUEST) != 0;
 #else
 	return FALSE;
 #endif
@@ -1284,14 +1351,42 @@ static OSStatus ls_check_executable(const char *path)
 			return noErr;
 	}
 
-	/* a classic program can have an empty data fork */
+	/* a classic program can have an empty data fork; execve runs the applications of the Apple IIgs too */
 	url = CFURLCreateFromFileSystemRepresentation(kCFAllocatorDefault, (const UInt8 *) path, strlen(path), FALSE);
 	if (url != NULL)
 	{
-		classic = _LSIsClassicProgramURL(url);
+		classic = _LSIsClassicProgramURL(url) || _LSIsIIgsApplicationURL(url);
 		CFRelease(url);
 	}
 	return classic ? noErr : kLSExecutableIncorrectFormat;
+}
+
+/*
+ * An arm64 system may not be able to run Intel programs: mldr has no emulator for them, or the host's kernel gives
+ * too little address space for the x86_64 one. An executable with nothing else is refused here, as an unusable one is
+ * above. A process that runs as x86_64 itself has x86_64, so it is not checked.
+ */
+static OSStatus ls_check_architectures(const char *path)
+{
+#if defined(__arm64__)
+	const uint8_t guests = ls_arm64_guests();
+	const Boolean no_x86_64 = (guests & DARLING_COMMPAGE_ARM64_NO_X86_64) != 0;
+	const Boolean no_i386 = (guests & DARLING_COMMPAGE_ARM64_NO_I386) != 0;
+	unsigned char header[1024];
+	ssize_t got;
+	int fd;
+
+	if (!no_x86_64 && !no_i386)
+		return noErr;
+	fd = open(path, O_RDONLY);
+	if (fd < 0)
+		return noErr;
+	got = read(fd, header, sizeof(header));
+	close(fd);
+	if (got > 0 && ls_no_runnable_slice(header, (size_t) got, no_x86_64, no_i386))
+		return kLSExecutableIncorrectFormat;
+#endif
+	return noErr;
 }
 
 /*
@@ -1380,6 +1475,8 @@ static OSStatus launch_classic_pid(CFURLRef appPath, const struct launch_paramet
 	char path[PATH_MAX], **env = NULL, *label = NULL, **argv = NULL;
 	int argc = 0;
 	CFIndex documents = params != NULL && params->documents != NULL ? CFArrayGetCount(params->documents) : 0;
+	Boolean printing = documents > 0 && params->printDocuments;
+	Boolean iigs = !_LSIsClassicApplicationURL(appPath) && _LSIsIIgsApplicationURL(appPath);
 	struct spawn_via_launchd_attr attr;
 	pid_t pid;
 	OSStatus status = paramErr;
@@ -1405,13 +1502,15 @@ static OSStatus launch_classic_pid(CFURLRef appPath, const struct launch_paramet
 
 	env = add_job_name(env, label);
 
-	/* LaunchCFMApp <application> [-print] [document...] */
+	/* LaunchCFMApp <application> [-print] [document...], LaunchIIgsApp [--print] <application> [document...] */
 	argv = calloc(documents + 4, sizeof(char *));
 	if (argv == NULL)
 		goto cleanup;
-	argv[argc++] = LS_CLASSIC_LAUNCHER;
+	argv[argc++] = iigs ? LS_IIGS_LAUNCHER : LS_CLASSIC_LAUNCHER;
+	if (printing && iigs)
+		argv[argc++] = "--print";
 	argv[argc++] = path;
-	if (documents > 0 && params->printDocuments)
+	if (printing && !iigs)
 		argv[argc++] = "-print";
 	for (CFIndex i = 0; i < documents; i++)
 	{
@@ -1426,7 +1525,7 @@ static OSStatus launch_classic_pid(CFURLRef appPath, const struct launch_paramet
 	pid = spawn_via_launchd(label, (const char *const *) argv, &attr);
 	if (pid < 0)
 	{
-		LS_LOG_ERROR("LaunchServices: launchd could not spawn the classic launcher: %d", errno);
+		LS_LOG_ERROR("LaunchServices: launchd could not spawn the launcher of a single-file application: %d", errno);
 		status = kLSApplicationNotFoundErr;
 		goto cleanup;
 	}
@@ -1437,7 +1536,7 @@ static OSStatus launch_classic_pid(CFURLRef appPath, const struct launch_paramet
 cleanup:
 	if (argv != NULL)
 	{
-		int first = documents > 0 && params->printDocuments ? 3 : 2;
+		int first = printing ? 3 : 2;
 
 		for (int i = first; i < argc; i++)
 			free(argv[i]);
@@ -1467,9 +1566,18 @@ static OSStatus launch_application_pid(CFURLRef appPath, const struct launch_par
 		LSRegisterURL(appPath, false);
 		return launch_classic_pid(appPath, params, outPid);
 	}
+	/* Nothing says which documents an application of the Apple IIgs opens, so it is not registered. */
+	if (_LSIsIIgsApplicationURL(appPath))
+		return launch_classic_pid(appPath, params, outPid);
 
 	/* Read info.plist, find path to main executable */
 	get_main_executable_info(appPath, &executable, &bundleName, &infoPlist);
+	if (params != NULL && params->executable != NULL)
+	{
+		if (executable != NULL)
+			CFRelease(executable);
+		executable = CFRetain(params->executable);
+	}
 	if (executable == NULL)
 	{
 		goto cleanup;
@@ -1548,6 +1656,8 @@ static OSStatus launch_application_pid(CFURLRef appPath, const struct launch_par
 	}
 
 	status = ls_check_executable(exec);
+	if (status == noErr)
+		status = ls_check_architectures(exec);
 	if (status != noErr)
 		goto cleanup;
 

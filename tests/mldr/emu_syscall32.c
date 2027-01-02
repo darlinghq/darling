@@ -6,11 +6,13 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <linux/capability.h>
 #include <linux/sem.h>
 #include <linux/shm.h>
 #include <math.h>
 #include <net/if.h>
 #include <pthread.h>
+#include <sched.h>
 #include <semaphore.h>
 #include <signal.h>
 #include <stddef.h>
@@ -22,6 +24,7 @@
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/time.h>
 #include <sys/un.h>
 #include <sys/wait.h>
@@ -107,7 +110,7 @@ static uint64_t field(const uint8_t* buf, size_t offset, size_t size)
 static const uint32_t g_translated[] = {
 	1, 3, 4, 6, 252,
 	5, 295,
-	19, 140, 180, 181, 183, 193, 194, 324, 333, 334, 347, 348,
+	19, 140, 180, 181, 183, 184, 185, 193, 194, 324, 333, 334, 347, 348,
 	20, 64, 158, 199, 200, 201, 202, 220, 224, 240, 318, 355,
 	9, 10, 12, 15, 33, 36, 38, 39, 40, 60, 61, 83, 85, 94, 118, 133, 148,
 	195, 196, 197, 198, 207, 212, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237,
@@ -184,6 +187,61 @@ static void test_ids(void)
 	check(SYS(201, 0, 0, 0, 0, 0, 0) == (long)geteuid() && SYS(202, 0, 0, 0, 0, 0, 0) == (long)getegid(), "geteuid32, getegid32");
 	uint8_t* rnd = gbuf(16);
 	check(SYS(355, guest(rnd), 16, 0, 0, 0, 0) == 16 && SYS(158, 0, 0, 0, 0, 0, 0) == 0, "getrandom and sched_yield");
+}
+
+// capget is 184 and capset 185 on i386. Their structs hold only 32-bit fields: the guest's layout is the host's.
+static void test_caps(void)
+{
+	struct __user_cap_header_struct* hdr = (void*)gbuf(sizeof(*hdr));
+	struct __user_cap_data_struct* data = (void*)gbuf(2 * sizeof(*data));
+	struct __user_cap_data_struct host[2], now[2];
+	hdr->version = 0x20080522;
+	check(syscall(SYS_capget, hdr, host) == 0 && SYS(184, guest(hdr), guest(data), 0, 0, 0, 0) == 0 &&
+		!memcmp(data, host, sizeof(host)), "capget gives the host's three capability sets");
+	check(SYS(184, 0xfffffff0u, guest(data), 0, 0, 0, 0) == -EFAULT &&
+		SYS(184, guest(hdr), 0xfffffff0u, 0, 0, 0, 0) == -EFAULT &&
+		SYS(185, guest(hdr), 0xfffffff0u, 0, 0, 0, 0) == -EFAULT, "capget and capset reject bad pointers");
+	hdr->version = 1;
+	check(SYS(184, guest(hdr), guest(data), 0, 0, 0, 0) == -EINVAL, "capget rejects an invalid version");
+	hdr->version = 1;
+	check(SYS(185, guest(hdr), guest(data), 0, 0, 0, 0) == -EINVAL, "capset rejects an invalid version");
+
+	struct __user_cap_header_struct query = { 1, 0 };
+	hdr->version = 1;
+	check(syscall(SYS_capget, &query, NULL) == 0 && SYS(184, guest(hdr), 0, 0, 0, 0, 0) == 0 &&
+		hdr->version == query.version, "capget without data reports the host's version");
+	hdr->version = _LINUX_CAPABILITY_VERSION_1;
+	memset(data, 0xee, 2 * sizeof(*data));
+	check(SYS(184, guest(hdr), guest(data), 0, 0, 0, 0) == 0 && !memcmp(data, host, sizeof(*data)) &&
+		data[1].effective == 0xeeeeeeeeu, "a version 1 capget writes one element");
+
+	fflush(stdout);
+	pid_t pid = fork();
+	if (pid == 0) {
+		int before = failures;
+		// a user namespace of its own gives the child every capability in it, whoever runs the test
+		if (unshare(CLONE_NEWUSER) != 0)
+			_exit(77);
+		const uint32_t dac = 1u << CAP_DAC_OVERRIDE | 1u << CAP_DAC_READ_SEARCH;
+		hdr->version = 0x20080522;
+		if (syscall(SYS_capget, hdr, host) != 0 || (host[0].effective & dac) != dac)
+			_exit(77);
+		memcpy(data, host, sizeof(host));
+		data[0].effective &= ~dac;
+		check(SYS(185, guest(hdr), guest(data), 0, 0, 0, 0) == 0 && syscall(SYS_capget, hdr, now) == 0 &&
+			!(now[0].effective & dac) && now[0].permitted == host[0].permitted, "capset clears the DAC capabilities");
+		data[0].effective |= dac;
+		check(SYS(185, guest(hdr), guest(data), 0, 0, 0, 0) == 0 && syscall(SYS_capget, hdr, now) == 0 &&
+			!memcmp(now, host, sizeof(host)), "capset sets them again");
+		fflush(stdout);
+		_exit(failures != before);
+	}
+	int status = 0;
+	waitpid(pid, &status, 0);
+	if (WIFEXITED(status) && WEXITSTATUS(status) == 77)
+		printf("SKIP: capset (no capabilities in an unprivileged user namespace)\n");
+	else
+		check(WIFEXITED(status) && WEXITSTATUS(status) == 0, "the capset child passes");
 }
 
 static void test_exit(void)
@@ -645,6 +703,17 @@ static void test_bounds(void)
 		return;
 	}
 	memset(above, 0x55, page);
+	struct __user_cap_header_struct* cap = (void*)gbuf(sizeof(*cap));
+	cap->version = _LINUX_CAPABILITY_VERSION_3;
+	*(uint32_t*)(uintptr_t)0xfffffffcu = _LINUX_CAPABILITY_VERSION_3; // a header whose pid is above 4 GiB
+	check(SYS(184, guest(cap), 0xfffffff8u, 0, 0, 0, 0) == -EFAULT && SYS(185, guest(cap), 0xfffffff8u, 0, 0, 0, 0) == -EFAULT,
+		"capget and capset with data that crosses 4 GiB are EFAULT");
+	check(SYS(184, 0xfffffffcu, 0, 0, 0, 0, 0) == -EFAULT && SYS(185, 0xfffffffcu, guest(cap), 0, 0, 0, 0) == -EFAULT,
+		"and with a header that crosses");
+	size_t kept = 0;
+	while (kept < page && above[kept] == 0x55)
+		kept++;
+	check(kept == page, "capget leaves the host memory above 4 GiB alone");
 	uint32_t too_long = 2 * page, near_end = 0xffffffe0u;
 	int zero = open("/dev/zero", O_RDONLY), p[2];
 	pipe(p);
@@ -3158,6 +3227,7 @@ int main(void)
 	test_table();
 	test_diagnostic();
 	test_ids();
+	test_caps();
 	test_exit();
 	test_core();
 	test_io();

@@ -23,6 +23,9 @@
 #import <darling-stub-forwarding.h>
 #import "CIImageNode.h"
 #import "CIPlanarBuffer.h"
+#ifndef __ppc__
+#include "CVPixelBufferGuard.h"
+#endif
 #include <math.h>
 
 NSString * const kCIContextOutputColorSpace = @"output_color_space";
@@ -246,8 +249,13 @@ static void renderToPixelBuffer(CIImage *image, CVPixelBufferRef buffer, CGRect 
         return;
     }
     CVPixelBufferLockBaseAddress(buffer, 0);
-    uint8_t *base = CVPixelBufferGetBaseAddress(buffer);
-    size_t rowBytes = CVPixelBufferGetBytesPerRow(buffer);
+    uint8_t *base;
+    size_t rowBytes;
+    // A buffer around the caller's memory may have no address or a stride below a row: nothing is written then.
+    if (!CVPixelBufferGuardPlane(buffer, 0, 4, CVPixelBufferGetWidth(buffer), CVPixelBufferGetHeight(buffer), &base, &rowBytes)) {
+        CVPixelBufferUnlockBaseAddress(buffer, 0);
+        return;
+    }
     if ([image _isComputed] || linear) {
         CIImageNodeRender([image _node], area, base + y * rowBytes + x * 4, rowBytes, kCIFormatBGRA8, linear);
     } else {

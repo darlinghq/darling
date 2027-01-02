@@ -446,7 +446,7 @@ static BOOL DarlingCameraBufferHasCompleteFrame(const struct darling_pw_lent_buf
 		&& buffer->plane_sizes[2] >= needed2;
 }
 
-- (void)start
+- (AVError)start
 {
 	struct darling_pw_stream_config config;
 	int result;
@@ -454,10 +454,12 @@ static BOOL DarlingCameraBufferHasCompleteFrame(const struct darling_pw_lent_buf
 	/* The Camera portal hands out a remote with cameras in it only to a client
 	 * that has been through AccessCamera; the call returns at once when the
 	 * user has already decided. */
-	if (DarlingCameraBackendRequestAccess() != DARLING_CAMERA_RESULT_OK)
-		return;
-	if (DarlingCameraBackendOpenRemote(&m_remoteFd) != DARLING_CAMERA_RESULT_OK)
-		return;
+	result = DarlingCameraBackendRequestAccess();
+	// GUESS: these are the codes a Mac reports. PipeWire does not tell a busy camera from other failures.
+	if (result == DARLING_CAMERA_RESULT_DENIED || result == DARLING_CAMERA_RESULT_CANCELLED)
+		return AVErrorApplicationIsNotAuthorizedToUseDevice;
+	if (result != DARLING_CAMERA_RESULT_OK || DarlingCameraBackendOpenRemote(&m_remoteFd) != DARLING_CAMERA_RESULT_OK)
+		return AVErrorUnknown;
 
 	memset(&config, 0, sizeof(config));
 	config.media = DARLING_PW_MEDIA_VIDEO;
@@ -478,21 +480,22 @@ static BOOL DarlingCameraBufferHasCompleteFrame(const struct darling_pw_lent_buf
 		result = darling_pw_stream_create(&config, fd, NULL, NULL, &m_stream);
 	}
 	if (result != 0)
-		return;
+		return AVErrorUnknown;
 
 	if (darling_pw_stream_wait(m_stream, 2000) < 0)
 	{
 		[self stop];
-		return;
+		return AVErrorUnknown;
 	}
 	atomic_store(&m_running, true);
 	if (pthread_create(&m_thread, NULL, cameraPump, self) != 0)
 	{
 		atomic_store(&m_running, false);
 		[self stop];
-		return;
+		return AVErrorUnknown;
 	}
 	atomic_store(&m_threadValid, true);
+	return 0;
 }
 
 /* videoSettings may ask for a format the converter cannot fill. Fall back to
@@ -829,7 +832,7 @@ static CMSampleBufferRef DarlingCameraCreateSampleBuffer(
 	[self release];
 	return nil;
 }
-- (void)start {}
+- (AVError)start { return AVErrorUnknown; }
 - (void)stop {}
 @end
 

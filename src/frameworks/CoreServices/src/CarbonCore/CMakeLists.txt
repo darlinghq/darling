@@ -53,6 +53,7 @@ set(CarbonCore_SRCS
 	Debugging.cpp
 	CoreServicesPriv.cpp
 	BackupCore.c
+	Seed.c
 	MachineExceptions.c
 	LowMem.c
 )

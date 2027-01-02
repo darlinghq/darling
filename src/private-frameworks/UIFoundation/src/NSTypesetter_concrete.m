@@ -31,6 +31,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <Foundation/NSRaise.h>
 #import "NSRangeArray.h"
 #import <AppKit/NSTextAttachment.h>
+#import <AppKit/NSTextBlock.h>
+#import <AppKit/NSTextTableBlock.h>
 #import <AppKit/NSTextContainer.h>
 #import <AppKit/NSTextStorage.h>
 #import <AppKit/NSTextTab.h>
@@ -151,6 +153,10 @@ static NSWritingDirection resolvedWritingDirection(NSParagraphStyle *ps, uint8_t
         if (lineFragmentUsedRect != NULL)
             *lineFragmentUsedRect = rect;
     }
+}
+
+- (NSUInteger) _activeGlyphIndex {
+    return _nextGlyphLocation;
 }
 
 - (NSRange) _activeParagraphGlyphRange {
@@ -363,6 +369,104 @@ static NSRect rectWithUnclippedHeight(NSRect rect, CGFloat height, CGFloat conta
     return rect;
 }
 
+// The text blocks that lay the lines of a paragraph out, or nil. Known gap, not macOS behaviour: the cells of a table are
+// not laid out next to each other; they follow each other as paragraphs of the full width, and so do blocks in them.
+static NSArray *layoutBlocks(NSParagraphStyle *style) {
+    NSArray *blocks = [style textBlocks];
+    for (NSTextBlock *block in blocks)
+        if ([block isKindOfClass: [NSTextTableBlock class]])
+            return nil;
+    return [blocks count] > 0 ? blocks : nil;
+}
+
+- (NSArray *) _blocksAtGlyph: (NSUInteger) glyphIndex {
+    NSLayoutManager *manager = UIF_EXTRA_NSTypesetter(self)->_layoutManager;
+    NSUInteger index = characterIndexForLayoutGlyph(manager, glyphIndex);
+    NSTextStorage *text = [manager textStorage];
+    if (index >= [text length])
+        return nil;
+    return layoutBlocks([text attribute: NSParagraphStyleAttributeName atIndex: index effectiveRange: NULL]);
+}
+
+// The part of the container that blocks can take: the padding of the lines is outside of it.
+- (NSRect) _rectForTextBlocks {
+    CGFloat padding = [_container lineFragmentPadding];
+    return NSMakeRect(padding, 0, MAX(_containerSize.width - 2 * padding, 0), _containerSize.height);
+}
+
+- (NSRect) _proposedRect: (NSRect) proposed forBlocksAtGlyph: (NSUInteger) glyphIndex {
+    NSArray *blocks = layoutBlocks(UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle);
+    if (blocks == nil)
+        return proposed;
+    NSRect available = [self _rectForTextBlocks];
+    NSPoint point = proposed.origin;
+    NSArray *previous = (!_firstLineInContainer && glyphIndex > 0) ? [self _blocksAtGlyph: glyphIndex - 1] : nil;
+    for (NSTextBlock *block in blocks) {
+        NSRect layout = [block rectForLayoutAtPoint: point inRect: available textContainer: _container
+                                     characterRange: _paragraphGlyphRange];
+        // A line after the first one of the block is right below the one before it.
+        if (previous != nil && [previous indexOfObjectIdenticalTo: block] != NSNotFound)
+            layout.origin.y = point.y;
+        available = layout;
+        point = available.origin;
+    }
+    CGFloat padding = [_container lineFragmentPadding];
+    return NSMakeRect(NSMinX(available) - padding, NSMinY(available), NSWidth(available) + 2 * padding, NSHeight(proposed));
+}
+
+// Adds the line to the blocks it is in. Returns where the next line starts: below the blocks that end with this one.
+- (CGFloat) _recordTextBlocksForLine: (NSRange) line {
+    NSArray *blocks = layoutBlocks(UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle);
+    if (blocks == nil)
+        return NSMinY(_scanRect);
+    NSLayoutManager *manager = UIF_EXTRA_NSTypesetter(self)->_layoutManager;
+    NSRect fragment = [manager lineFragmentRectForGlyphAtIndex: line.location effectiveRange: NULL];
+    // What each block was given to lay out in, from the outermost one.
+    NSUInteger count = [blocks count];
+    NSRect rects[count], layouts[count];
+    NSRect available = [self _rectForTextBlocks];
+    NSPoint point = NSMakePoint(0, NSMinY(fragment));
+    for (NSUInteger i = 0; i < count; i++) {
+        rects[i] = available;
+        layouts[i] = [[blocks objectAtIndex: i] rectForLayoutAtPoint: point inRect: available textContainer: _container
+                                                      characterRange: _paragraphGlyphRange];
+        layouts[i].size.height += NSMinY(layouts[i]) - NSMinY(fragment);
+        layouts[i].origin.y = NSMinY(fragment);
+        available = layouts[i];
+        point = available.origin;
+    }
+    NSArray *next = [self _blocksAtGlyph: NSMaxRange(line)];
+    CGFloat bottom = NSMinY(_scanRect);
+    NSRect content = NSMakeRect(NSMinX(available), NSMinY(fragment), NSWidth(available), NSHeight(fragment));
+    // All of the lines of the block up to this one.
+    if (line.location > 0) {
+        NSRect before = [manager layoutRectForTextBlock: [blocks lastObject] atIndex: line.location - 1 effectiveRange: NULL];
+        if (!NSIsEmptyRect(before) && NSMinY(before) < NSMinY(content)) {
+            content.size.height = NSMaxY(content) - NSMinY(before);
+            content.origin.y = NSMinY(before);
+        }
+    }
+    for (NSUInteger i = count; i > 0; i--) {
+        NSTextBlock *block = [blocks objectAtIndex: i - 1];
+        NSRect bounds = [block boundsRectForContentRect: content inRect: rects[i - 1] textContainer: _container
+                                         characterRange: line];
+        // QUIRK: a block with another one in it is only as tall as that one: its own margin, border and padding above and
+        // below move the text, but are not in the rectangle. Not documented. Evidence: black-box observation on macOS
+        // 10.14.4 and 27.3 (tier 2). Test: cocotron's tests/appkit-text-system-apis.m
+        if (i < count) {
+            bounds.origin.y = NSMinY(content);
+            bounds.size.height = NSHeight(content);
+        }
+        [manager _addLine: line toTextBlock: block depth: i - 1 bounds: bounds layout: layouts[i - 1]
+            inTextContainer: _container];
+        bounds = [manager boundsRectForTextBlock: block atIndex: line.location effectiveRange: NULL];
+        if (next == nil || [next indexOfObjectIdenticalTo: block] == NSNotFound)
+            bottom = MAX(bottom, NSMaxY(bounds));
+        content = bounds;
+    }
+    return bottom;
+}
+
 - (void) _scanLineFragmentForProposedRect: (NSRect) proposedRect
                               remainingRect: (NSRectPointer) remainingRect
 {
@@ -384,8 +488,9 @@ static NSRect rectWithUnclippedHeight(NSRect rect, CGFloat height, CGFloat conta
     // 1. Query the line fragment rect for a fresh line through the active typesetter
     //    (Pass 1: usedRect == NULL, matching macOS NSTypesetter/NSATSTypesetter).
     if ([_glyphRangesInLine count] == 0) {
-        _lineProposedRect = NSMakeRect(proposedRect.origin.x, proposedRect.origin.y,
-                                       proposedRect.size.width, wantedHeight);
+        _lineProposedRect = [self _proposedRect: NSMakeRect(proposedRect.origin.x, proposedRect.origin.y,
+                                                          proposedRect.size.width, wantedHeight)
+                               forBlocksAtGlyph: _nextGlyphLocation];
         [target getLineFragmentRect: &_scanRect
                            usedRect: NULL
                       remainingRect: remainingRect
@@ -1480,6 +1585,13 @@ static NSRect rectWithUnclippedHeight(NSRect rect, CGFloat height, CGFloat conta
     NSTextContainer *previous = [manager _laidTextContainerBeforeGlyphAtIndex: glyphIndex
                   lineCount: &containerLines endsContainer: &endedContainer];
     CGFloat y = previous != nil ? NSMaxY([manager lineFragmentRectForGlyphAtIndex: glyphIndex - 1 effectiveRange: NULL]) : 0;
+    if (previous != nil && glyphIndex < length) {
+        NSArray *blocks = [self _blocksAtGlyph: glyphIndex];
+        for (NSTextBlock *block in [self _blocksAtGlyph: glyphIndex - 1]) {
+            if (blocks == nil || [blocks indexOfObjectIdenticalTo: block] == NSNotFound)
+                y = MAX(y, NSMaxY([manager boundsRectForTextBlock: block atIndex: glyphIndex - 1 effectiveRange: NULL]));
+        }
+    }
     NSUInteger containerIndex = previous != nil ? [containers indexOfObjectIdenticalTo: previous] : 0;
     [self _useTextContainer: [containers objectAtIndex: containerIndex] forTypesetter: target];
     NSUInteger limit = [_container maximumNumberOfLines];
@@ -1539,7 +1651,8 @@ static NSRect rectWithUnclippedHeight(NSRect rect, CGFloat height, CGFloat conta
                     [manager _setContainerLineCount: containerLines lastGlyph: _nextGlyphLocation - 1];
                 lastLineStart = lineStart;
                 lineStart = _nextGlyphLocation;
-                y = NSMinY(_scanRect);
+                y = [self _recordTextBlocksForLine: NSMakeRange(lastLineStart, lineStart - lastLineStart)];
+                _scanRect.origin.y = y;
                 completedLine = YES;
                 if (UIFIsTruncatingLineBreakMode(containerMode)) {
                     lastAvailable = _fullLineRect;
@@ -1821,10 +1934,16 @@ static NSRect rectWithUnclippedHeight(NSRect rect, CGFloat height, CGFloat conta
 #define DEBUG_GETGLYPHSINRANGE 0
 #endif
 
-    NSUInteger result = 0;
-    if (glyphs) {
-        result = [UIF_EXTRA_NSTypesetter(self)->_layoutManager getGlyphs: glyphs range: glyphRange];
+    NSLayoutManager *manager = UIF_EXTRA_NSTypesetter(self)->_layoutManager;
+    if (manager != nil) {
+        NSUInteger length = [manager numberOfGlyphs];
+        if (glyphRange.location >= length)
+            return 0;
+        glyphRange.length = MIN(glyphRange.length, length - glyphRange.location);
     }
+    NSUInteger result = glyphRange.length;
+    if (glyphs != NULL && result != 0)
+        result = [manager getGlyphs: glyphs range: glyphRange];
     if (characterIndexes) {
         for (NSInteger i = 0; i < glyphRange.length; ++i) {
             characterIndexes[i] = glyphRange.location + i;
