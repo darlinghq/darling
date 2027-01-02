@@ -22,11 +22,13 @@
 
 int main(int argc, const char *argv[])
 {
-    @autoreleasepool {
-        NSApplication *application = [NSApplication sharedApplication];
-        SPAppDelegate *delegate = [[SPAppDelegate alloc] init];
-        [application setDelegate:delegate];
-        [application run];
-    }
+    NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+    NSApplication *application = [NSApplication sharedApplication];
+    SPAppDelegate *delegate = [[SPAppDelegate alloc] init];
+    [application setDelegate:delegate];
+    [application run];
+    [application setDelegate:nil];
+    [delegate release];
+    [pool drain];
     return 0;
 }

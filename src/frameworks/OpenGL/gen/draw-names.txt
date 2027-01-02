@@ -64,3 +64,7 @@ glClearBufferiv
 glClearBufferuiv
 glClearBufferfv
 glClearBufferfi
+glDrawElementArrayAPPLE
+glDrawRangeElementArrayAPPLE
+glMultiDrawElementArrayAPPLE
+glMultiDrawRangeElementArrayAPPLE

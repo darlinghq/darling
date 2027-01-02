@@ -538,6 +538,23 @@ static MFSpecialMailbox *specialMailbox(Class cls, SEL selector, NSString *name)
 + (NSArray *)accountsInitializingMailboxList { return @[]; }
 @end
 
+@implementation MFLocalAccount (Start)
+- (NSString *)displayName { return @"On This Computer"; }
+// GUESS: the user of this computer, on this computer.
+- (NSString *)username { return NSUserName(); }
+- (NSString *)hostname { return @"localhost"; }
+
+// There are no aliases: nothing is given and the answer is NO. GUESS: both arguments are out-arguments, as the
+// "get" in the name says by convention.
+- (BOOL)getDefaultEmailAliasDisplayName:(NSString **)displayName emailAddress:(NSString **)emailAddress
+{
+	DARLING_NOT_IMPLEMENTED();
+	if (displayName) *displayName = nil;
+	if (emailAddress) *emailAddress = nil;
+	return NO;
+}
+@end
+
 @implementation MFPersistenceManager (Start)
 // The directory is only named, not made.
 + (NSURL *)mailDataSupportDirectoryURL

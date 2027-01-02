@@ -36,6 +36,8 @@ if (COMPONENT_gui)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "gui")
 
 	add_darling_executable(open open.m)
+	# darling/commpage_caps.h, for LSUnsupportedReason.h
+	target_include_directories(open PRIVATE ${CMAKE_SOURCE_DIR}/src/external/xnu/darling/include)
 	target_link_libraries(open CoreServices Foundation AppKit)
 	install(TARGETS open DESTINATION libexec/darling/usr/bin)
 

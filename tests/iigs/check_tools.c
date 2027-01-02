@@ -442,6 +442,28 @@ static void heartbeat(struct fixture *f)
 	put(&f->c, ROUTINE, 4, second);
 	ERR(1303, EDGE, 0x0305, ROUTINE);
 	CHECK(!OK(1403, NORMAL) && OK(2903, NORMAL) == 0);
+
+	/* With the Event Manager active, each blank leaves the mouse in the screen holes. */
+	const uint8_t *holes = f->c.memory->ram + 0xe00000;
+	const uint16_t limits[] = {0, 639, 0, 199};
+	iigs_misc_start_events(f->c.dispatch.tools, f->c.memory, limits);
+	f->mouse = true;
+	f->x = 700;
+	f->y = 100;
+	f->down = true;
+	++f->ticks;
+	CHECK(iigs_tools_poll(&f->c.dispatch, &f->c.cpu));
+	CHECK(holes[0x47c] == (639 & 0xff) && holes[0x57c] == 639 >> 8 && holes[0x4fc] == 100 && !holes[0x5fc] && holes[0x77c] == 0xa0);
+	++f->ticks;
+	CHECK(iigs_tools_poll(&f->c.dispatch, &f->c.cpu) && holes[0x77c] == 0xc0);
+	f->down = false;
+	++f->ticks;
+	CHECK(iigs_tools_poll(&f->c.dispatch, &f->c.cpu) && holes[0x77c] == 0x40);
+	iigs_misc_stop_events(f->c.dispatch.tools);
+	f->down = true;
+	++f->ticks;
+	CHECK(iigs_tools_poll(&f->c.dispatch, &f->c.cpu) && holes[0x77c] == 0x40);
+	f->mouse = f->down = false;
 	f->ticks = UINT64_C(0x100000000);
 	CHECK(OK(2503, EDGE) == 0);
 }

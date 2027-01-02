@@ -28,6 +28,7 @@ struct iigs_mm;
 struct iigs_mm_block {
 	uint32_t address, size;
 	uint16_t owner, attrs;
+	uint64_t generation; /* identity across a master pointer being freed and reused */
 };
 
 struct iigs_mm *iigs_mm_create(struct iigs_memory *memory);
@@ -39,6 +40,7 @@ uint16_t iigs_mm_allocate(struct iigs_mm *mm, uint32_t size, uint16_t id, uint16
 	uint32_t location, uint32_t *handle);
 uint16_t iigs_mm_dispose(struct iigs_mm *mm, uint32_t handle);
 bool iigs_mm_info(struct iigs_mm *mm, uint32_t handle, struct iigs_mm_block *block);
+uint32_t iigs_mm_find_handle(const struct iigs_mm *mm, uint32_t address);
 /* A call of the tool set: its function number (the high byte of the call's), the address it is called from, which tells MMStartUp the
  * program's ID, and up to five parameters in the order in which the manual declares them. Returns the tool error or 0.
  */

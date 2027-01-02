@@ -22,6 +22,7 @@ struct slot {
 struct range { uint32_t lower, upper; };
 
 struct iigs_mm {
+	uint64_t generation;
 	struct iigs_memory *memory;
 	struct slot slots[MASTER_COUNT + 1];
 	uint8_t active_ids[16][256];
@@ -409,6 +410,7 @@ uint16_t iigs_mm_place(struct iigs_mm *mm, uint32_t size, uint16_t id, uint16_t 
 		mm->free_slot = mm->slots[index].next;
 	else
 		mm->highest = index;
+	request.block.generation = ++mm->generation;
 	mm->slots[index] = request;
 	if (request.block.address)
 		insert_live(mm, index);
@@ -437,7 +439,7 @@ uint16_t iigs_mm_dispose(struct iigs_mm *mm, uint32_t handle)
 	return 0;
 }
 
-static uint32_t find_handle(const struct iigs_mm *mm, uint32_t address)
+uint32_t iigs_mm_find_handle(const struct iigs_mm *mm, uint32_t address)
 {
 	for (unsigned index = mm->first; index; index = mm->slots[index].next) {
 		const struct iigs_mm_block *block = &mm->slots[index].block;
@@ -545,6 +547,7 @@ static uint16_t replace(struct iigs_mm *mm, unsigned index, struct slot request)
 		if (!request.block.address)
 			return IIGS_MM_MEMORY;
 	}
+	request.block.generation = mm->slots[index].block.generation;
 	mm->slots[index] = request;
 	if (request.block.address)
 		insert_live(mm, index);
@@ -699,7 +702,7 @@ uint16_t iigs_mm_call(struct iigs_mm *mm, uint8_t function, uint32_t caller,
 		mm->oom_count = 0;
 		return 0;
 	case 0x02: {
-		unsigned index = slot_index(mm, find_handle(mm, caller));
+		unsigned index = slot_index(mm, iigs_mm_find_handle(mm, caller));
 		if (!index)
 			return IIGS_MM_ID;
 		*result = mm->slots[index].block.owner & 0xf0ffu;
@@ -717,7 +720,7 @@ uint16_t iigs_mm_call(struct iigs_mm *mm, uint8_t function, uint32_t caller,
 		return all(mm, function, (uint16_t)args[0], 0);
 	case 0x25: return all(mm, function, (uint16_t)args[1], (uint16_t)args[0]);
 	case 0x10: return iigs_mm_dispose(mm, args[0]);
-	case 0x1a: *result = find_handle(mm, args[0]); return 0;
+	case 0x1a: *result = iigs_mm_find_handle(mm, args[0]); return 0;
 	case 0x1b: case 0x1c: case 0x1d: case 0x2f:
 		*result = totals(mm, function);
 		return 0;

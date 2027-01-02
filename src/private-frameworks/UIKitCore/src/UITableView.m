@@ -1168,6 +1168,24 @@ static CGFloat groupedAutomaticHeight(BOOL header, BOOL title)
 	return ceil(height * scale) / scale;
 }
 
+/* QUIRK: in a grouped table with automatic heights, a delegate that estimates a header or footer without a title at exactly 0
+ * is not asked for its height, and the section is laid out as if there were no delegate methods for it: the first section
+ * has no header at all, the others have the automatic height.
+ * Evidence: black-box observation on macOS 27.3, Mac Catalyst, both idioms (tier 2).
+ * Test: tests/src/uikit_table_grouped_sections.m */
+- (BOOL)_delegateEstimatesNoHeader:(BOOL)header section:(NSInteger)section title:(NSString *)title
+{
+	id<UITableViewDelegate> delegate = [self delegate];
+	if (_style == UITableViewStylePlain || _UIKitIsIOS() || title != nil
+	    || (header ? _sectionHeaderHeight : _sectionFooterHeight) != UITableViewAutomaticDimension)
+		return NO;
+	if (header)
+		return delegateProvides(delegate, @selector(tableView:estimatedHeightForHeaderInSection:))
+		       && [delegate tableView:self estimatedHeightForHeaderInSection:section] == 0;
+	return delegateProvides(delegate, @selector(tableView:estimatedHeightForFooterInSection:))
+	       && [delegate tableView:self estimatedHeightForFooterInSection:section] == 0;
+}
+
 /* Whether the delegate decides about a header or footer.
  * QUIRK: in a grouped table, one without a title whose view the delegate cannot provide has the automatic height, and the
  * delegate is not asked for the height, unless the table's own height is set or its estimate is 0.
@@ -1190,6 +1208,8 @@ static CGFloat groupedAutomaticHeight(BOOL header, BOOL title)
 	id<UITableViewDelegate> delegate = [self delegate];
 	if (section > 0 || title != nil)
 		return YES;
+	if ([self _delegateEstimatesNoHeader:YES section:section title:title])
+		return NO;
 	if (!delegateProvides(delegate, @selector(tableView:viewForHeaderInSection:)))
 		return delegateProvides(delegate, @selector(tableView:heightForHeaderInSection:))
 		       && [self _asksDelegateAboutHeader:YES title:title];
@@ -1209,6 +1229,8 @@ static CGFloat groupedAutomaticHeight(BOOL header, BOOL title)
 	BOOL fromDelegate = NO, grouped = _style != UITableViewStylePlain;
 	if (header && grouped && ![self _groupedSectionHasHeader:section title:title])
 		return 0;
+	if (grouped && [self _delegateEstimatesNoHeader:header section:section title:title])
+		return [self _wholePixels:groupedAutomaticHeight(header, NO)];
 	if (![self _asksDelegateAboutHeader:header title:title]) {
 		/* The table's own height, or the automatic one, stands. */
 	} else if (header && delegateProvides(delegate, @selector(tableView:heightForHeaderInSection:))) {

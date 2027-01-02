@@ -113,6 +113,7 @@ on:
     - 'THIRD-PARTY-NOTICES.md'
     - 'tests/launcher/**'
     - '.github/workflows/emu-unit-tests.yaml'
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -122,7 +123,18 @@ permissions:
   contents: read
 
 jobs:
+  # Same gate as actions.yaml: pull requests wait for a maintainer's approval in the
+  # ci-approval environment; every other run goes without it.
+  approval:
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    environment: ci-approval
+    steps:
+    - run: echo "Approved"
+
   emu-unit-tests:
+    needs: approval
+    if: ${{ !cancelled() && (needs.approval.result == 'success' || needs.approval.result == 'skipped') }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     steps:

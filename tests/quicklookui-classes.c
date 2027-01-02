@@ -10,11 +10,27 @@
 
 static const char *const functions[] = { NULL };
 static const char *const classes[] = {
+    "QLPreviewDocument",
     "QLSeamlessDocumentCloser",
     "QLSeamlessOpener",
     NULL
 };
 static const char *const strings[][2] = { {NULL, NULL} };
+
+// An importing program binds the class symbol, which a class that is merely registered does not provide.
+static int exports_class(void *library, const char *name)
+{
+#if defined(__i386__)
+    // The fragile runtime has no symbol that dlsym() can name.
+    (void) library;
+    return objc_getClass(name) != NULL;
+#else
+    char symbol[256];
+
+    snprintf(symbol, sizeof symbol, "OBJC_CLASS_$_%s", name);
+    return dlsym(library, symbol) != NULL;
+#endif
+}
 
 int main(void)
 {
@@ -32,8 +48,8 @@ int main(void)
         }
     }
     for (size_t i = 0; i < sizeof classes / sizeof *classes; i++) {
-        if (classes[i] && !objc_getClass(classes[i])) {
-            fprintf(stderr, "FAIL: class %s is not defined\n", classes[i]);
+        if (classes[i] && !exports_class(library, classes[i])) {
+            fprintf(stderr, "FAIL: class %s is not exported\n", classes[i]);
             failures++;
         }
     }
