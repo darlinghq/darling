@@ -24,6 +24,8 @@ set(Finder_sources
 	FinderListViewController.m
 	FinderTypeSelect.m
 	FinderOperationQueue.m
+	FinderPathBar.m
+	FinderPathname.m
 	FinderSidebarController.m
 	FinderWindowController.m
 )
