@@ -403,6 +403,7 @@ static void run_callable(void)
 	struct cfm_fragment f;
 	struct cfm_upp u;
 	struct cfm_callable c;
+	static struct cfm_bridge_env env;  /* only for the harness's view of guest memory */
 	uint32_t vector, toc, descriptor_at, result;
 	uint8_t *descriptor;
 	void *vector_thunk, *descriptor_thunk;
@@ -413,7 +414,8 @@ static void run_callable(void)
 	vector = f.entries.main.address;
 	toc = pefrun_be32(pefrun_host(vector) + 4);
 	CHECK("the thunk pool is set up", cfm_upp_init(&u, pefrun_cfm_host()));
-	c = (struct cfm_callable){ .upp = &u, .is_native = fake_is_native };
+	pefrun_set_bridge_env(&env);
+	c = (struct cfm_callable){ .upp = &u, .is_native = fake_is_native, .guest = env.guest, .guest_ctx = env.ctx };
 	native_function_marker = &native_function;
 
 	CHECK("NULL stays NULL", cfm_callable_proc(&c, NULL) == NULL);

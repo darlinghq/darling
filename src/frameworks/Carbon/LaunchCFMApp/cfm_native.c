@@ -455,7 +455,7 @@ const char *cfm_native_init(struct cfm_native *n, const struct cfm_host *host, c
 	}
 	/* the Toolbox calls the program's procedure pointers (a dialog's user items, a Time Manager task, a sound channel's callbacks) from its
 	   own threads as functions: it asks this process for what it can call (CarbonCore's MixedModeCallable.h) */
-	n->callable = (struct cfm_callable){ .upp = &n->upp };
+	n->callable = (struct cfm_callable){ .upp = &n->upp, .guest = native_guest, .guest_ctx = n };
 	n->callable_hook = (struct cfm_callable_hook){ .ctx = &n->callable, .callable = cfm_callable_proc };
 	{
 		void (*set_hook)(const struct cfm_callable_hook *) = (void (*)(const struct cfm_callable_hook *))(uintptr_t)find(find_ctx, "_MixedModeSetCallableHook");
