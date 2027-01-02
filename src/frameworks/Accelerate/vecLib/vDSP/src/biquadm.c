@@ -68,6 +68,7 @@ struct vDSP_biquadm_SetupStruct {
     vdsp_biquadm_sec_t *secs;   /* [sec * num_channels + ch] */
     bool          *active; /* [sec] */
     bool           any_ramping;
+    float          *frame;
 };
 
 /* Compute 8-tap impulse response H[0..7] and state-propagation C1[0..7], C2[0..7]
@@ -139,7 +140,8 @@ vDSP_biquadm_Setup vDSP_biquadm_CreateSetup(
     vDSP_Length   num_sections,
     vDSP_Length   num_channels)
 {
-    if (!coeffs || num_sections == 0 || num_channels == 0) {
+    if (!coeffs || num_sections == 0 || num_channels == 0 ||
+        num_sections > SIZE_MAX / num_channels / sizeof(vdsp_biquadm_sec_t)) {
         return NULL;
     }
     struct vDSP_biquadm_SetupStruct *st =
@@ -148,11 +150,10 @@ vDSP_biquadm_Setup vDSP_biquadm_CreateSetup(
 
     const size_t total = num_sections * num_channels;
     st->secs = (vdsp_biquadm_sec_t *)calloc(total, sizeof(vdsp_biquadm_sec_t));
-    st->active = (bool *)calloc(num_sections, sizeof(bool));
-    if (!st->secs || !st->active) {
-        free(st->secs);
-        free(st->active);
-        free(st);
+    st->active = calloc(num_sections, sizeof(*st->active));
+    st->frame = malloc(num_channels * sizeof(*st->frame));
+    if (!st->secs || !st->active || !st->frame) {
+        vDSP_biquadm_DestroySetup(st);
         return NULL;
     }
 
@@ -179,6 +180,7 @@ void vDSP_biquadm_DestroySetup(vDSP_biquadm_Setup setup) {
     if (!setup) return;
     free(setup->secs);
     free(setup->active);
+    free(setup->frame);
     free(setup);
 }
 
@@ -476,9 +478,9 @@ static bool cr_is_interleaved_layout(
 
 void vDSP_biquadm(
     vDSP_biquadm_Setup setup,
-    const float *const   *X,
+    const float *   *X,
     vDSP_Stride           IX,
-    float *const         *Y,
+    float *         *Y,
     vDSP_Stride           IY,
     vDSP_Length           N)
 {
@@ -491,9 +493,7 @@ void vDSP_biquadm(
 
     /* Scratch buffer for reading a full frame across channels before writing
      * (handles arbitrary in-place and cross-channel pointer aliasing). */
-    float stack_vals[64];
-    float *frame_vals = (C <= 64) ? stack_vals : (float *)malloc(C * sizeof(float));
-    if (!frame_vals) return;
+    float *frame_vals = setup->frame;
 
     /* Check if any section is active. */
     bool any_active = false;
@@ -510,7 +510,6 @@ void vDSP_biquadm(
             for (size_t c = 0; c < C; c++) frame_vals[c] = X[c][in_off];
             for (size_t c = 0; c < C; c++) Y[c][out_off] = frame_vals[c];
         }
-        if (frame_vals != stack_vals) free(frame_vals);
         return;
     }
 
@@ -576,7 +575,6 @@ void vDSP_biquadm(
             }
         }
         if (start_i >= N) {
-            if (frame_vals != stack_vals) free(frame_vals);
             return;
         }
     }
@@ -693,5 +691,100 @@ void vDSP_biquadm(
         }
     }
 
-    if (frame_vals != stack_vals) free(frame_vals);
+}
+
+
+typedef struct {
+    double x1, x2, y1, y2;
+} biquadmDelayD;
+
+typedef struct {
+    double coefficients[5];
+    biquadmDelayD delay;
+} biquadmSectionD;
+
+struct vDSP_biquadm_SetupStructD {
+    size_t sections, channels;
+    biquadmSectionD *filters;
+    double *frame;
+};
+
+vDSP_biquadm_SetupD vDSP_biquadm_CreateSetupD(const double *coeffs, vDSP_Length sections, vDSP_Length channels)
+{
+    if (!coeffs || sections == 0 || channels == 0 ||
+        sections > SIZE_MAX / channels / sizeof(biquadmSectionD))
+        return NULL;
+
+    const size_t count = sections * channels;
+    vDSP_biquadm_SetupD setup = calloc(1, sizeof(*setup));
+    if (!setup)
+        return NULL;
+
+    setup->filters = calloc(count, sizeof(*setup->filters));
+    setup->frame = malloc(channels * sizeof(*setup->frame));
+    if (!setup->filters || !setup->frame) {
+        vDSP_biquadm_DestroySetupD(setup);
+        return NULL;
+    }
+
+    setup->sections = sections;
+    setup->channels = channels;
+    for (size_t i = 0; i < count; ++i)
+        memcpy(setup->filters[i].coefficients, coeffs + 5 * i, sizeof(setup->filters[i].coefficients));
+    return setup;
+}
+
+void vDSP_biquadm_DestroySetupD(vDSP_biquadm_SetupD setup)
+{
+    if (setup) {
+        free(setup->filters);
+        free(setup->frame);
+        free(setup);
+    }
+}
+
+void vDSP_biquadm_ResetStateD(vDSP_biquadm_SetupD setup)
+{
+    if (!setup)
+        return;
+    const size_t count = setup->sections * setup->channels;
+    for (size_t i = 0; i < count; ++i)
+        setup->filters[i].delay = (biquadmDelayD){0};
+}
+
+void vDSP_biquadm_CopyStateD(vDSP_biquadm_SetupD dest, const struct vDSP_biquadm_SetupStructD *src)
+{
+    if (!dest || !src || dest->sections != src->sections || dest->channels != src->channels)
+        return;
+    const size_t count = dest->sections * dest->channels;
+    for (size_t i = 0; i < count; ++i)
+        dest->filters[i].delay = src->filters[i].delay;
+}
+
+void vDSP_biquadmD(vDSP_biquadm_SetupD setup, const double * *input, vDSP_Stride inputStride, double * *output, vDSP_Stride outputStride, vDSP_Length n)
+{
+    if (!setup || !input || !output)
+        return;
+
+    for (vDSP_Length i = 0; i < n; ++i) {
+        const vDSP_Stride read = (vDSP_Stride)i * inputStride;
+        const vDSP_Stride write = (vDSP_Stride)i * outputStride;
+        // Read a complete frame before emitting any channel of the result.
+        for (size_t c = 0; c < setup->channels; ++c)
+            setup->frame[c] = input[c][read];
+
+        for (size_t c = 0; c < setup->channels; ++c) {
+            double sample = setup->frame[c];
+            for (size_t s = 0; s < setup->sections; ++s) {
+                biquadmSectionD *filter = &setup->filters[s * setup->channels + c];
+                const double *co = filter->coefficients;
+                biquadmDelayD *delay = &filter->delay;
+                const double result = co[0] * sample + co[1] * delay->x1 + co[2] * delay->x2
+                    - co[3] * delay->y1 - co[4] * delay->y2;
+                *delay = (biquadmDelayD){sample, delay->x1, result, delay->y1};
+                sample = result;
+            }
+            output[c][write] = sample;
+        }
+    }
 }
