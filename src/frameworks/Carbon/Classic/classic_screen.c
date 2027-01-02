@@ -332,6 +332,40 @@ static int choose_control_look(const struct routines *r, uint32_t creator)
 	return look < 0 ? CLASSIC_LOOK_AUTOMATIC : look;
 }
 
+int classic_screen_parse_fonts(const char *spec)
+{
+	if (!spec)
+		return 0;
+	if (!strcmp(spec, "all") || !strcmp(spec, "All"))
+		return CLASSIC_FONTS_ALL;
+	if (!strcmp(spec, "classic") || !strcmp(spec, "Classic"))
+		return CLASSIC_FONTS_CLASSIC;
+	return 0;
+}
+
+/* Gives QuickDraw's Font Manager the fonts for the list of fonts: ClassicFonts.<creator>, else ClassicFonts, else all of them, and for
+   the classic ones the names of ClassicFontNames.<creator>, else ClassicFontNames, else its own. A host without the routine keeps the
+   Font Manager as it is. */
+static void choose_fonts(const struct routines *r, const struct cfm_host *host, uint32_t creator)
+{
+	void (*set_fonts)(int32_t, const char *) = (void (*)(int32_t, const char *))host->find_routine(host->ctx, "_QDSetClassicFontFamilies");
+	char key[48], spec[16], names[CLASSIC_FONT_NAMES_MAX];
+	int fonts = 0;
+
+	if (!set_fonts)
+		return;
+	names[0] = 0;
+	if (app_key(creator, CLASSIC_FONTS_KEY, key, sizeof key) && read_text(r, key, spec, sizeof spec))
+		fonts = classic_screen_parse_fonts(spec);
+	if (!fonts && read_text(r, CLASSIC_FONTS_KEY, spec, sizeof spec))
+		fonts = classic_screen_parse_fonts(spec);
+	if (fonts == CLASSIC_FONTS_CLASSIC
+		&& !(app_key(creator, CLASSIC_FONT_NAMES_KEY, key, sizeof key) && read_text(r, key, names, sizeof names))
+		&& !read_text(r, CLASSIC_FONT_NAMES_KEY, names, sizeof names))
+		names[0] = 0;
+	set_fonts(fonts ? fonts : CLASSIC_FONTS_ALL, names[0] ? names : NULL);
+}
+
 int classic_screen_valid_depth(int depth)
 {
 	return depth == 1 || depth == 2 || depth == 4 || depth == 8 || depth == 16 || depth == 32;
@@ -712,6 +746,7 @@ int classic_screen_choose(const char *path, const struct cfm_file *file, const s
 		if (set_look)
 			set_look(choose_control_look(&r, creator));
 	}
+	choose_fonts(&r, host, creator);
 	if (app_key(creator, CLASSIC_SCREEN_KEY, key, sizeof key))
 		app = read_setting(&r, key);
 	global = read_setting(&r, CLASSIC_SCREEN_KEY);

@@ -35,6 +35,8 @@ static int sized;
 static int16_t sized_width, sized_height;
 static int depth_calls, depth_set;
 static int look_calls, look_set;        /* _HIClassicSetControlLook */
+static int fonts_calls, fonts_set;      /* _QDSetClassicFontFamilies */
+static char fonts_names[64];            /* the names it got, "(none)" for NULL */
 static char colour_type[5];             /* a colour resource type the file has, or "" */
 static uint8_t pict[16];                /* the first bytes of the file's one PICT */
 static int have_pict;
@@ -319,6 +321,13 @@ static void f_set_control_look(int32_t look)
 	look_set = look;
 }
 
+static void f_set_fonts(int32_t fonts, const char *names)
+{
+	fonts_calls++;
+	fonts_set = fonts;
+	snprintf(fonts_names, sizeof fonts_names, "%s", names ? names : "(none)");
+}
+
 static cfm_routine find(void *ctx, const char *name)
 {
 	static const struct { const char *name; void *fn; } table[] = {
@@ -331,6 +340,7 @@ static cfm_routine find(void *ctx, const char *name)
 		{ "GetHandleSize", (void *)f_handle_size }, { "_HIClassicScreenBegin", (void *)f_screen_begin }, { "_HIClassicDisplaySetSize", (void *)f_display_size },
 		{ "GetMainDevice", (void *)f_main_device }, { "SetDepth", (void *)f_set_depth },
 		{ "_QDSetScreenDepthNotify", (void *)f_set_depth_notify }, { "_HIClassicSetControlLook", (void *)f_set_control_look },
+		{ "_QDSetClassicFontFamilies", (void *)f_set_fonts },
 		{ "Count1Resources", (void *)f_count1_resources }, { "ReleaseResource", (void *)f_release_resource },
 		{ "CFPreferencesSetAppValue", (void *)f_set_app_value }, { "CFPreferencesAppSynchronize", (void *)f_app_synchronize },
 		{ "CFDictionaryCreateMutable", (void *)f_dictionary_create }, { "CFDictionaryCreateMutableCopy", (void *)f_dictionary_copy },
@@ -440,6 +450,47 @@ static void check_control_look(void)
 	classic_screen_require_classic_controls();
 	CHECK("control look: a launcher that asks for Classic wins over the settings", look_with("modern", "modern") == CLASSIC_LOOK_CLASSIC
 		&& look_with(NULL, "auto") == CLASSIC_LOOK_CLASSIC);
+}
+
+/* The fonts that a launch of the program with creator 'TEST' asks for with these settings (NULL: not set); the names are in fonts_names */
+static int fonts_with(const char *global, const char *app, const char *global_names, const char *app_names)
+{
+	reset();
+	if (global)
+		set_pref(CLASSIC_FONTS_KEY, K_STRING, 0, global);
+	if (app)
+		set_pref(CLASSIC_FONTS_KEY ".TEST", K_STRING, 0, app);
+	if (global_names)
+		set_pref(CLASSIC_FONT_NAMES_KEY, K_STRING, 0, global_names);
+	if (app_names)
+		set_pref(CLASSIC_FONT_NAMES_KEY ".TEST", K_STRING, 0, app_names);
+	fonts_calls = 0;
+	choose_test();
+	return fonts_calls == 1 ? fonts_set : -1;
+}
+
+static void check_fonts(void)
+{
+	int powerpc;
+
+	CHECK("parse fonts", classic_screen_parse_fonts("all") == CLASSIC_FONTS_ALL && classic_screen_parse_fonts("Classic") == CLASSIC_FONTS_CLASSIC
+		&& classic_screen_parse_fonts("some") == 0 && classic_screen_parse_fonts("") == 0 && classic_screen_parse_fonts(NULL) == 0);
+	for (powerpc = 0; powerpc < 2; powerpc++) {
+		powerpc_app = powerpc;
+		CHECK("fonts: no setting is all of them", fonts_with(NULL, NULL, NULL, NULL) == CLASSIC_FONTS_ALL);
+		CHECK("fonts: the setting for every program", fonts_with("classic", NULL, NULL, NULL) == CLASSIC_FONTS_CLASSIC
+			&& !strcmp(fonts_names, "(none)"));
+		CHECK("fonts: the program's own setting wins", fonts_with("classic", "all", NULL, NULL) == CLASSIC_FONTS_ALL
+			&& fonts_with("all", "classic", NULL, NULL) == CLASSIC_FONTS_CLASSIC);
+		CHECK("fonts: an invalid setting is ignored", fonts_with("classic", "few", NULL, NULL) == CLASSIC_FONTS_CLASSIC
+			&& fonts_with("few", NULL, NULL, NULL) == CLASSIC_FONTS_ALL);
+		CHECK("fonts: the names for every program", fonts_with("classic", NULL, "Times, Geneva", NULL) == CLASSIC_FONTS_CLASSIC
+			&& !strcmp(fonts_names, "Times, Geneva"));
+		CHECK("fonts: the program's own names win", fonts_with("classic", NULL, "Times, Geneva", "Monaco") == CLASSIC_FONTS_CLASSIC
+			&& !strcmp(fonts_names, "Monaco"));
+		CHECK("fonts: names alone hide nothing", fonts_with(NULL, NULL, "Times", "Monaco") == CLASSIC_FONTS_ALL && !strcmp(fonts_names, "(none)"));
+	}
+	powerpc_app = 0;
 }
 
 static int one_line(void)
@@ -995,6 +1046,7 @@ int main(void)
 		CHECK("no routines: nothing", classic_screen_choose("/x", NULL, &host, "App", NULL, 0, 0, 0, NULL, &depth) == 0 && depth == 0);
 	}
 
+	check_fonts();
 	check_control_look();
 
 	printf("%d checks, %d failures\n", checks, failures);
