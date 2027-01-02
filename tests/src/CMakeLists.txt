@@ -1082,6 +1082,7 @@ foreach (entry IN ITEMS
 		"cfurl_bookmark_alias_record|corefoundation/tests/cfurl-bookmark-alias-record.m|CoreFoundation,CoreServices|"
 		"exception_identity_protected|darlingserver/tests/exception-identity-protected.c||X86_64"
 		"proc_pidpathinfo|xnu/darling/tests/proc-pidpathinfo.c||"
+		"md5_path|text_cmds/tests/md5-path.c||"
 		"xpc_decode_lifetime|libxpc/test/decode-lifetime.c||"
 		"xpc_dictionary_dropped_reply|libxpc/test/dictionary-dropped-reply.c||"
 		"xpc_dictionary_remove_value|libxpc/test/dictionary-remove-value.c||"
