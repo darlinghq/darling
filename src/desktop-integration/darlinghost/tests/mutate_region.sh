@@ -37,6 +37,8 @@ mut readonly-no-bounds provider/dh_region.c 's/ || n > r->size - off) return DH_
 mut create-not-zero-sized provider/dh_region.c 's/uint32_t n = dh_region_round(bytes);/uint32_t n = bytes % DH_REGION_UNIT ? (uint32_t)bytes : dh_region_round(bytes);/' region 'create: the size is rounded'
 # the mapping is one 16 KiB unit short: the first case writes the region to its end and the program ends with SIGSEGV
 mut cmap-ignores-size client/dh_client_region.c 's/&a, size, 0, VM_FLAGS_ANYWHERE/\&a, size - (16u << 10), 0, VM_FLAGS_ANYWHERE/' cregion 'a shorter entry|ended early'
+mut cmap-allows-oversized client/dh_client_region.c 's/if (!mach_make_memory_entry_64(mach_task_self(), &extra, size, p, &sub, entry))/if ((void)extra, 0)/' cregion 'a larger entry than promised'
+mut cmap-allows-vm-share client/dh_client_region.c 's/if (mach_make_memory_entry_64(mach_task_self(), &got, 0, p, &sub, entry)) return DH_E_PROVIDER;/if (0) return DH_E_PROVIDER;/' cregion 'vm_share: oversized'
 mut cmap-max-prot-write client/dh_client_region.c 's/FALSE, p, p, VM_INHERIT_NONE/FALSE, p, VM_PROT_READ | VM_PROT_WRITE, VM_INHERIT_NONE/' cregion 'a read-only (mapping|entry)|a slice maps read-only'
 mut cmap-always-writable client/dh_client_region.c 's/vm_prot_t p = VM_PROT_READ | (prot \& DH_MAP_WRITE ? VM_PROT_WRITE : 0);/vm_prot_t p = VM_PROT_READ | VM_PROT_WRITE;/' cregion 'a read-only|a slice'
 mut cmap-no-arg-check client/dh_client_region.c 's/ || !size || size % (16u << 10) || !(prot \& DH_MAP_READ) || (prot \& ~(DH_MAP_READ | DH_MAP_WRITE))) return DH_E_INVAL;/) return DH_E_INVAL;/' cregion 'size 0|off the unit|prot 0|write without|unknown prot'

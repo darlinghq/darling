@@ -270,9 +270,56 @@ static void cregion_cases(void)
 	expect("map: the client's last byte is the provider's", ((volatile char *)r.addr)[r.size - 1], 0x61);
 	((volatile char *)r.addr)[r.size - 1] = 0x62;
 	expect("map: the provider's last byte is the client's", ((volatile char *)a)[r.size - 1], 0x62);
-	expect("map: a smaller size maps a part", dh_cregion_map(r.entry, DH_REGION_UNIT, DH_MAP_READ, &b), DH_OK);
-	dh_cregion_unmap(b, DH_REGION_UNIT);
+	b = 0;
+	expect("a larger entry than promised is refused", dh_cregion_map(r.entry, DH_REGION_UNIT, DH_MAP_READ, &b), DH_E_PROVIDER);
+	expect("a larger entry: nothing was mapped", b, 0);
 	dh_cregion_unmap(a, r.size);
+	// Hostile MAP_MEM_VM_SHARE entries: the kernel maps them whole from offset 0 regardless of asked size, so dh_cregion_map must refuse them.
+	{
+		mach_vm_address_t v1 = 0, v2 = 0, v2b = 0, v3 = 0, raw = 0;
+		mach_port_t sh64 = MACH_PORT_NULL, shm = MACH_PORT_NULL, sh32 = MACH_PORT_NULL, ro2 = MACH_PORT_NULL;
+		memory_object_size_t z = 4 * DH_REGION_UNIT;
+		int e1 = entries(), r1 = refs();
+		mach_vm_allocate(T, &v1, 4 * DH_REGION_UNIT, VM_FLAGS_ANYWHERE);
+		((volatile uint64_t *)(uintptr_t)(v1 + 2 * DH_REGION_UNIT))[0] = 0x564d534841524531ULL;
+		kern_return_t k1 = mach_make_memory_entry_64(T, &z, v1, MAP_MEM_VM_SHARE | VM_PROT_READ | VM_PROT_WRITE, &sh64, MACH_PORT_NULL);
+		mach_vm_allocate(T, &v2, 4 * DH_REGION_UNIT, VM_FLAGS_ANYWHERE);
+		v2b = v2 + 2 * DH_REGION_UNIT;
+		mach_vm_allocate(T, &v2b, 2 * DH_REGION_UNIT, VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE);
+		mach_vm_protect(T, v2 + 2 * DH_REGION_UNIT, 2 * DH_REGION_UNIT, FALSE, VM_PROT_READ);
+		z = 4 * DH_REGION_UNIT;
+		kern_return_t k2 = mach_make_memory_entry_64(T, &z, v2, MAP_MEM_VM_SHARE | VM_PROT_READ, &shm, MACH_PORT_NULL);
+		mach_vm_allocate(T, &v3, 2 * DH_REGION_UNIT, VM_FLAGS_ANYWHERE);
+		z = 2 * DH_REGION_UNIT;
+		kern_return_t k3 = mach_make_memory_entry_64(T, &z, v3, MAP_MEM_VM_SHARE | VM_PROT_READ | VM_PROT_WRITE, &sh32, MACH_PORT_NULL);
+		expect("vm_share: test entries created", k1 == KERN_SUCCESS && k2 == KERN_SUCCESS && k3 == KERN_SUCCESS, 1);
+		uint32_t v1_obj = obj_of(v1 + 2 * DH_REGION_UNIT);
+		int raw_over = 0;
+		if (mach_vm_map(T, &raw, 2 * DH_REGION_UNIT, 0, VM_FLAGS_ANYWHERE, sh64, 0, FALSE, VM_PROT_READ | VM_PROT_WRITE, VM_PROT_READ | VM_PROT_WRITE, VM_INHERIT_NONE) == KERN_SUCCESS) {
+			uint32_t tail_obj = obj_of(raw + 2 * DH_REGION_UNIT);
+			if (tail_obj && tail_obj == v1_obj && ((volatile uint64_t *)(uintptr_t)(raw + 2 * DH_REGION_UNIT))[0] == 0x564d534841524531ULL) {
+				raw_over = 1;
+				mach_vm_deallocate(T, raw + 2 * DH_REGION_UNIT, 2 * DH_REGION_UNIT);
+			}
+			mach_vm_deallocate(T, raw, 2 * DH_REGION_UNIT);
+		}
+		expect("vm_share: raw mach_vm_map maps past the asked size (positive control)", raw_over, 1);
+		b = 0;
+		expect("vm_share: oversized single-region entry is refused", dh_cregion_map(sh64, 2 * DH_REGION_UNIT, DH_MAP_READ | DH_MAP_WRITE, &b), DH_E_PROVIDER);
+		expect("vm_share: oversized entry left nothing mapped", b, 0);
+		b = 0;
+		expect("vm_share: oversized multi-region entry is refused", dh_cregion_map(shm, 2 * DH_REGION_UNIT, DH_MAP_READ, &b), DH_E_PROVIDER);
+		b = 0;
+		expect("vm_share: exact-size copy entry is refused", dh_cregion_map(sh32, 2 * DH_REGION_UNIT, DH_MAP_READ | DH_MAP_WRITE, &b), DH_E_PROVIDER);
+		b = 0;
+		expect("non-zero-offset read-only slice maps at exact size", dh_region_sub_readonly(&r, DH_REGION_UNIT, 2 * DH_REGION_UNIT, &ro2) + dh_cregion_map(ro2, 2 * DH_REGION_UNIT, DH_MAP_READ, &b), DH_OK);
+		dh_cregion_unmap(b, 2 * DH_REGION_UNIT); dh_cregion_release(ro2);
+		b = 0;
+		expect("huge size 0xFFFFC000 is refused without wrap", dh_cregion_map(r.entry, 0xFFFFC000u, DH_MAP_READ, &b), DH_E_PROVIDER);
+		mach_port_deallocate(T, sh64); mach_port_deallocate(T, shm); mach_port_deallocate(T, sh32);
+		mach_vm_deallocate(T, v1, 4 * DH_REGION_UNIT); mach_vm_deallocate(T, v2, 4 * DH_REGION_UNIT); mach_vm_deallocate(T, v3, 2 * DH_REGION_UNIT);
+		expect("vm_share: no entries or references left", (entries() - e1) + refs_settle(r1, 0), 0);
+	}
 	expect("unmap: the mapping is gone", mapped(a, 1), 0);
 	dh_region_create(&s, r.size - DH_REGION_UNIT);
 	a = b = 0;
