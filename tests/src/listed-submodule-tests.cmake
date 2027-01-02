@@ -2035,6 +2035,7 @@ darling_listed_test(foundation_nsoperation_perf_and_bugs src/external/foundation
 darling_listed_test(foundation_nsoperation_queue_barrier_progress src/external/foundation/tests/nsoperation-queue-barrier-progress.m ARCHS x86_64 i386)
 darling_listed_test(foundation_nsoperationqueue_inflight_lifetime src/external/foundation/tests/nsoperationqueue-inflight-lifetime.m ARCHS x86_64 i386)
 darling_listed_test(foundation_nsoperationqueue_overcommits src/external/foundation/tests/nsoperationqueue-overcommits.m ARCHS x86_64 i386)
+darling_listed_test(foundation_nsoperationqueue_progress_count src/external/foundation/tests/nsoperationqueue-progress-count.m ARCHS x86_64 i386)
 darling_listed_test(foundation_nsoperationqueue_properties src/external/foundation/tests/nsoperationqueue-properties.m ARCHS x86_64 i386)
 darling_listed_test(foundation_nsoperationqueue_underlying_queue src/external/foundation/tests/nsoperationqueue-underlying-queue.m ARCHS x86_64 i386)
 darling_listed_test(foundation_nsorderedcollectionchange src/external/foundation/tests/nsorderedcollectionchange.m ARCHS x86_64 i386)
