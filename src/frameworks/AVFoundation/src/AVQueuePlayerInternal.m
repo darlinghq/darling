@@ -22,6 +22,12 @@
 
 @implementation AVQueuePlayerInternal
 
+- (void)dealloc
+{
+    [items release];
+    [super dealloc];
+}
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
 }

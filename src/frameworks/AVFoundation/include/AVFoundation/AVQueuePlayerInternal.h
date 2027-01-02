@@ -17,8 +17,11 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Foundation/Foundation.h>
 
-@interface AVQueuePlayerInternal : NSObject
+@interface AVQueuePlayerInternal : NSObject {
+@public
+    NSMutableArray *items;
+}
 
 @end
