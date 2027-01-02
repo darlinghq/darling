@@ -64,6 +64,8 @@ AK_FORWARDS_UNKNOWN_SELECTORS
 {
 	[_modelController release];
 	[_toolbarViews release];
+	[_toolbarTarget release];
+	objc_storeWeak(&_pdfView, nil);
 	[super dealloc];
 }
 
@@ -77,7 +79,7 @@ AK_FORWARDS_UNKNOWN_SELECTORS
 	return _currentPageIndex;
 }
 
-// Stub: nothing writes annotations, so there is nothing to sign with an author.
+// Stub: the author is not recorded on the annotations that the markup commands make.
 - (void)setAuthor:(NSString *)author
 {
 	(void)author;
@@ -98,6 +100,11 @@ AK_FORWARDS_UNKNOWN_SELECTORS
 }
 
 // Darling's own, for PDFKit.
+- (void)_darlingSetPDFView:(id)view
+{
+	objc_storeWeak(&_pdfView, view);
+}
+
 - (void)_darlingSetPageCount:(NSUInteger)count
 {
 	[_modelController _darlingSetPageCount:count];
