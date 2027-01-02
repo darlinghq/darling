@@ -8,7 +8,9 @@ import Foundation
 import NewsArticles
 import NewsFeed
 import NewsUI2
+import ObjectiveC
 import TeaFoundation
+import UIKit
 
 var failures = 0
 
@@ -83,6 +85,80 @@ expect(MemoryLayout<BundleSession>.size == 0, "BundleSession holds something")
 let handler = unsafeBitCast((), to: AudioAppIntentHandler.self)
 handler.handleAudioPlayback(for: "an identifier")
 handler.pause()
+
+// NewsUI2.SceneDelegate resolves by Info.plist class name and connects a startup split-view window.
+expect(NSClassFromString("NewsUI2.SceneDelegate") === SceneDelegate.self, "NSClassFromString resolves NewsUI2.SceneDelegate")
+let sceneDelegate = SceneDelegate()
+expect(sceneDelegate.responds(to: #selector(UIWindowSceneDelegate.scene(_:willConnectTo:options:))),
+	"SceneDelegate responds to scene:willConnectToSession:options:")
+let env = ProcessInfo.processInfo.environment ?? [:]
+if !(env["DISPLAY"] ?? "").isEmpty || !(env["WAYLAND_DISPLAY"] ?? "").isEmpty {
+	let archiver = NSKeyedArchiver(requiringSecureCoding: true)
+	archiver.finishEncoding()
+	if let unarchiver = try? NSKeyedUnarchiver(forReadingFrom: archiver.encodedData),
+		let session = ({ () -> UISceneSession? in
+			unarchiver.requiresSecureCoding = false
+			return UISceneSession(coder: unarchiver)
+		})(),
+		let options = class_createInstance(UISceneConnectionOptions.self, 0) as? UISceneConnectionOptions
+	{
+		let windowScene = UIWindowScene(session: session, connectionOptions: options)
+		sceneDelegate.scene(windowScene, willConnectTo: session, options: options)
+		expect(windowScene.title == "News", "SceneDelegate sets windowScene title to News")
+		expect(sceneDelegate.window != nil, "SceneDelegate creates and retains UIWindow")
+		if let split = sceneDelegate.window?.rootViewController as? UISplitViewController {
+			let primaryNav = split.viewController(for: .primary) as? UINavigationController
+			let secondaryNav = split.viewController(for: .secondary) as? UINavigationController
+			expect(primaryNav != nil && secondaryNav != nil, "startup split view has primary and secondary columns")
+			if let sidebar = primaryNav?.viewControllers.first, let detail = secondaryNav?.viewControllers.first {
+				_ = sidebar.view
+				_ = detail.view
+				expect(detail.title == "Today", "initial News detail section is Today")
+				if let table = sidebar.view.subviews.first(where: { $0 is UITableView }) as? UITableView {
+					let rows = table.dataSource?.tableView(table, numberOfRowsInSection: 0) ?? 0
+					expect(rows == 3, "News sidebar lists 3 sections")
+					let light = UITraitCollection(userInterfaceStyle: .light)
+					let dark = UITraitCollection(userInterfaceStyle: .dark)
+					for row in 0..<rows {
+						let index = IndexPath(row: row, section: 0)
+						guard let cell = table.dataSource?.tableView(table, cellForRowAt: index),
+							let icon = cell.imageView, let label = cell.textLabel
+						else {
+							expect(false, "News sidebar row \(row) has a cell with an image view and a label")
+							continue
+						}
+						cell.frame = CGRect(x: 0, y: 0, width: 220, height: 44)
+						cell.layoutIfNeeded()
+						let size = icon.image?.size ?? .zero
+						expect(size.width > 0 && size.height > 0, "News sidebar row \(row) has an icon")
+						expect((cell.backgroundColor?.cgColor.alpha ?? 0) == 0,
+							"News sidebar row \(row) lets the sidebar background through")
+						let text: UIColor? = label.textColor
+						expect(text?.resolvedColor(with: light) != text?.resolvedColor(with: dark),
+							"News sidebar row \(row) text colour follows the interface style")
+						let selected = cell.selectedBackgroundView?.backgroundColor
+						expect(selected?.resolvedColor(with: light) != selected?.resolvedColor(with: dark),
+							"News sidebar row \(row) selected background follows the interface style")
+						expect((selected?.cgColor.alpha ?? 0) > 0,
+							"News sidebar row \(row) selected background is not clear")
+						expect(icon.frame.width > 0 && label.frame.minX >= icon.frame.maxX,
+							"News sidebar row \(row) text is right of the icon")
+					}
+					table.delegate?.tableView?(table, didSelectRowAt: IndexPath(row: 1, section: 0))
+					expect(detail.title == "News+", "selecting sidebar row 1 switches detail section to News+")
+				} else {
+					expect(false, "News sidebar contains UITableView")
+				}
+			} else {
+				expect(false, "startup split view columns have root view controllers")
+			}
+		} else {
+			expect(false, "SceneDelegate sets UISplitViewController as rootViewController")
+		}
+	} else {
+		expect(false, "construct UISceneSession and UISceneConnectionOptions for SceneDelegate test")
+	}
+}
 
 if failures == 0 {
 	print("PASS news ui swift")

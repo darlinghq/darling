@@ -4323,12 +4323,12 @@ endif()
 if (SWIFT_TOOLCHAIN_FOUND AND TARGET NewsArticles AND TARGET NewsFeed AND TARGET NewsUI2
 		AND TARGET swiftTeaFoundation AND TARGET swiftTeaSettings AND TARGET swiftAppIntents
 		AND TARGET swiftFoundation AND TARGET swiftDispatch AND TARGET swiftCoreGraphics
-		AND TARGET swiftQuartzCore AND TARGET UIKitCore AND DARLING_ARCHS_64BIT)
+		AND TARGET swiftQuartzCore AND TARGET swiftObjectiveC AND TARGET UIKitCore AND DARLING_ARCHS_64BIT)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
 	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
 	add_darling_swift_object(news_ui_swift_test PROGRAM
 		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/news_ui_swift.swift"
-		MODULES Foundation Dispatch CoreGraphics QuartzCore Combine AppIntents TeaFoundation TeaSettings
+		MODULES Foundation Dispatch CoreGraphics QuartzCore Combine ObjectiveC AppIntents TeaFoundation TeaSettings
 		SUBDIR_MODULES iOSSupport/UIKit iOSSupport/NewsArticles iOSSupport/NewsFeed iOSSupport/NewsUI2
 		FLAGS -F "${DARLING_SWIFT_SDK}/System/iOSSupport/System/Library/Frameworks"
 			-disable-cross-import-overlays
@@ -4347,9 +4347,9 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET NewsArticles AND TARGET NewsFeed AND TARGET
 		set_property(TARGET ${test} APPEND_STRING PROPERTY LINK_FLAGS
 			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
 		add_dependencies(${test} NewsArticles NewsFeed NewsUI2 UIKitCore swiftTeaFoundation swiftTeaSettings
-			swiftAppIntents swiftFoundation swiftDispatch swiftCoreGraphics swiftQuartzCore)
+			swiftAppIntents swiftFoundation swiftDispatch swiftCoreGraphics swiftQuartzCore swiftObjectiveC)
 		target_link_libraries(${test} NewsArticles NewsFeed NewsUI2 UIKitCore QuartzCore CoreGraphics
-			swiftTeaFoundation swiftTeaSettings swiftAppIntents swiftCombine Foundation objc
+			swiftTeaFoundation swiftTeaSettings swiftAppIntents swiftCombine swiftObjectiveC Foundation objc
 			"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib"
 			swiftFoundation swiftDispatch swiftCoreGraphics swiftQuartzCore)
 		add_test(NAME ${test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${test}>)
