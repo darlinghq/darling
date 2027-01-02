@@ -22,6 +22,20 @@
 
 @implementation CIFilterShape
 
++ (CIFilterShape *) shapeWithRect: (CGRect) rect {
+    return [[[self alloc] initWithRect: rect] autorelease];
+}
+
+- (instancetype) initWithRect: (CGRect) rect {
+    if ((self = [super init]))
+        _extent = rect;
+    return self;
+}
+
+- (CGRect) extent {
+    return _extent;
+}
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
 }

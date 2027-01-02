@@ -468,7 +468,9 @@ static id representative(const char *name, NSURLSession *session)
     if (strcmp(name, "NSCalendar") == 0)
         return [NSCalendar currentCalendar];
     if (strcmp(name, "NSFileHandle") == 0)
-        return [NSFileHandle fileHandleWithNullDevice];
+        return [NSFileHandle fileHandleWithStandardInput];
+    if (strcmp(name, "NSTask") == 0)
+        return [[[NSTask alloc] init] autorelease];
     if (strcmp(name, "NSFileWrapper") == 0)
         return [[[NSFileWrapper alloc] initRegularFileWithContents:[NSData data]] autorelease];
     if (strcmp(name, "NSTimer") == 0)
@@ -515,6 +517,11 @@ int main(void)
             const char *name = selectors[i].className;
             if (!hasSymbols && strncmp(name, "NSSymbol", 8) == 0)
                 continue;
+#ifndef __OBJC2__
+            // NSItemProvider's implementation requires the modern runtime.
+            if (strcmp(name, "NSItemProvider") == 0)
+                continue;
+#endif
             Class cls = objc_getClass(name);
             if (previous == NULL || strcmp(previous, name) != 0) {
                 instance = representative(name, session);
@@ -529,11 +536,6 @@ int main(void)
             else
                 present = [cls instancesRespondToSelector:selector];
 
-#ifndef __OBJC2__
-            // NSItemProvider's implementation requires the modern runtime.
-            if (strcmp(name, "NSItemProvider") == 0)
-                continue;
-#endif
             switch (selectors[i].expectation) {
             case Pending:
                 if (!present)

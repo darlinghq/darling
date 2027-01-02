@@ -1230,3 +1230,4 @@ darling_listed_test(vmisc_integer_model src/frameworks/Accelerate/vecLib/vMisc/t
 darling_listed_test(vmisc_model src/frameworks/Accelerate/vecLib/vMisc/tests/vmisc_model_test.c ARCHS x86_64 i386 LIBRARIES vMisc OPTIONS "-I${CMAKE_SOURCE_DIR}/src/frameworks/Accelerate/vecLib/vMisc/include")
 darling_listed_test(vmisc_vector_model src/frameworks/Accelerate/vecLib/vMisc/tests/vmisc_vector_model_test.c ARCHS x86_64 i386 LIBRARIES vMisc OPTIONS "-I${CMAKE_SOURCE_DIR}/src/frameworks/Accelerate/vecLib/vMisc/include")
 darling_listed_test(vmisc_vfp_model src/frameworks/Accelerate/vecLib/vMisc/tests/vmisc_vfp_model_test.c ARCHS x86_64 i386 LIBRARIES vMisc OPTIONS "-I${CMAKE_SOURCE_DIR}/src/frameworks/Accelerate/vecLib/vMisc/include")
+darling_listed_test(coreimage_image_color_apis tests/src/coreimage_image_color_apis.m ARCHS x86_64 i386 arm64 LIBRARIES CoreImage CoreGraphics CoreVideo ImageIO IOSurface)

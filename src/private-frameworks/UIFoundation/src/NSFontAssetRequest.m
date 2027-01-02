@@ -18,28 +18,79 @@
 */
 
 #import <UIFoundation/NSFontAssetRequest.h>
-#import <darling-stub-forwarding.h>
+#import <AppKit/NSFontDescriptor.h>
+#import <Foundation/Foundation.h>
+#import <objc/runtime.h>
+#if __BLOCKS__
+#import <dispatch/dispatch.h>
+#endif
+
+static const char fontAssetRequestStateKey;
+
+@interface UIFAssetRequestState : NSObject {
+@public
+    NSProgress *progress;
+    // Those of the descriptors whose fonts are there, which are told of when the request has finished.
+    NSArray *available;
+    BOOL requiresDownload;
+    BOOL finished;
+}
+@end
+
+@implementation UIFAssetRequestState
+- (void) dealloc {
+    [progress release];
+    [available release];
+    [super dealloc];
+}
+@end
 
 @implementation NSFontAssetRequest
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
-{
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+- (instancetype) initWithFontDescriptors: (NSArray *) descriptors options: (NSFontAssetRequestOptions) options {
+    if ((self = [super init]) != nil) {
+        NSMutableArray *available = [NSMutableArray array];
+        for (NSFontDescriptor *descriptor in descriptors)
+            if (![descriptor requiresFontAssetRequest])
+                [available addObject: descriptor];
+        UIFAssetRequestState *state = [[UIFAssetRequestState alloc] init];
+        state->available = [available copy];
+        state->requiresDownload = [available count] != [descriptors count];
+        state->progress = [[NSProgress discreteProgressWithTotalUnitCount: [descriptors count]] retain];
+        objc_setAssociatedObject(self, &fontAssetRequestStateKey, state, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [state release];
+    }
+    return self;
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
-{
-    DarlingStubForwardInvocation(self, anInvocation);
+- (instancetype) init {
+    return [self initWithFontDescriptors: nil options: 0];
 }
 
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
-{
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+- (NSProgress *) progress {
+    UIFAssetRequestState *state = objc_getAssociatedObject(self, &fontAssetRequestStateKey);
+    return state != nil ? state->progress : nil;
 }
 
-+ (void)forwardInvocation:(NSInvocation *)anInvocation
-{
-    DarlingStubForwardInvocation(self, anInvocation);
+- (NSArray *) downloadedFontDescriptors {
+    UIFAssetRequestState *state = objc_getAssociatedObject(self, &fontAssetRequestStateKey);
+    return state->finished ? state->available : [NSArray array];
 }
+
+#if __BLOCKS__
+// Fonts that are there need no download; there is nothing to download others from. The handler is not called on the main
+// thread (macOS 10.14.4 and 27.3); what it returns is whether to go on with a request, and this one is over.
+- (void) downloadFontAssetsWithCompletionHandler: (BOOL (^)(NSError *)) completionHandler {
+    UIFAssetRequestState *state = objc_getAssociatedObject(self, &fontAssetRequestStateKey);
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+        state->finished = YES;
+        if (completionHandler != nil)
+            completionHandler(state->requiresDownload
+                    ? [NSError errorWithDomain: NSCocoaErrorDomain code: NSFeatureUnsupportedError userInfo: nil] : nil);
+        [pool release];
+    });
+}
+#endif
 
 @end
