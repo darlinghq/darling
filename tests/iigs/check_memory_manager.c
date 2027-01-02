@@ -4,6 +4,24 @@
 // The Memory Manager: its calls by the manual, and a model that makes random calls and compares every block after each.
 #include "iigs_test.h"
 
+/* QUIRK: only zero is an invalid user ID (see id_valid in iigs_memory_manager.c). */
+static void unissued_id(void)
+{
+	struct machine m = machine();
+	uint32_t handle;
+	CHECK(call(&m, 0x09, 0x100, 0, 0, 0, 0, &handle) == IIGS_MM_ID);
+	CHECK(call(&m, 0x11, 0, 0, 0, 0, 0, NULL) == IIGS_MM_ID);
+	/* A main ID of zero, which the User ID Manager never gives. */
+	CHECK(call(&m, 0x09, 0x100, 0x1200, 0, 0, 0, &handle) == 0 && handle);
+	CHECK(call(&m, 0x12, handle, 0, 0, 0, 0, NULL) == IIGS_MM_UNPURGEABLE);
+	CHECK(call(&m, 0x19, 0, handle, 0, 0, 0, NULL) == 0);
+	CHECK(call(&m, 0x0a, 0x80, 0, 0, 0, handle, NULL) == IIGS_MM_ID);
+	CHECK(call(&m, 0x0a, 0x80, 0x1300, 0, 0, handle, NULL) == 0);
+	CHECK(call(&m, 0x11, 0x1300, 0, 0, 0, 0, NULL) == 0);
+	CHECK(call(&m, 0x18, handle, 0, 0, 0, 0, NULL) == IIGS_MM_HANDLE);
+	destroy(&m);
+}
+
 /* Native code's access to the guest's memory */
 static unsigned shadowed;
 static void count_shadow(void *context, uint32_t address, uint8_t value)
@@ -44,7 +62,7 @@ static void memory_contract(void)
 	CHECK(iigs_id_status(m.mm, (uint16_t)(other ^ 0x0b00)) == 0);
 	iigs_id_delete(m.mm, (uint16_t)(other ^ 0x0500));
 	CHECK(iigs_id_status(m.mm, other) == 0x030b);
-	CHECK(iigs_mm_allocate(m.mm, 1, other, 0, 0, &(uint32_t){0}) == IIGS_MM_ID);
+	CHECK(iigs_mm_allocate(m.mm, 1, 0, 0, 0, &(uint32_t){0}) == IIGS_MM_ID);
 	/* The memory of the video pages is given to a program that names the address, and to no other. */
 	static const struct { uint32_t address, size; } special[] = {{0x012000, 0x8000}, {0xe12000, 0x8000}};
 	for (unsigned i = 0; i < 2; ++i) {
@@ -88,6 +106,32 @@ static void memory_contract(void)
 }
 
 /* The out-of-memory queue (Toolbox Reference 3, chapter 36): routines with a header of a link, a version and a mark */
+/* QUIRK: the owner's user ID at offset 6 of the handle record (see mirror in iigs_memory_manager.c). */
+static void handle_owner(void)
+{
+	struct machine m = machine();
+	const uint8_t *ram = m.memory->ram;
+	const uint16_t aux = (uint16_t)(m.id | 0x0300);
+	uint32_t handle, other, copy;
+	CHECK(call(&m, 0x09, 0x100, aux, 0, 0, 0, &handle) == 0);
+	CHECK(iigs_read(ram + handle + 6, 2) == aux);
+	/* The field read from one record is a user ID that NewHandle takes. */
+	CHECK(call(&m, 0x09, 0x100, iigs_read(ram + handle + 6, 2), 0, 0, 0, &other) == 0);
+	CHECK(iigs_read(ram + other + 6, 2) == aux);
+	/* Changing the attributes, the size or the place keeps it. */
+	CHECK(call(&m, 0x20, handle, 0, 0, 0, 0, NULL) == 0 && iigs_read(ram + handle + 6, 2) == aux);
+	CHECK(call(&m, 0x22, handle, 0, 0, 0, 0, NULL) == 0);
+	CHECK(call(&m, 0x19, 0x20000, handle, 0, 0, 0, NULL) == 0 && iigs_read(ram + handle + 6, 2) == aux);
+	CHECK(call(&m, 0x19, 0, handle, 0, 0, 0, NULL) == 0 && iigs_read(ram + handle + 6, 2) == aux);
+	/* ReAllocHandle sets the new owner. */
+	CHECK(call(&m, 0x0a, 0x80, m.id, 0, 0, handle, NULL) == 0);
+	CHECK(iigs_read(ram + handle + 6, 2) == m.id);
+	CHECK(call(&m, 0x28, 0x030000, other, 4, 0, 0, &copy) == 0 && iigs_read(ram + other + 6, 2) == aux);
+	CHECK(call(&m, 0x10, handle, 0, 0, 0, 0, NULL) == 0 && iigs_read(ram + handle + 6, 2) == 0);
+	CHECK(call(&m, 0x11, aux, 0, 0, 0, 0, NULL) == 0 && iigs_read(ram + other + 6, 2) == 0);
+	destroy(&m);
+}
+
 static void queue_contract(void)
 {
 	struct machine m = machine();
@@ -284,8 +328,10 @@ int main(int argc, char **argv)
 {
 	CHECK(argc == 2);
 	if (strcmp(argv[1], "contract") == 0) {
+		unissued_id();
 		guest_contract();
 		memory_contract();
+		handle_owner();
 		queue_contract();
 	} else if (strcmp(argv[1], "model") == 0) {
 		model(5, 1000);

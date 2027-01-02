@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Lubos Dolezel
+#include "iigs_gamepad.h"
 #include "iigs_session.h"
 
 #include <dlfcn.h>
@@ -218,7 +219,7 @@ static bool text_state(void *context, bool restore, uint32_t *token)
 static uint16_t mount_volume(void *context, const struct iigs_mount_prompt *prompt)
 {
 	enum { LINE = 12, WIDTH = 290, HEIGHT = 66, WIDE = 80 };
-	(void)context;
+	struct iigs_session *session = context;
 	const Rect places[4] = {{HEIGHT - 26, WIDTH - WIDE - 12, HEIGHT - 12, WIDTH - 12}, {HEIGHT - 26, 12, HEIGHT - 12, 12 + WIDE},
 		{8, 12, 8 + LINE, WIDTH - 12}, {8 + LINE, 12, 8 + 2 * LINE, WIDTH - 12}};
 	static const uint8_t strings[4] = {2, 3, 0, 1}, kinds[4] = {ctrlItem + btnCtrl, ctrlItem + btnCtrl, statText + itemDisable, statText + itemDisable};
@@ -233,7 +234,7 @@ static uint16_t mount_volume(void *context, const struct iigs_mount_prompt *prom
 		}
 		at[12] = kinds[i];
 		memcpy(at + 13, text, text[0] + 1u);
-		at += 14 + (text[0] | 1u);
+		at += 14 + ((text[0] + 1u) & ~1u); /* the next item begins at an even place */
 	}
 	Handle items = NewHandle(at - list);
 	if (!items)
@@ -248,6 +249,10 @@ static uint16_t mount_volume(void *context, const struct iigs_mount_prompt *prom
 	CGrafPtr old;
 	GDHandle device;
 	GetGWorld(&old, &device);
+	/* The program may have the graphics switched off, as one that shows text or is between two programs does. */
+	uint8_t video = session->hardware.new_video;
+	session->hardware.new_video |= 0xc0;
+	iigs_screen_refresh(session);
 	DialogRef dialog = NewDialog(NULL, &box, "\p", true, dBoxProc, (WindowRef)-1, false, 0, items);
 	short item = 2;
 	if (dialog) {
@@ -259,6 +264,8 @@ static uint16_t mount_volume(void *context, const struct iigs_mount_prompt *prom
 		while (item != 1 && item != 2);
 		DisposeDialog(dialog);
 	}
+	session->hardware.new_video = video;
+	iigs_screen_refresh(session);
 	SetGWorld(old, device);
 	return item == 1 ? 1 : 2;
 }
@@ -353,6 +360,11 @@ static bool open_system_disk(struct iigs_session *session, const char *program_d
 		snprintf(path, sizeof(path), "%s/Library/Classic/System Disk%s", home, folders[i]);
 		mkdir(path, 0755);
 	}
+	/* A program may look for the file that the machine boots from (GS/OS Technical Note 1). GUESS: an empty one will do. */
+	snprintf(path, sizeof(path), "%s/Library/Classic/System Disk/ProDOS", home);
+	int file = open(path, O_WRONLY | O_CREAT | O_EXCL, 0644);
+	if (file >= 0)
+		close(file);
 	snprintf(path, sizeof(path), "%s/Library/Classic/System Disk", home);
 	return !iigs_os_register_volume(session->dispatch.os, "System.Disk", path, false) || say("the system disk cannot be opened", path);
 }
@@ -469,6 +481,7 @@ bool iigs_session_start(struct iigs_session *session, const struct iigs_launch_o
 	session->hardware = (struct iigs_hardware){.context = session, .want_key = iigs_run_want_key, .unserved = iigs_requests_register,
 		.disk = iigs_run_disk};
 	iigs_hardware_install(&session->hardware, &session->memory, &session->cpu);
+	iigs_gamepad_open(&session->hardware);
 	iigs_text_clear(&session->memory);
 	iigs_end_watch(&session->memory);
 	if (!open_volume(session, options, program, sizeof(program)))
@@ -484,6 +497,7 @@ bool iigs_session_start(struct iigs_session *session, const struct iigs_launch_o
 
 void iigs_session_end(struct iigs_session *session)
 {
+	iigs_gamepad_close();
 	iigs_output_close(session->output);
 	iigs_sound_close(&session->sound);
 	iigs_audio_close(&session->audio);

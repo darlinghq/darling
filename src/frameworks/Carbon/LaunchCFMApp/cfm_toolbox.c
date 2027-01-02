@@ -41,7 +41,7 @@ const char *const cfm_toolbox_carbon_names[] = {
 	"CFStringGetPascalString", "CFRelease", "DrawDialog", "SetControlFontStyle", "PBGetFCBInfoSync", "TextWidth",
 	"GetCurrentScrap", "GetScrapFlavorSize", "GetScrapFlavorData", "PutScrapFlavor", "ClearCurrentScrap",
 	"SetHandleSize", "MemError", "TickCount",
-	"InitOpenTransportInContext", "CloseOpenTransportInContext", "OTAllocMemInContext", "OTOpenEndpointInContext", "OTCloseProvider",
+	"InitOpenTransportInContext", "CloseOpenTransportInContext", "OTAllocMemInContext", "OTOpenEndpointInContext", "OTOpenInternetServicesInContext", "OTCloseProvider",
 	"SndSoundManagerVersion", "SPBVersion", "TextOrder", "CloseDialog",
 	"GetMCInfo", "SetMCInfo", "DisposeMCInfo",
 	/* the classic-only calls of cfm_classic_calls.c (the classic layer, Classic/classic_toolbox.c, runs them) */
@@ -51,7 +51,7 @@ const char *const cfm_toolbox_carbon_names[] = {
 	"_HIWindowCalcVis", "_HIWindowCalcVisBehind", "_HIWindowPaintOne", "_HIWindowPaintBehind",
 	"GetNextEvent", "EventAvail", "DeviceLoop", "_HIClassicOSEvent", "_HIPostClassicApplicationEvent", "HideMenuBar", "ShowMenuBar", "PBHOpenSync",
 	/* the low-memory setters that are more than a store (cfm_lm.c) */
-	"SetDialogFont", "ResetAlertStage",
+	"SetDialogFont", "ResetAlertStage", "NewHandle", "ParamText", "GetParamText",
 	/* the default directory (cfm_native.c) and the calls of cfm_classic_files.h */
 	"FSPathMakeRef", "FSGetCatalogInfo", "HOpen", "HOpenDF", "HOpenRF", "HCreate", "HDelete", "HRename",
 	"HGetFInfo", "HSetFInfo", "HSetFLock", "HRstFLock", "HOpenResFile", "HCreateResFile", "DirCreate", "CatMove",
@@ -835,6 +835,14 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_open_endpoint)
 	uint32_t a[CFM_INVOKE_ARGS] = { args[0], args[1], args[2], args[3], 0 };
 
 	return carbon(env, "OTOpenEndpointPriv", "OTOpenEndpointInContext", a, result);
+}
+
+/* OTOpenInternetServicesPriv(config, oflag, err): OTOpenInternetServicesInContext of the same three and the NIL context */
+CFM_TOOLBOX_ROUTINE(cfm_tb_open_internet_services)
+{
+	uint32_t a[CFM_INVOKE_ARGS] = { args[0], args[1], args[2], 0 };
+
+	return carbon(env, "OTOpenInternetServicesPriv", "OTOpenInternetServicesInContext", a, result);
 }
 
 /* OTCloseProviderPriv(ref): OTCloseProvider, its OSStatus */

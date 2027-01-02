@@ -456,13 +456,12 @@ static void test_tight_memory(void)
 	memset(yuv, 0xa5, luma + guard + chroma + guard);
 	expect(CVPixelBufferCreateWithBytes(NULL, width, height, BGRA, rgb, width * 4, NULL, NULL, NULL, &b) == kCVReturnSuccess, "BGRA memory");
 	expect(VTPixelTransferSessionTransferImage(s, a, b) == noErr && everywhere(b, color(BGRA)), "to BGRA memory");
-	// Darling cannot make such a buffer yet.
-	if (CVPixelBufferCreateWithPlanarBytes(NULL, width, height, FULL, NULL, 0, 2, planes, widths, heights, rows, NULL, NULL, NULL, &c) == kCVReturnSuccess) {
+	// 4:2:0 in the caller's memory, in two planes with rows that are exactly as long as the pixels
+	expect(CVPixelBufferCreateWithPlanarBytes(NULL, width, height, FULL, NULL, 0, 2, planes, widths, heights, rows, NULL, NULL, NULL, &c) == kCVReturnSuccess, "4:2:0 memory");
+	if (c != NULL) {
 		expect(VTPixelTransferSessionTransferImage(s, b, c) == noErr && everywhere(c, color(FULL)), "BGRA memory to 4:2:0 memory");
 		fill(a, 0, 0, 0);
 		expect(VTPixelTransferSessionTransferImage(s, c, a) == noErr && everywhere(a, color(BGRA)), "from 4:2:0 memory");
-	} else {
-		printf("SKIP: 4:2:0 memory of the caller\n");
 	}
 	int clean = 1;
 	for (int i = 0; i < guard; i++)

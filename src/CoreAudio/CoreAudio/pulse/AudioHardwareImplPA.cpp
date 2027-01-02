@@ -131,7 +131,7 @@ OSStatus AudioHardwareImplPA::start(AudioDeviceIOProcID inProcID, AudioTimeStamp
 
 void AudioHardwareImplPA::streamFailed(uint32_t serial)
 {
-	auto matches = [serial](const std::pair<const AudioDeviceIOProcID, std::unique_ptr<AudioHardwareStream>>& entry) {
+	auto matches = [serial](const std::pair<const AudioDeviceIOProcID, std::shared_ptr<AudioHardwareStream>>& entry) {
 		return static_cast<AudioHardwareStreamPA*>(entry.second.get())->serial() == serial;
 	};
 	// Stopped by the client, or along with another stream that failed
@@ -141,10 +141,10 @@ void AudioHardwareImplPA::streamFailed(uint32_t serial)
 	// The IOProcs of a device share one IO cycle on macOS, so when it stops abnormally it stops for all of them.
 	for (auto& entry : m_streams)
 	{
-		AudioHardwareStream* stream = entry.second.release();
+		std::shared_ptr<AudioHardwareStream> stream = std::move(entry.second);
 		stream->stop();
 		if (auto l = loop())
-			l->async([stream]{ delete stream; });
+			l->async([stream]{});
 	}
 	m_streams.clear();
 
@@ -173,16 +173,14 @@ OSStatus AudioHardwareImplPA::stop(AudioDeviceIOProcID inProcID)
 			return;
 		}
 
-		AudioHardwareStream* stream = it->second.release();
+		std::shared_ptr<AudioHardwareStream> stream = std::move(it->second);
 		m_streams.erase(it);
 		stream->stop();
 
 		// An IOProc may stop itself. Keep its stream alive until the current
 		// PulseAudio callback has unwound on this serial queue.
 		if (auto l = loop())
-			l->async([stream]{ delete stream; });
-		else
-			delete stream;
+			l->async([stream]{});
 	});
 	if (result == noErr)
 		ioStateChanged();
@@ -295,7 +293,7 @@ OSStatus AudioHardwareImplPA::getPropertyData(const AudioObjectPropertyAddress* 
 				// The frames are those of the stream's rate; the property counts frames of the device's rate.
 				const UInt32 measured = m_measuredOutputLatency.load(std::memory_order_relaxed);
 				const UInt32 frames = measured ? measured
-					: AudioHardwareStreamPAOutput::queuedFrames(bufferSize() / asbd().mBytesPerFrame, asbd().mSampleRate);
+					: AudioHardwareStreamPAOutput::queuedFrames(bufferFrames(), asbd().mSampleRate);
 				const Float64 streamRate = asbd().mSampleRate, deviceRate = nominalSampleRate();
 				*static_cast<UInt32*>(outData) = (streamRate > 0 && deviceRate > 0 && streamRate != deviceRate)
 					? UInt32(frames * deviceRate / streamRate + 0.5) : frames;

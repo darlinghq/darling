@@ -4,7 +4,6 @@
 
 #include "m68k_jit_diff.h"
 #include <pthread.h>
-#include <time.h>
 
 // the modes of MOVEM, to memory and from it, as random_operand takes them
 #define STORE_MODES 0x1F4u
@@ -460,14 +459,14 @@ static void one_lane(uint32_t byte)
 	// The writer's tries and the time count from here, where this thread runs again: the writer may have made any number of
 	// tries before, with no MOVEP beside them
 	const uint32_t from = tries;
-	const time_t end = time(NULL) + 2;
+	const long end = real_seconds() + 2;
 	// until the writer has had its share of chances, for at most 2 s where it gets no processor of its own
 	do
 	{
 		wr32(R_D(7), 0xFFFF);
 		wr32(R_PC, CODE);
 		m68k_run(jit, REGS, 0);
-	} while (!lost && tries - from < 500000 && time(NULL) <= end);
+	} while (!lost && tries - from < 500000 && real_seconds() <= end);
 	stop = 1;
 	pthread_join(thread, NULL);
 	check(compiled_instructions() > count, "MOVEP ran compiled beside the writer");
@@ -518,8 +517,8 @@ static void directed_probes(void)
 			break;
 		}
 		const uint64_t count = compiled_instructions();
-		const time_t end = time(NULL) + 2;
-		for (int run = 0; run < 50000 && !lost && time(NULL) <= end; run++)
+		const long end = real_seconds() + 2;
+		for (int run = 0; run < 50000 && !lost && real_seconds() <= end; run++)
 		{
 			wr32(R_PC, CODE);
 			m68k_run(jit, REGS, 0);

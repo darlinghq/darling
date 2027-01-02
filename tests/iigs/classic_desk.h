@@ -10,6 +10,7 @@
 #include "tool_call.h"
 
 extern OSStatus _HIClassicScreenBegin(SInt16 width, SInt16 height, SInt16 scale, const char *title, const Pattern *desk, Boolean events);
+extern OSStatus _HIClassicScreenSetMode(SInt16 width, SInt16 height, SInt16 across, SInt16 down);
 extern CGError _CGSDisplaySetFramebufferMemory(CGDirectDisplayID display, void *memory, size_t size);
 extern void _HIClassicSetControlLook(SInt32 look);
 extern void _HIDialogsSetClassicProgram(Boolean classic);
@@ -48,8 +49,9 @@ static void open_screen(struct iigs_memory *memory, bool mode640)
 	_HIDialogsSetClassicProgram(true);
 	_HIMenuSetClassicAppleMenu(true);
 	CHECK(FSPathMakeRef((const UInt8 *)system, &ref, NULL) == noErr && FSOpenResourceFile(&ref, 0, NULL, fsRdPerm, &file) == noErr);
-	CHECK(iigs_system_font_install());
-	CHECK(_HIClassicScreenBegin((SInt16)desk_width, IIGS_SCREEN_ROWS, 1, "Apple IIGS", NULL, false) == noErr);
+	/* The pixels of 640 mode are half as wide as the others, as the launcher has them. */
+	CHECK(_HIClassicScreenBegin(320, IIGS_SCREEN_ROWS, 2, "Apple IIGS", NULL, false) == noErr);
+	CHECK(_HIClassicScreenSetMode((SInt16)desk_width, IIGS_SCREEN_ROWS, mode640 ? 1 : 2, 2) == noErr);
 	CHECK(_CGSDisplaySetFramebufferMemory(CGMainDisplayID(), memory->ram + IIGS_SCREEN, IIGS_SCREEN_BYTES) == kCGErrorSuccess);
 	CHECK(SetDepth(GetMainDevice(), depth, 0, 0) == noErr);
 	/* A pixel value of 640 mode has another color in every other column; the managers get the one between them. */
@@ -96,6 +98,24 @@ static inline unsigned pixel_of(int x, int y)
 	unsigned bits = desk_width == 640 ? 2 : 4, per = 8 / bits;
 	uint8_t byte = m.memory->ram[IIGS_SCREEN + (unsigned)y * IIGS_SCREEN_ROW + (unsigned)x / per];
 	return byte >> (8 - bits - bits * ((unsigned)x % per)) & ((1u << bits) - 1);
+}
+
+/* The rectangle of what is not white in a rectangle of the screen; empty when all of it is */
+static inline Rect ink_bounds(Rect rect)
+{
+	const unsigned white = desk_width == 640 ? 3 : 15;
+	Rect box = {rect.bottom, rect.right, rect.top, rect.left};
+	bool any = false;
+	for (short v = rect.top; v < rect.bottom; ++v)
+		for (short h = rect.left; h < rect.right; ++h)
+			if (pixel_of(h, v) != white) {
+				any = true;
+				box.top = v < box.top ? v : box.top;
+				box.bottom = v + 1 > box.bottom ? (short)(v + 1) : box.bottom;
+				box.left = h < box.left ? h : box.left;
+				box.right = h + 1 > box.right ? (short)(h + 1) : box.right;
+			}
+	return any ? box : (Rect){0, 0, 0, 0};
 }
 
 static inline uint32_t get_long(uint32_t address)

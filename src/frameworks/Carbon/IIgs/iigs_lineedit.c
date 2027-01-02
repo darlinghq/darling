@@ -88,6 +88,15 @@ static bool start(struct session *session, struct iigs_managers *managers, struc
 	session->old_file = iigs_text_use(managers->qd, &session->draw);
 	TEHandle text = line->text;
 	(**text).inPort = GetQDGlobalsThePort();
+	/* The record has a font and metrics of its own, those of the port that was current when it was made; they are the IIgs port's. */
+	CGrafPtr port = GetQDGlobalsThePort();
+	FontInfo info;
+	GetFontInfo(&info);
+	(**text).txFont = GetPortTextFont(port);
+	(**text).txFace = GetPortTextFace(port);
+	(**text).txSize = GetPortTextSize(port);
+	(**text).fontAscent = info.ascent + info.leading;
+	(**text).lineHeight = info.ascent + info.descent + info.leading;
 	session->password = (iigs_read(record + EDIT_MAX, 2) & PASSWORD_BIT) != 0;
 	session->length = text_of(session, record, session->real);
 	memcpy(shown, session->real, sizeof(shown));

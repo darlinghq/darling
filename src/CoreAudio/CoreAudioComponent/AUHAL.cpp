@@ -299,8 +299,7 @@ static CAStreamBasicDescription floatFormat(const CAStreamBasicDescription& clie
 }
 
 // The device handles interleaved data only and PulseAudio converts rate, channels and sample
-// type, so it runs directly in the client's format. Keeps the device's IO cycle length,
-// as the device stores its buffer size in bytes.
+// type, so it runs directly in the client's format.
 static OSStatus setDeviceFormat(AudioDeviceID device, bool isInput, const CAStreamBasicDescription& desc)
 {
 	AudioStreamBasicDescription hardware = desc;
@@ -308,15 +307,7 @@ static OSStatus setDeviceFormat(AudioDeviceID device, bool isInput, const CAStre
 	hardware.mBytesPerFrame = hardware.mChannelsPerFrame * hardware.mBitsPerChannel / 8;
 	hardware.mBytesPerPacket = hardware.mBytesPerFrame;
 
-	AudioObjectPropertyAddress address = { kAudioDevicePropertyBufferFrameSize,
-		isInput ? kAudioObjectPropertyScopeInput : kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMaster };
-	UInt32 frames = 0, size = sizeof(frames);
-	const bool haveFrames = AudioObjectGetPropertyData(device, &address, 0, nullptr, &size, &frames) == noErr;
-
-	OSStatus status = AudioDeviceSetProperty(device, nullptr, 0, isInput, kAudioDevicePropertyStreamFormat, sizeof(hardware), &hardware);
-	if (status == noErr && haveFrames)
-		AudioObjectSetPropertyData(device, &address, 0, nullptr, sizeof(frames), &frames);
-	return status;
+	return AudioDeviceSetProperty(device, nullptr, 0, isInput, kAudioDevicePropertyStreamFormat, sizeof(hardware), &hardware);
 }
 
 OSStatus AUHAL::Start()

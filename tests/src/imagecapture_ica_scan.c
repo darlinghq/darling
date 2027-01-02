@@ -3,12 +3,13 @@
 // Scanning through the ICA C API of Carbon's ImageCapture: the constants, the device list and its dictionaries,
 // calls with objects and sessions that do not exist, completion routines and notifications on the main run loop,
 // parameters, a scan to bands and one to a file.
-// Scanning needs a scanner; SANE's "test" backend will do (SANE_CONFIG_DIR with a dll.conf naming only "test").
+// Needs SANE's "test" backend (sane_test_backend.h).
 //
 // cc imagecapture_ica_scan.c -framework Carbon -framework CoreFoundation -o imagecapture_ica_scan
 //
-// imagecapture_ica_scan [-n]
-//   -n  no scanner must be found (libsane or the adapter is missing)
+// imagecapture_ica_scan [--real-scanner] [-n]
+//   --real-scanner  use the first scanner there is
+//   -n              no scanner must be found (libsane or the adapter is missing)
 
 #include <Carbon/Carbon.h>
 #include <ImageCapture/ImageCapture.h>
@@ -17,6 +18,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include "sane_test_backend.h"
 
 static int failures;
 
@@ -144,7 +146,14 @@ static void start(ICAScannerSessionID session)
 
 int main(int argc, char **argv)
 {
+    int guard = sane_test_config_guard(&argc, argv);
     int none = argc > 1 && !strcmp(argv[1], "-n");
+    if (!guard && !none) {
+        guard = sane_test_device_guard();
+    }
+    if (guard) {
+        return guard;
+    }
     CHECK(CFEqual(kICADeviceTypeScanner, CFSTR("scanner")));
     CHECK(CFEqual(kICADevicesArrayKey, CFSTR("devices")));
     CHECK(CFEqual(kICANotificationTypeScannerScanDone, CFSTR("ICANotificationTypeScannerScanDone")));
@@ -184,8 +193,8 @@ int main(int argc, char **argv)
         if (!none) {
             printf("no scanner: skipping the scans\n");
         }
-        printf("%s\n", failures ? "FAILED" : "PASSED");
-        return failures != 0;
+        printf("%s\n", failures ? "FAILED" : none ? "PASSED" : "SKIPPED");
+        return failures ? 1 : none ? 0 : SANE_TEST_SKIP;
     }
     CHECK(CFEqual(CFDictionaryGetValue(device, kICADeviceTypeKey), kICADeviceTypeScanner));
     CHECK(CFDictionaryGetValue(device, kICAObjectNameKey));

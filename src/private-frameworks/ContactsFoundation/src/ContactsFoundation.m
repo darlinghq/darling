@@ -131,6 +131,46 @@ CONTACTSFOUNDATION_EXPORT NSString * const kDACardDAVAccountAltDSID = @"DACardDA
 CONTACTSFOUNDATION_EXPORT NSString * const kDACardDAVAccountAppleID = @"DACardDAVAccountAppleID";
 CONTACTSFOUNDATION_EXPORT NSString * const kDACardDAVAccountDSID = @"DACardDAVAccountDSID";
 
+// GUESS: only the selectors are known. The blocks are not checked for nil; _cn_map: puts NSNull for a nil result.
+@implementation NSArray (ContactsFoundation)
+
+- (void)_cn_each:(void (^)(id object))block {
+	for (id object in self) {
+		block(object);
+	}
+}
+
+- (NSArray *)_cn_map:(id (^)(id object))transform {
+	NSMutableArray *result = [NSMutableArray array];
+	for (id object in self) {
+		[result addObject:transform(object) ?: [NSNull null]];
+	}
+	return result;
+}
+
+- (NSArray *)_cn_compactMap:(id (^)(id object))transform {
+	NSMutableArray *result = [NSMutableArray array];
+	for (id object in self) {
+		id mapped = transform(object);
+		if (mapped != nil) {
+			[result addObject:mapped];
+		}
+	}
+	return result;
+}
+
+- (NSArray *)_cn_filter:(BOOL (^)(id object))test {
+	NSMutableArray *result = [NSMutableArray array];
+	for (id object in self) {
+		if (test(object)) {
+			[result addObject:object];
+		}
+	}
+	return result;
+}
+
+@end
+
 /* GUESS: functions. Rung 4 shows only that they are on executable pages; signatures and results are unknown. */
 #define CONTACTSFOUNDATION_STUB_FN(fn) CONTACTSFOUNDATION_EXPORT void *fn(void) { return NULL; }
 CONTACTSFOUNDATION_STUB_FN(CNAggregateComparator)
@@ -294,8 +334,7 @@ static inline void ContactsFoundationForwardInvocation(id receiver, NSInvocation
 	errno = saved_errno;
 }
 
-#define CONTACTSFOUNDATION_FWD_CLASS(Cls) \
-	CONTACTSFOUNDATION_EXPORT @implementation Cls \
+#define CONTACTSFOUNDATION_FWD_METHODS \
 	+ (NSMethodSignature *)methodSignatureForSelector:(SEL)s { \
 		NSMethodSignature *sig = [super methodSignatureForSelector:s]; \
 		return sig ? sig : DarlingStubMethodSignature(s); \
@@ -305,7 +344,11 @@ static inline void ContactsFoundationForwardInvocation(id receiver, NSInvocation
 		NSMethodSignature *sig = [super methodSignatureForSelector:s]; \
 		return sig ? sig : DarlingStubMethodSignature(s); \
 	} \
-	- (void)forwardInvocation:(NSInvocation *)inv { ContactsFoundationForwardInvocation(self, inv); } \
+	- (void)forwardInvocation:(NSInvocation *)inv { ContactsFoundationForwardInvocation(self, inv); }
+
+#define CONTACTSFOUNDATION_FWD_CLASS(Cls) \
+	CONTACTSFOUNDATION_EXPORT @implementation Cls \
+	CONTACTSFOUNDATION_FWD_METHODS \
 	@end
 
 CONTACTSFOUNDATION_FWD_CLASS(CNACAccountProvider)
@@ -591,7 +634,53 @@ CONTACTSFOUNDATION_EXPORT @implementation CNWeakProxy
 }
 - (void)forwardInvocation:(NSInvocation *)inv { ContactsFoundationForwardInvocation(self, inv); }
 @end
-CONTACTSFOUNDATION_FWD_CLASS(CNWrappedDictionary)
+/* GUESS: from the class name, an immutable dictionary that keeps its contents in another one, for subclasses to derive from. */
+CONTACTSFOUNDATION_EXPORT @implementation CNWrappedDictionary {
+	NSDictionary *_dictionary;
+}
+CONTACTSFOUNDATION_FWD_METHODS
+
+- (instancetype)initWithObjects:(const id [])objects forKeys:(const id<NSCopying> [])keys count:(NSUInteger)count
+{
+	if ((self = [super init])) {
+		_dictionary = [[NSDictionary alloc] initWithObjects:objects forKeys:keys count:count];
+		if (_dictionary == nil) {
+			[self release];
+			return nil;
+		}
+	}
+	return self;
+}
+
+- (instancetype)init
+{
+	if ((self = [super init])) {
+		_dictionary = [[NSDictionary alloc] init];
+	}
+	return self;
+}
+
+- (void)dealloc
+{
+	[_dictionary release];
+	[super dealloc];
+}
+
+- (NSUInteger)count
+{
+	return [_dictionary count];
+}
+
+- (id)objectForKey:(id)key
+{
+	return [_dictionary objectForKey:key];
+}
+
+- (NSEnumerator *)keyEnumerator
+{
+	return [_dictionary keyEnumerator];
+}
+@end
 CONTACTSFOUNDATION_FWD_CLASS(CNWrappingCancelableToken)
 CONTACTSFOUNDATION_FWD_CLASS(SynchronousQueueSchedulerCancelationToken)
 CONTACTSFOUNDATION_FWD_CLASS(_CNACAccountStaticProvider)
@@ -658,3 +747,4 @@ CONTACTSFOUNDATION_FWD_CLASS(CNManualObservable)
 CONTACTSFOUNDATION_FWD_CLASS(CNMapObservable)
 
 #undef CONTACTSFOUNDATION_FWD_CLASS
+#undef CONTACTSFOUNDATION_FWD_METHODS

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Lubos Dolezel
-#include "iigs_managers.h"
+#include "iigs_edit.h"
+#include "iigs_lists.h"
 
 void iigs_managers_create(struct iigs_managers *managers, struct iigs_qd *qd)
 {
@@ -12,7 +13,9 @@ void iigs_managers_destroy(struct iigs_managers *managers)
 	managers->dispatch = NULL; /* No call is active any more. */
 	iigs_menus_close(managers);
 	iigs_controls_close(managers);
+	iigs_lists_close(managers);
 	iigs_lines_close(managers);
+	iigs_edits_close(managers);
 	iigs_windows_close(managers);
 	iigs_events_close(managers);
 	iigs_fonts_close(managers);
@@ -48,6 +51,11 @@ extern void _HIClassicScreenAcceptBlock(void);
 
 struct iigs_managers *iigs_managers_enter(struct iigs_invocation *call)
 {
+	/* The managers of Darling write with the system font of the Font Manager, which has to be that of the IIGS: programs lay out their
+	   controls and windows for a font of 8 lines. */
+	static bool font_installed;
+	if (!font_installed)
+		font_installed = iigs_system_font_install();
 	_HIClassicScreenAcceptBlock();
 	iigs_windows_background(call->context);
 	return call->context;

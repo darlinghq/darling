@@ -17,7 +17,8 @@ merges = collections.Counter()
 with open(build / "build.ninja", errors="surrogateescape") as ninja:
     for line in ninja:
         if "merge-slice.cmake" in line:
-            merges.update(re.findall(r"-DFAT=([^\s\"']+)", line))
+            # a path with a space is quoted as a whole: "-DFAT=..."
+            merges.update(a or b for a, b in re.findall(r'"-DFAT=([^"]+)"|-DFAT=([^\s"\']+)', line))
 
 missing = [fat for fat in fats if merges[fat] < 2]
 for fat in missing:

@@ -209,7 +209,7 @@ static short button_width(struct iigs_managers *managers, uint32_t window, const
 		TextFont(0); /* the system font */
 		TextSize(0);
 		for (uint16_t i = 0; i < alert->count; ++i) {
-			const short width = (short)(StringWidth(alert->titles[i]) + 16);
+			const short width = (short)(StringWidth(alert->titles[i]) + (_HIClassicScreenPixelsAcross() > 1 ? 24 : 16));
 			widest = width > widest ? width : widest;
 		}
 		TextFont(font);

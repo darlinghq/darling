@@ -18,16 +18,32 @@
 */
 
 #import "SPAppDelegate.h"
-#import "SPWindowController.h"
+#import "SPRelaunch.h"
 #import <PreferencePanes/PreferencePanes.h>
 
 static NSString * const kURLScheme = @"x-apple.systempreferences";
 
-@implementation SPAppDelegate {
-    SPPaneCatalog *_catalog;
-    SPWindowController *_controller;
-    NSMenu *_viewMenu, *_helpMenu;
-    BOOL _opened;     // something was asked for (a document or URL) since launch
+@interface SPAppDelegate ()
+- (void)buildMenus;
+- (void)rebuildViewMenu;
+- (void)rebuildHelpMenu:(NSArray *)items;
+@end
+
+@implementation SPAppDelegate
+
+- (void)dealloc
+{
+    [_controller setDelegate:nil];
+    [_controller release];
+    [_catalog release];
+    for (NSMenuItem *item in [_viewMenu itemArray])
+        [item setTarget:nil];
+    for (NSMenuItem *item in [_helpMenu itemArray])
+        [item setTarget:nil];
+    [_viewMenu release];
+    [_helpMenu release];
+    [_relaunchArguments release];
+    [super dealloc];
 }
 
 - (void)applicationWillFinishLaunching:(NSNotification *)notification
@@ -35,25 +51,46 @@ static NSString * const kURLScheme = @"x-apple.systempreferences";
     NSString *groups = [[NSBundle mainBundle] pathForResource:@"NSPrefPaneGroups" ofType:@"plist"];
     _catalog = [[SPPaneCatalog alloc] initWithSearchDirectories:[SPPaneCatalog defaultSearchDirectories] groupsPath:groups];
     _controller = [[SPWindowController alloc] initWithCatalog:_catalog];
-    __weak SPAppDelegate *weakSelf = self;
-    _controller.helpItemsChanged = ^(NSArray<NSDictionary *> *items) {
-        [weakSelf rebuildHelpMenu:items];
-    };
+    [_controller setDelegate:self];
+    NSArray *arguments = [[NSProcessInfo processInfo] arguments];
+    if ([arguments count] == 5 && [[arguments objectAtIndex:1] isEqualToString:SPRelaunchArgument])
+        _relaunchArguments = [arguments copy];
     [self buildMenus];
 }
 
 - (void)applicationDidFinishLaunching:(NSNotification *)notification
 {
-    // what the launch itself asked for arrives around now; without any, the last pane is shown
-    dispatch_async(dispatch_get_main_queue(), ^{
-        if (!self->_opened) {
-            NSString *last = [[NSUserDefaults standardUserDefaults] stringForKey:@"LastSelectedPane"];
-            SPPane *pane = [self->_catalog paneWithIdentifier:last];
-            if (pane != nil)
-                [self->_controller showPane:pane];
+    // Allow the launch's document or URL events to arrive before restoring the last pane.
+    [self performSelector:@selector(finishOpening) withObject:nil afterDelay:0];
+}
+
+- (void)finishOpening
+{
+    if (_relaunchArguments != nil) {
+        NSString *path = [_relaunchArguments objectAtIndex:2];
+        NSString *anchor = [[_relaunchArguments objectAtIndex:3] stringByRemovingPercentEncoding];
+        SPPane *pane = nil;
+        if ([path isAbsolutePath] && [[path pathExtension] isEqualToString:@"prefPane"]) {
+            pane = [_catalog paneAtPath:path];
+            if (pane != nil && ![pane.path isEqualToString:path]) {
+                // A catalog entry can share the identifier of the requested file.
+                pane = [[[SPPane alloc] initWithPath:path] autorelease];
+            }
         }
-        [self->_controller showWindow];
-    });
+        NSPoint topLeft = NSPointFromString([_relaunchArguments objectAtIndex:4]);
+        [_controller showRelaunchedPane:pane anchor:anchor];
+        // The new window takes the place of the one the user saw. It is moved once it is on screen,
+        // when its frame includes everything the window system adds to it.
+        [_controller showWindow];
+        [[_controller window] setFrameTopLeftPoint:topLeft];
+        [_relaunchArguments release];
+        _relaunchArguments = nil;
+        _opened = YES;
+    } else if (!_opened) {
+        NSString *last = [[NSUserDefaults standardUserDefaults] stringForKey:@"LastSelectedPane"];
+        [_controller restorePane:[_catalog paneWithIdentifier:last]];
+    }
+    [_controller showWindow];
 }
 
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)sender
@@ -69,23 +106,7 @@ static NSString * const kURLScheme = @"x-apple.systempreferences";
 
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender
 {
-    // the shown pane is asked first; it may answer later
-    __block BOOL answered = NO, asynchronous = NO;
-    __block NSApplicationTerminateReply reply = NSTerminateCancel;
-    [_controller requestLeavingCurrentPane:^(BOOL proceed) {
-        if (proceed)
-            [self->_controller leaveCurrentPane];
-        if (asynchronous)
-            [NSApp replyToApplicationShouldTerminate:proceed];
-        else {
-            answered = YES;
-            reply = proceed ? NSTerminateNow : NSTerminateCancel;
-        }
-    }];
-    if (answered)
-        return reply;
-    asynchronous = YES;
-    return NSTerminateLater;
+    return [_controller requestApplicationTermination];
 }
 
 #pragma mark Opening documents and URLs
@@ -118,8 +139,10 @@ static NSString *PaneIdentifierOfURL(NSURL *url)
     return [rest stringByRemovingPercentEncoding];
 }
 
-- (void)application:(NSApplication *)application openURLs:(NSArray<NSURL *> *)urls
+- (void)application:(NSApplication *)application openURLs:(NSArray *)urls
 {
+    if (_relaunchArguments != nil)
+        return;
     for (NSURL *url in urls) {
         SPPane *pane = nil;
         NSString *anchor = nil;
@@ -127,8 +150,7 @@ static NSString *PaneIdentifierOfURL(NSURL *url)
             NSString *path = [[url URLByStandardizingPath] path];
             if (![[path pathExtension] isEqualToString:@"prefPane"])
                 continue;
-            pane = [_catalog paneByAddingBundleAtPath:path];
-            [self rebuildViewMenu];
+            pane = [_catalog paneAtPath:path];
         } else if ([[[url scheme] lowercaseString] isEqualToString:kURLScheme]) {
             NSString *identifier = PaneIdentifierOfURL(url);
             if ([identifier length] == 0) {
@@ -170,6 +192,7 @@ static NSString *PaneIdentifierOfURL(NSURL *url)
     [app addItem:[NSMenuItem separatorItem]];
     [self addItemTo:app title:NSLocalizedString(@"Quit System Preferences", nil) action:@selector(terminate:) key:@"q"];
     [appItem setSubmenu:app];
+    [app release];
 
     NSMenuItem *editItem = [bar addItemWithTitle:NSLocalizedString(@"Edit", nil) action:NULL keyEquivalent:@""];
     NSMenu *edit = [[NSMenu alloc] initWithTitle:NSLocalizedString(@"Edit", nil)];
@@ -179,8 +202,10 @@ static NSString *PaneIdentifierOfURL(NSURL *url)
     [self addItemTo:edit title:NSLocalizedString(@"Cut", nil) action:@selector(cut:) key:@"x"];
     [self addItemTo:edit title:NSLocalizedString(@"Copy", nil) action:@selector(copy:) key:@"c"];
     [self addItemTo:edit title:NSLocalizedString(@"Paste", nil) action:@selector(paste:) key:@"v"];
+    [self addItemTo:edit title:NSLocalizedString(@"Delete", nil) action:@selector(delete:) key:@""];
     [self addItemTo:edit title:NSLocalizedString(@"Select All", nil) action:@selector(selectAll:) key:@"a"];
     [editItem setSubmenu:edit];
+    [edit release];
 
     NSMenuItem *viewItem = [bar addItemWithTitle:NSLocalizedString(@"View", nil) action:NULL keyEquivalent:@""];
     _viewMenu = [[NSMenu alloc] initWithTitle:NSLocalizedString(@"View", nil)];
@@ -193,6 +218,7 @@ static NSString *PaneIdentifierOfURL(NSURL *url)
     [self addItemTo:window title:NSLocalizedString(@"Close", nil) action:@selector(performClose:) key:@"w"];
     [windowItem setSubmenu:window];
     [NSApp setWindowsMenu:window];
+    [window release];
 
     NSMenuItem *helpItem = [bar addItemWithTitle:NSLocalizedString(@"Help", nil) action:NULL keyEquivalent:@""];
     _helpMenu = [[NSMenu alloc] initWithTitle:NSLocalizedString(@"Help", nil)];
@@ -201,6 +227,7 @@ static NSString *PaneIdentifierOfURL(NSURL *url)
     [self rebuildHelpMenu:nil];
 
     [NSApp setMainMenu:bar];
+    [bar release];
 }
 
 - (void)rebuildViewMenu
@@ -209,9 +236,7 @@ static NSString *PaneIdentifierOfURL(NSURL *url)
     NSMenuItem *showAll = [_viewMenu addItemWithTitle:NSLocalizedString(@"Show All Preferences", nil) action:@selector(showAllPreferences:) keyEquivalent:@"l"];
     [showAll setTarget:self];
     [_viewMenu addItem:[NSMenuItem separatorItem]];
-    NSArray *panes = [[_catalog allPanes] sortedArrayUsingComparator:^NSComparisonResult(SPPane *a, SPPane *b) {
-        return [a.label localizedCaseInsensitiveCompare:b.label];
-    }];
+    NSArray *panes = [[_catalog allPanes] sortedArrayUsingSelector:@selector(compareLabel:)];
     for (SPPane *pane in panes) {
         NSMenuItem *item = [_viewMenu addItemWithTitle:pane.label action:@selector(showPaneFromMenu:) keyEquivalent:@""];
         [item setTarget:self];
@@ -219,11 +244,21 @@ static NSString *PaneIdentifierOfURL(NSURL *url)
     }
 }
 
-- (void)rebuildHelpMenu:(NSArray<NSDictionary *> *)items
+- (void)preferencesWindowDidAddPane:(SPWindowController *)controller
+{
+    [self rebuildViewMenu];
+}
+
+- (void)preferencesWindow:(SPWindowController *)controller helpItemsChanged:(NSArray *)items
+{
+    [self rebuildHelpMenu:items];
+}
+
+- (void)rebuildHelpMenu:(NSArray *)items
 {
     [_helpMenu removeAllItems];
     for (NSDictionary *entry in items) {
-        NSString *title = entry[NSPrefPaneHelpMenuTitleKey], *anchor = entry[NSPrefPaneHelpMenuAnchorKey];
+        NSString *title = [entry objectForKey:NSPrefPaneHelpMenuTitleKey], *anchor = [entry objectForKey:NSPrefPaneHelpMenuAnchorKey];
         if (![title isKindOfClass:[NSString class]] || ![anchor isKindOfClass:[NSString class]])
             continue;
         NSMenuItem *item = [_helpMenu addItemWithTitle:title action:@selector(openHelpAnchorFromMenu:) keyEquivalent:@""];

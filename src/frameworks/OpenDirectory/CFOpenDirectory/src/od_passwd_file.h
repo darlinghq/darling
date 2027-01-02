@@ -59,4 +59,12 @@ struct odpw_changes
 int odpw_update_user(const char* path, enum odpw_format format, const char* name,
 		const struct odpw_changes* changes, bool* found);
 
+// The same for the members of an entry of a group(5) style file (name:passwd:gid:members), which
+// are names separated by ','.
+int odpw_update_group(const char* path, const char* name, const char* members, bool* found);
+
+// Calls entry for each well-formed entry of any of these files with its name and its number (the
+// uid, or the gid of a group) as they are written. Returns 0 or an errno value.
+int odpw_enumerate(const char* path, void (*entry)(const char* name, const char* number, void* context), void* context);
+
 #endif

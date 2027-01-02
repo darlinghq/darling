@@ -43,6 +43,8 @@ int main(void)
 	answers(gestaltLogicalPageSize, 0x1000);
 	answers(gestaltAddressingModeAttr, 7);
 	answers(gestaltAppearanceVersion, 0x300);
+	answers('ascr', 1);	// gestaltAppleScriptAttr: AppleScript is present
+	answers('ascv', 0x01100270);	// gestaltAppleScriptVersion
 	answers(gestaltCFMAttr, 1);
 	answers(gestaltDisplayMgrAttr, 0x99);
 	answers(gestaltDisplayMgrVers, 0x40000);

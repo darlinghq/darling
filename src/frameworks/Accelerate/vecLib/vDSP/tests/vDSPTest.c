@@ -1082,9 +1082,11 @@ int main(void)
 	testFFT(12, 8, 1);
 	testFFT(10, 10, 3);
 
-	if (vDSP_create_fftsetup(4, kFFTRadix3))
+	FFTSetup invalid = vDSP_create_fftsetup(4, (FFTRadix)-1);
+	if (invalid)
 	{
-		printf("FAIL: radix 3 should be refused\n");
+		printf("FAIL: unknown radix should be refused\n");
+		vDSP_destroy_fftsetup(invalid);
 		g_failures++;
 	}
 	vDSP_destroy_fftsetup(NULL);

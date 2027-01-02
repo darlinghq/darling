@@ -13,7 +13,9 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
 - `cfm_libmap.c` (which Darling images back which CFM library name, GUESS L6 and L13): the library names are the
   ones in the container data of the sample files (`pefimports`, #3204) and in public documentation of the
   classic libraries (the Mac OS 9 split of InterfaceLib); the images and their install names are Darling's own
-  CMake files (`darling_ppc_library`, `darling_ppc_framework`); the walk follows `dlsym(3)`. No binary was read.
+  CMake files (`darling_ppc_library`, `darling_ppc_framework`); the walk follows `dlsym(3)`. The libraries of a single manager
+  (`AppleScriptLib` to `SpeechRecognitionLib`, GUESS L15) and their functions are the ones that the availability comments of the public
+  10.4 headers name. No binary was read.
 - `cfm_launch.c`: chapter 1, "Preparing a Closure" and "Main Symbol" (an application must define a main
   symbol); the 68K refusal follows from "no 68K emulator", not from a document.
 - `cfm_m68k.c` and `cfm_m68k_marshal.c` (tasks C2 and C4, calling CFM-68K routines and dispatching imported stubs on the 68k engine):
@@ -152,6 +154,8 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
   Initialization, shutdown, Start Manager, ADB, Segment Loader and utility calls, DriverServicesLib, NameRegistryLib, PCILib): Inside
   Macintosh (Interapplication Communication, Devices, Files, Operating System Utilities), "Designing PCI Cards and Drivers for Power
   Macintosh Computers" and the result codes of `MacErrors.h`; GUESS PA1 to PA4. No binary was read or disassembled.
+- `cfm_c_forms.c` (the C forms of InterfaceLib's calls): the declarations in the public Universal Interfaces (the headers of
+  the QuickTime SDK); GUESS T30. No binary was read or disassembled.
 - Exp1to3 and Exp1to6 of the Sound Manager (CarbonSound, `src/SoundCompression.cpp`), which an InterfaceLib import reaches through the
   CarbonSound image of the group (cfm_libmap.c, no bridge routine is needed: the arguments are words and pointers, and PowerPC code
   calls them as a PowerPC Mach-O function): Inside Macintosh: Sound, "Sound Manager Reference" (the routines, their parameters and

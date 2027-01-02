@@ -6,6 +6,12 @@ set(DYLIB_CURRENT_VERSION "671.250.4")
 
 add_darling_library(vDSP SHARED
 	src/vDSP.c
+	src/vector_windows.c
+	src/matrix.c
+	src/vector_misc.c
+	src/complex_vectors.c
+	src/integers.c
+	src/vector.c
 	src/extrema.c
 	src/arith.c
 	src/reduce.c
@@ -31,4 +37,4 @@ InstallSymlink(
 )
 
 accelerate_ppc_dylib(vDSP
-	SOURCES src/vDSP.c src/extrema.c src/arith.c src/reduce.c src/conv.c src/biquad.c src/biquadm.c src/convert.c src/fft.c src/vDSP_legacy.c)
+	SOURCES src/vDSP.c src/vector_windows.c src/matrix.c src/vector_misc.c src/complex_vectors.c src/integers.c src/vector.c src/extrema.c src/arith.c src/reduce.c src/conv.c src/biquad.c src/biquadm.c src/convert.c src/fft.c src/vDSP_legacy.c)

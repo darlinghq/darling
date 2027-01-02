@@ -148,6 +148,10 @@ void iigs_screen_picture(const struct iigs_memory *memory, uint32_t *pixels, siz
 
 /* Four bits for each pixel in 320 mode and two in 640 mode, from a word of the image, which is in memory with its low byte first */
 void iigs_word_pattern(uint8_t *bytes, uint16_t color);
+void iigs_draw_word_pattern(struct iigs_draw *draw, uint16_t pattern);
+void iigs_port_word(struct iigs_qd *qd, unsigned offset, uint16_t value);
+uint16_t iigs_icon_size(struct iigs_memory *, uint32_t, uint32_t, unsigned *, unsigned *);
+uint16_t iigs_draw_icon(struct iigs_invocation *, uint32_t, uint32_t, unsigned, Point);
 /* SpecialRect of QuickDraw II Auxiliary */
 uint16_t iigs_filled_frame(struct iigs_invocation *call, struct iigs_qd *qd);
 
@@ -156,6 +160,9 @@ enum { IIGS_SYSTEM_FAMILY = 0xfffe, IIGS_SYSTEM_SIZE = 8 };
 
 /* Text (iigs_text.c) */
 uint16_t iigs_text_draw(struct iigs_qd *qd, const uint8_t *text, uint32_t length);
+uint16_t iigs_text_draw_shaded(struct iigs_qd *qd, const uint8_t *text, uint32_t length, const Rect *clip, bool dim);
+uint16_t iigs_text_draw_clipped(struct iigs_qd *qd, const uint8_t *text, uint32_t length, const Rect *clip);
+bool iigs_text_metrics(struct iigs_qd *qd, uint16_t widths[256], uint16_t *ascent, uint16_t *descent);
 uint16_t iigs_text_width(struct iigs_qd *qd, const uint8_t *text, uint32_t length, int16_t *width);
 uint16_t iigs_text_bounds(struct iigs_qd *qd, const uint8_t *text, uint32_t length, Rect *bounds);
 uint16_t iigs_text_info(struct iigs_qd *qd, int16_t info[4]);
@@ -170,6 +177,8 @@ uint16_t iigs_system_font(struct iigs_qd *qd, uint32_t *handle);
  * the font that the program draws with.
  */
 bool iigs_system_font_install(void);
+/* The width of a Pascal string in the plain system font, whatever the current port has; 0 without memory */
+short iigs_system_width(const uint8_t *string);
 void iigs_system_font_dispose(struct iigs_qd *qd);
 /* Darling's font of the family number, plain, as a font of the guest in a new block */
 uint16_t iigs_make_font(struct iigs_qd *qd, uint16_t family, uint8_t size, uint16_t owner, uint32_t *handle);

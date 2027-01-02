@@ -52,6 +52,26 @@ static CFStringRef standard_family(short familyID)
 	}
 }
 
+// QUIRK: Geneva (family 3) and Monaco (family 4) have no bold face, so QuickDraw makes their bold itself (synthetic_bold()),
+// also where the font that stands in for them has a bold face. Evidence: black-box observation on Mac OS X 10.14.4 (i386,
+// tier 2): FMGetFontFromFontFamilyInstance() gives the plain face for bold, and bold text is one pixel a character wider.
+// Test: tests/src/qd_text_synthetic_bold.c (quirk_geneva_and_monaco)
+static Boolean family_has_no_bold_face(short familyID)
+{
+	return familyID == 3 || familyID == 4;
+}
+
+// The face of the font with these traits, or NULL when the family has none
+static CTFontRef copy_with_traits(CTFontRef font, CTFontSymbolicTraits traits)
+{
+	CTFontRef styled = CTFontCreateCopyWithSymbolicTraits(font, 0, NULL, traits, traits);
+	if (styled && (CTFontGetSymbolicTraits(styled) & traits) != traits) {
+		CFRelease(styled);
+		styled = NULL;
+	}
+	return styled;
+}
+
 // The font of a family number, size (0: 12 points) and style (bold and italic); *styleOut, when not NULL, gets the
 // styles of the face that the font has (bold and italic: those whose font exists)
 static CTFontRef create_font_uncached(short familyID, short pointSize, Style face, Style *styleOut)
@@ -79,15 +99,20 @@ static CTFontRef create_font_uncached(short familyID, short pointSize, Style fac
 	if (!font)
 		font = CTFontCreateWithName(CFSTR("Helvetica"), size, NULL);
 	CTFontSymbolicTraits traits = 0;
-	if (face & kQDBold) traits |= kCTFontBoldTrait;
+	if (face & kQDBold && !family_has_no_bold_face(familyID)) traits |= kCTFontBoldTrait;
 	if (face & kQDItalic) traits |= kCTFontItalicTrait;
 	if (font && traits) {
-		CTFontRef styled = CTFontCreateCopyWithSymbolicTraits(font, 0, NULL, traits, traits);
+		CTFontRef styled = copy_with_traits(font, traits);
+		// a family with an italic face but no bold italic one keeps the italic
+		if (!styled && traits == (kCTFontBoldTrait | kCTFontItalicTrait)) {
+			traits = kCTFontItalicTrait;
+			styled = copy_with_traits(font, traits);
+		}
 		if (styled) {
 			CFRelease(font);
 			font = styled;
 			if (styleOut)
-				*styleOut = face & (kQDBold | kQDItalic);
+				*styleOut = (Style) ((traits & kCTFontBoldTrait ? kQDBold : 0) | (traits & kCTFontItalicTrait ? kQDItalic : 0));
 		}
 	}
 	return font;
@@ -155,6 +180,22 @@ OSErr FlushFonts(void)
 static CTFontRef create_font(const struct QDPort *p)
 {
 	return create_font_for(p->txFont, p->txSize, p->txFace, NULL);
+}
+
+// Whether the port's text is bold and its outline font has no bold face. QuickDraw then makes the bold itself: each glyph is
+// drawn a second time one pixel to the right and each character is a pixel wider, at any size and also with fractional widths
+// (Inside Macintosh: Text, "Font Manager", the bold style of a font that has none). Measured on Mac OS X 10.14.4 (i386):
+// StringWidth, GetFontInfo's widMax and the pixels. Test: tests/src/qd_text_synthetic_bold.c
+static Boolean synthetic_bold(const struct QDPort *p)
+{
+	if (!(p->txFace & kQDBold))
+		return false;
+	Style provided = 0;
+	CTFontRef font = create_font_for(p->txFont, p->txSize, p->txFace, &provided);
+	if (!font)
+		return false;
+	CFRelease(font);
+	return !(provided & kQDBold);
 }
 
 // The attribute of the characters that take no room and draw nothing. A font has the codes 0 and 13 for the text that a program draws with
@@ -404,6 +445,7 @@ static int for_glyph_runs(const struct QDPort *p, CTLineRef line, GlyphRunSink s
 {
 	CFArrayRef runs = CTLineGetGlyphRuns(line);
 	CGFloat fixed = fixed_advance(p);
+	int bold = synthetic_bold(p) ? 1 : 0;
 	double pen = 0;
 	for (CFIndex runIndex = 0; runs && runIndex < CFArrayGetCount(runs); runIndex++) {
 		CTRunRef run = (CTRunRef) CFArrayGetValueAtIndex(runs, runIndex);
@@ -421,6 +463,8 @@ static int for_glyph_runs(const struct QDPort *p, CTLineRef line, GlyphRunSink s
 				places[i] = CGPointMake(pen, 0);
 				pen += fixed && advances[i].width > 0 ? fixed
 						: gFractionalWidths ? advances[i].width : floor(advances[i].width + 0.5);
+				if (advances[i].width > 0)
+					pen += bold;
 			}
 			if (sink)
 				sink(font, glyphs, places, count, info);
@@ -659,6 +703,12 @@ static void draw_glyph_line(const struct QDPort *p, CTLineRef line, CGContextRef
 		}
 	}
 	for_glyph_runs(p, line, draw_glyph_run, &room);
+	if (synthetic_bold(p)) {
+		CGContextSaveGState(ctx);
+		CGContextTranslateCTM(ctx, 1, 0);
+		for_glyph_runs(p, line, draw_glyph_run, &room);
+		CGContextRestoreGState(ctx);
+	}
 }
 
 // The width of one character, without extra width
@@ -708,6 +758,8 @@ static Boolean ct_text_bounds(const struct QDPort *p, const void *text, short by
 	struct Ink ink = { 0, 0, 0, 0, false };
 	for_glyph_runs(p, line, add_glyph_ink, &ink);
 	CFRelease(line);
+	if (ink.any && synthetic_bold(p))
+		ink.right += 1;
 	if (ink.any) {
 		bounds->left = coordinate(floor(ink.left));
 		bounds->right = coordinate(ceil(ink.right));
@@ -875,6 +927,7 @@ static void fill_info(const struct QDPort *p, FontInfo *info)
 	info->leading = (short) (CTFontGetLeading(font) + 0.5);
 	// (the quirk of fixed_advance())
 	info->widMax = fixed_advance(p) ? (short) fixed_advance(p) : (short) (box.size.width + 0.5);
+	info->widMax += synthetic_bold(p) ? 1 : 0;
 	CFRelease(font);
 }
 
@@ -931,9 +984,10 @@ static UInt8 metric_byte(CGFloat value)
 // Manager and every call fills in the same one. The family, size and style are those of the request, resolved as for
 // drawing (an unknown family is the application font, size 0 is 12 points). The metrics (ascent, descent, widMax,
 // leading) are the font's at the requested size, unscaled and without the styles, in pixels up to 255. curStyle has
-// the styles of the request that the font provides itself (bold and italic, when the family has such a face); the
-// other styles are not drawn by Darling's QuickDraw. The values with which QuickDraw would draw styles of its own
-// (boldPixels to shadowPixels, extra) are 0, as it draws none. There is no font resource: fontHandle is NULL. The
+// the styles of the request that the font provides itself (bold and italic, when the family has such a face) and the bold
+// that QuickDraw makes itself, for which boldPixels and extra are 1 (measured on Mac OS X 10.14.4); the other styles are
+// not drawn by Darling's QuickDraw, and the other values with which it would draw them are 0. There is no font resource:
+// fontHandle is NULL. The
 // scaling factors are those of the request (the font is scaled exactly).
 // Reference: Font Manager Reference, FMInput and FMOutput; Inside Macintosh: Text, "Font Manager".
 FMOutPtr FMSwapFont(const FMInput *inRec)
@@ -960,6 +1014,11 @@ FMOutPtr FMSwapFont(const FMInput *inRec)
 	UInt8 leading = metric_byte(CTFontGetLeading(font));
 	output.leading = (SInt8) (leading > 127 ? 127 : leading);
 	output.curStyle = (SInt8) provided;
+	if (inRec->face & kQDBold && !(provided & kQDBold)) {
+		output.curStyle |= kQDBold;
+		output.boldPixels = 1;
+		output.extra = 1;
+	}
 	CFRelease(font);
 	return &output;
 }

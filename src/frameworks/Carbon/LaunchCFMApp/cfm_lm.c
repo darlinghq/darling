@@ -8,6 +8,7 @@
 
 #include <string.h>
 
+#include "classic_be.h"
 #include "classic_toolbox.h"
 #include "classic_scrap.h"
 
@@ -154,4 +155,105 @@ CFM_TOOLBOX_ROUTINE(cfm_lm_set_GNEFilter)
 	(void)env; (void)result;
 	gne_filter = args[0];
 	return NULL;
+}
+
+/* The queue headers: the accessors answer with the address of the header, which in this process is the address of the block */
+#define LM_QUEUE(name) \
+	CFM_TOOLBOX_ROUTINE(cfm_lm_get_##name) \
+	{ \
+		const char *why; \
+		uint8_t *at = global(env, #name, 10, &why); \
+		(void)args; \
+		*result = (uint32_t)(uintptr_t)at; \
+		return why; \
+	}
+LM_QUEUE(VBLQueue)
+LM_QUEUE(DTQueue)
+LM_QUEUE(FSQHdr)
+
+/* DAStrings, the four handles to the strings of ParamText (Inside Macintosh volume I, Dialog Manager). The Dialog Manager keeps the strings
+   (GUESS T31): GetParamText and ParamText are the way to them. */
+enum { DA_STRINGS = 4, DA_TEXT = 256 };
+
+static const char *toolbox(const struct cfm_bridge_env *env, const char *name, const uint32_t args[CFM_BRIDGE_ARGS], uint32_t *result)
+{
+	struct classic_tb_env classic;
+
+	cfm_tb_classic_env(env, &classic);
+	return classic.carbon(classic.ctx, name, args, result) ? NULL : "LaunchCFMApp: Carbon has no routine for DAStrings";
+}
+
+/* Room for the four strings, and the Dialog Manager's strings in it */
+static const char *da_texts(const struct cfm_bridge_env *env, uint32_t texts[CFM_BRIDGE_ARGS])
+{
+	uint32_t at = env->tb != NULL && env->tb->scratch != NULL ? env->tb->scratch(env->tb->ctx, DA_STRINGS * DA_TEXT) : 0, ignored, i;
+
+	if (at == 0 || env->guest == NULL || env->guest(env->ctx, at, DA_STRINGS * DA_TEXT) == NULL)
+		return "LaunchCFMApp: no guest memory for DAStrings";
+	memset(texts, 0, CFM_BRIDGE_ARGS * sizeof texts[0]);
+	for (i = 0; i < DA_STRINGS; i++)
+		texts[i] = at + i * DA_TEXT;
+	return toolbox(env, "GetParamText", texts, &ignored);
+}
+
+/* The string in the handle, or NULL */
+static uint8_t *handle_text(const struct cfm_bridge_env *env, uint32_t handle, uint32_t size)
+{
+	const uint8_t *master = handle != 0 ? env->guest(env->ctx, handle, 4) : NULL;
+
+	return master != NULL && classic_get32(master) != 0 ? env->guest(env->ctx, classic_get32(master), size) : NULL;
+}
+
+/* LMGetDAStrings(whichString) */
+CFM_TOOLBOX_ROUTINE(cfm_lm_get_DAStrings)
+{
+	uint32_t texts[CFM_BRIDGE_ARGS], a[CFM_BRIDGE_ARGS] = { 0 }, which = args[0] & 0xFFFFu, handle, size, ignored;
+	const char *why;
+	uint8_t *slots = global(env, "DAStrings", 4 * DA_STRINGS, &why), *to;
+	const uint8_t *from;
+
+	*result = 0;
+	if (slots == NULL || which >= DA_STRINGS)
+		return why;
+	if ((why = da_texts(env, texts)) != NULL)
+		return why;
+	from = env->guest(env->ctx, texts[which], DA_TEXT);
+	size = from[0] + 1u;
+	handle = classic_get32(slots + 4 * which);
+	if (handle == 0) {
+		a[0] = size;
+		if ((why = toolbox(env, "NewHandle", a, &handle)) != NULL)
+			return why;
+		classic_put32(slots + 4 * which, handle);
+	} else {
+		a[0] = handle;
+		a[1] = size;
+		if ((why = toolbox(env, "SetHandleSize", a, &ignored)) != NULL)
+			return why;
+	}
+	if ((to = handle_text(env, handle, size)) != NULL)
+		memcpy(to, from, size);
+	*result = handle;
+	return NULL;
+}
+
+/* LMSetDAStrings(stringsValue, whichString) */
+CFM_TOOLBOX_ROUTINE(cfm_lm_set_DAStrings)
+{
+	uint32_t texts[CFM_BRIDGE_ARGS], which = args[1] & 0xFFFFu, ignored;
+	const char *why;
+	uint8_t *slots = global(env, "DAStrings", 4 * DA_STRINGS, &why), *text;
+
+	(void)result;
+	if (slots == NULL || which >= DA_STRINGS)
+		return why;
+	if ((why = da_texts(env, texts)) != NULL)
+		return why;
+	classic_put32(slots + 4 * which, args[0]);
+	text = handle_text(env, args[0], 1);
+	if (text == NULL || (text = handle_text(env, args[0], text[0] + 1u)) == NULL)
+		texts[which] = 0;
+	else
+		memcpy(env->guest(env->ctx, texts[which], DA_TEXT), text, text[0] + 1u);
+	return toolbox(env, "ParamText", texts, &ignored);
 }

@@ -79,6 +79,17 @@ if (DARLING_PPC)
 		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
 		LIBRARIES system objc CoreFoundation Foundation CoreServices
 		STATIC_LIBGCC)
+	darling_ppc_library(GenericScriptingComponent BUNDLE
+		SOURCES generic/GenericScripting.c
+		COMPILE_DEPENDS "${cf_ppc_mirror_dir}/corefoundation.stamp"
+		INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/include" "${CMAKE_CURRENT_SOURCE_DIR}/private-include"
+			"${cf_ppc_mirror_dir}/corefoundation" "${cf_ppc_mirror_dir}/corefoundation/include"
+		COMPILE_OPTIONS -fvisibility=hidden
+		OUTPUT_NAME GenericScripting
+		LIBRARIES system OpenScripting CoreServices CoreFoundation)
+	add_dependencies(GenericScriptingComponent_ppc cf_ppc_mirror)
+	darling_ppc_merge(GenericScriptingComponent GenericScriptingComponent)
+
 	add_dependencies(OpenScripting_ppc cf_ppc_mirror foundation_ppc_mirror_target)
 	darling_ppc_merge(OpenScripting OpenScripting)
 endif ()

@@ -286,7 +286,23 @@ static QDErr newWorld(GWorldPtr *offscreenGWorld, short PixelDepth, const Rect *
 // other than 0, 1, 2, 4, 8, 16, 24 and 32 is cDepthErr. A world of depth 1, 2, 4 or 8 has the color table cTable (copied; the standard
 // table of the depth, as GetCTable gives it, when cTable is NULL), and the world of depth 0 on a display of 8 bits shares the table
 // of the display, so that the changes that SetEntries makes show in it. See newWorld for the noNewDevice flag.
+// QUIRK: at depth 0 the world's port rectangle and pixel map start at (0, 0), whatever the top left corner of boundsRect: there
+// the rectangle is in global coordinates and only says which screen's depth to take and how large the world is (Imaging With
+// QuickDraw, "Offscreen Graphics Worlds"). A program can so pass a window's rectangle converted with LocalToGlobal and copy the
+// world to the window with the world's port rectangle for both. At other depths the rectangle is kept. The shift of the origin
+// is not in the text; observed black-box on Mac OS X 10.14.4 (i386, tier 2), where UpdateGWorld keeps the rectangle it is
+// given at depth 0 too. Test: tests/src/qd_gworld_depth_zero_origin.c
 QDErr NewGWorld(GWorldPtr *offscreenGWorld, short PixelDepth, const Rect *boundsRect,
+		CTabHandle cTable, GDHandle aGDevice, GWorldFlags flags) {
+	Rect local;
+	if (PixelDepth == 0 && boundsRect != NULL && !EmptyRect(boundsRect)) {
+		SetRect(&local, 0, 0, (short) (boundsRect->right - boundsRect->left), (short) (boundsRect->bottom - boundsRect->top));
+		boundsRect = &local;
+	}
+	return QDNewWorldAt(offscreenGWorld, PixelDepth, boundsRect, cTable, aGDevice, flags);
+}
+
+QDErr QDNewWorldAt(GWorldPtr *offscreenGWorld, short PixelDepth, const Rect *boundsRect,
 		CTabHandle cTable, GDHandle aGDevice, GWorldFlags flags) {
 	return newWorld(offscreenGWorld, PixelDepth, boundsRect, cTable, aGDevice, flags, (flags & useTempMem) != 0);
 }

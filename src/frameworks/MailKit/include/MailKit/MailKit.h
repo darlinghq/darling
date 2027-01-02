@@ -39,6 +39,8 @@ MAILKIT_EXPORT void *MEMailExtensionsLog(void);
 MAILKIT_EXPORT @interface MEAddressAnnotation : NSObject @end
 MAILKIT_EXPORT @interface MEAppExtensionsController : NSObject
 + (instancetype)sharedInstance;
+// GUESS: the types (see PROVENANCE.md).
+- (id)registerMailAppExtensionsObserver:(id)observer capabilities:(NSUInteger)capabilities includeDisabled:(BOOL)includeDisabled completion:(id)completion;
 - (BOOL)hasSecurityExtensionsEnabled;
 @end
 MAILKIT_EXPORT @interface MEComposeContext : NSObject
@@ -79,7 +81,7 @@ MAILKIT_EXPORT @interface MEDecodedMessageBanner : NSObject @end
 MAILKIT_EXPORT @interface MEEmailAddress : NSObject <NSCopying>
 - (instancetype)initWithRawString:(NSString *)rawString;
 - (NSString *)rawString;
-- (NSString *)addressString;
+- (NSString *)addressString; // nil unless the raw string is one address
 @end
 MAILKIT_EXPORT @interface MEEncodedOutgoingMessage : NSObject @end
 MAILKIT_EXPORT @interface MEExtensionManager : NSObject
@@ -130,6 +132,7 @@ MAILKIT_EXPORT @interface MEMessageRecipients : NSObject
 - (NSArray<MEEmailAddress *> *)cc;
 - (NSArray<MEEmailAddress *> *)bcc;
 - (NSArray<MEEmailAddress *> *)replyTo;
+- (NSArray<MEEmailAddress *> *)allRecipients;
 @end
 MAILKIT_EXPORT @interface MEMessageSecurityInformation : NSObject @end
 MAILKIT_EXPORT @interface MEMessageSenderMetadata : NSObject @end

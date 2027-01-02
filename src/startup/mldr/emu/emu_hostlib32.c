@@ -126,11 +126,18 @@ struct conv {
 	const char* name;
 	struct twin** list;
 	size_t n, cap;
+	struct open_array* open_arrays; // freed after the call
 	int err;
 	bool keep;                 // twins made now are kept (they hang off a kept one)
 	bool host_temp;            // host data the guest gets a copy of is only lent for this callback
 	struct twin* anchor;       // the kept twin of the call's first argument, if it has one
 	struct twin* ro_parent;    // the hostowned twin being brought up to date in full: the twins it leads to
+};
+
+// The host's copy of an array argument whose length only the library knows (open_array_arg)
+struct open_array {
+	struct open_array* next;
+	uint64_t elems[]; // aligned for any element
 };
 
 static void conv_fail(struct conv* c, const char* what, const char* detail)
@@ -1041,6 +1048,24 @@ static void sync_g2h(struct conv* c, struct twin* t)
 
 static void sync_h2g_all(struct conv* c, struct twin* t);
 
+// Copies host memory that may end, or be unmapped by another thread, anywhere: as many bytes of it as can be read, up
+// to len. Returns how many.
+static size_t host_read(void* to, const void* from, size_t len)
+{
+	size_t done = 0;
+	while (done < len) {
+		const uintptr_t at = (uintptr_t)from + done;
+		size_t n = 4096u - (at & 4095u);
+		if (n > len - done)
+			n = len - done;
+		struct iovec local = { (uint8_t*)to + done, n }, remote = { (void*)at, n };
+		if (process_vm_readv(getpid(), &local, 1, &remote, 1, 0) != (ssize_t)n)
+			break;
+		done += n;
+	}
+	return done;
+}
+
 // A twin p leads to: brought up to date with it
 static void kid_add(struct conv* c, struct twin* p, struct twin* k)
 {
@@ -1103,8 +1128,10 @@ static void sync_h2g_all(struct conv* c, struct twin* t)
 	if (t->owner == TWIN_GUEST && t->readonly)
 		return;
 	if (t->raw) {
-		memcpy((void*)(uintptr_t)t->guest, t->host, t->gsize);
-		memcpy(t->snap, t->host, t->gsize);
+		// only the start of it is known to be the buffer that was lent (lend_raw): what follows is another thread's
+		// to unmap at any time, so the copy stops where the memory does
+		const size_t n = host_read(t->snap, t->host, t->gsize);
+		memcpy((void*)(uintptr_t)t->guest, t->snap, n);
 		return;
 	}
 	const struct emu_hl_type* e = ty(t->lib, t->type);
@@ -1376,8 +1403,11 @@ static uint32_t handle_of(struct conv* c, uint16_t pointee, void* hv)
 static uint32_t lend_raw(struct conv* c, void* hv, bool readonly)
 {
 	struct twin* t = find_containing((uintptr_t)hv, true);
-	if (t != NULL && t->raw)
+	if (t != NULL && t->raw) {
+		if (!readonly)
+			t->readonly = false;
 		return t->guest + (uint32_t)((uintptr_t)hv - (uintptr_t)t->host);
+	}
 	const size_t n = host_readable(hv, LEND_MAX);
 	t = n && table_grow() ? calloc(1, sizeof(*t)) : NULL;
 	if (t != NULL) {
@@ -1403,6 +1433,8 @@ static uint32_t lend_raw(struct conv* c, void* hv, bool readonly)
 		conv_fail(c, "cannot lend host memory above 4 GiB to the guest", NULL);
 		return 0;
 	}
+	memset(t->snap, 0, n); // equal, for any part that turns out to be gone when it is copied
+	memset((void*)(uintptr_t)t->guest, 0, n);
 	table_insert(t);
 	conv_note(c, t);
 	sync_h2g(c, t);
@@ -1525,6 +1557,8 @@ static uint32_t h2g_ptr_to(struct conv* c, uint16_t pointee, bool readonly, void
 make_twin:
 	;
 	struct twin* t = find_containing((uintptr_t)hv, true);
+	if (t != NULL && t->raw) // what follows a lent buffer (lend_raw) is not part of it
+		t = NULL;
 	if (t != NULL && t->owner == TWIN_HOST && (uintptr_t)hv == (uintptr_t)t->host &&
 	    (t->lib != lib || t->type != pointee) && ty(t->lib, t->type)->size[HOST] < pt->size[HOST]) {
 		// host memory used again for something larger: the old copy is stale
@@ -1910,6 +1944,11 @@ static void finish(struct conv* c)
 	free(c->list);
 	c->list = NULL;
 	c->n = c->cap = 0;
+	while (c->open_arrays != NULL) {
+		struct open_array* a = c->open_arrays;
+		c->open_arrays = a->next;
+		free(a);
+	}
 	if (--g_inflight == 0)
 		dead_free();
 }
@@ -1925,21 +1964,56 @@ static void note_kept(struct conv* c)
 	}
 }
 
-// How many elements of `size` bytes from guest address `addr` are readable, up to `max`: for an array whose length
-// only the library knows (it reads no more of it than it needs)
-static uint32_t readable_count(uint32_t addr, uint32_t size, uint32_t max)
+// An array argument whose length only the library knows: the host's copy of up to `max` elements at guest address gv.
+// What follows the array is unrelated memory that other threads use meanwhile, and may unmap between any two reads. So
+// the guest's bytes are taken with copies that stop where the memory does, and the result is a plain copy of the call's
+// own, not a twin: a twin would stand for the memory after the array as well, and another thread's pointer into that
+// would be converted as if it pointed into this array. The library only reads such an array: nothing is written back.
+static void* open_array_arg(struct conv* c, uint16_t ptr_type, uint32_t gv, uint32_t max)
 {
-	if (addr == 0 || size == 0)
-		return 1;
-	const uint64_t end = (uint64_t)addr + (uint64_t)size * max;
-	uint64_t ok = addr;
-	char probe;
-	while (ok < end && ok < EMU_GUEST32_TOP && emu_copy_from_guest(&probe, (const void*)(uintptr_t)ok, 1) == 0)
-		ok = (ok | 4095u) + 1;
-	if (ok > end)
-		ok = end;
-	const uint32_t n = (uint32_t)((ok - addr) / size);
-	return n ? n : 1;
+	const uint16_t elem = ty(c->lib, ptr_type)->ref;
+	const struct emu_hl_type* e = ty(c->lib, elem);
+	// bytes that need no conversion, or the guest's copy of an array the library itself has
+	if (gv == 0 || passes_as_is(c->lib, elem) || e->size[GABI] == 0 || find_containing(gv, false) != NULL)
+		return g2h_ptr(c, ptr_type, gv, 1, false);
+	const uint32_t gs = e->size[GABI], hs = e->size[HOST];
+	uint64_t size = (uint64_t)max * gs;
+	if (size > EMU_GUEST32_TOP - gv)
+		size = EMU_GUEST32_TOP - gv;
+	uint8_t* g = NULL;
+	size_t done = 0, cap = 0;
+	while (done < size) {
+		const uint32_t at = gv + (uint32_t)done;
+		size_t n = 4096u - (at & 4095u);
+		if (n > size - done)
+			n = size - done;
+		if (done + n > cap) {
+			cap = cap ? 2 * cap : 2 * 4096u;
+			uint8_t* ng = realloc(g, cap);
+			if (ng == NULL) {
+				free(g);
+				conv_fail(c, "out of memory for an array of", emu_hl_name(c->lib, e->name));
+				return NULL;
+			}
+			g = ng;
+		}
+		if (emu_copy_from_guest(g + done, (const void*)(uintptr_t)at, n) != 0)
+			break;
+		done += n;
+	}
+	struct open_array* a = calloc(1, sizeof(*a) + done / gs * hs);
+	if (a == NULL) {
+		free(g);
+		conv_fail(c, "out of memory for an array of", emu_hl_name(c->lib, e->name));
+		return NULL;
+	}
+	a->next = c->open_arrays;
+	c->open_arrays = a;
+	for (size_t i = 0; i < done / gs && c->err == 0; i++)
+		g2h_value(c, elem, g + i * gs, (uint8_t*)a->elems + i * hs, NULL, 1, false);
+	free(g);
+	// no element can be read: as any other pointer to nothing (g2h_ptr_to)
+	return done >= gs ? (void*)a->elems : (void*)(uintptr_t)gv;
 }
 
 // What the integer argument `argno` (1-based) of f points to, as the host has it now
@@ -2035,12 +2109,12 @@ int emu_hostlib32_call(const struct emu_hl_library* lib, uint16_t fn_type, const
 				count = a->value;
 			else if (ann_find(anns, nanns, i + 1, EMU_HL_A_COUNT_ARG) != NULL)
 				count = count_of_args(anns, nanns, i + 1, f->count, words, at);
-			else if ((a = ann_find(anns, nanns, i + 1, EMU_HL_A_COUNT_UPTO)) != NULL)
-				count = readable_count(w[0], ty(lib, t->ref)->size[GABI], a->value);
 			const bool keep = ann_find(anns, nanns, i + 1, EMU_HL_A_KEEP) != NULL;
 			const bool out_only = ann_find(anns, nanns, i + 1, EMU_HL_A_OUT) != NULL;
 			if (ann_find(anns, nanns, i + 1, EMU_HL_A_ASIS) != NULL) {
 				v = w[0];
+			} else if ((a = ann_find(anns, nanns, i + 1, EMU_HL_A_COUNT_UPTO)) != NULL) {
+				v = (uint64_t)(uintptr_t)open_array_arg(&c, ti, w[0], a->value);
 			} else if (out_only && w[0] != 0 && !passes_as_is(lib, t->ref) && ty(lib, t->ref)->kind != EMU_HL_FUNCTION &&
 			    find_containing(w[0], false) == NULL) {
 				// written only: a blank host copy

@@ -1,0 +1,22 @@
+# Why each key of expected_diffs.txt differs, as "<key glob> | <cause>". Every key there needs a match. These are gaps
+# or quirks of Darling's sources (or of Apple's, for the two formats only Darling describes), to be reported
+# upstream, not defects of the harness. Observed on macOS 26.1.
+description of a sample buffer | the text of CFCopyDescription starts with "<" in Darling, with the type name in Apple's
+created * data size | planar buffers: Darling allocates exactly the rows, Apple pads the data size
+created * row | Intel only: Apple aligns rows less there (BGRA 33x7: 160, planes of 34x18: 32); Darling always uses 64
+bytes short stride | CVPixelBufferCreateWithBytes with a stride below the row length: Darling refuses (-6661), Apple accepts
+bytes planar format | CVPixelBufferCreateWithBytes with a planar format: Darling refuses (-6680), Apple accepts
+planar count * | CVPixelBufferCreateWithPlanarBytes takes at most 3 planes in Darling (the plane table holds 3, no format has more), Apple up to 16
+format 0x5231306b* | R10k: Darling has no description
+format 0x62363461* | b64a: Darling has no description
+format 0x76323130* | v210: Darling has no description
+format 0x41424752* | ABGR: Darling has a description, Apple has none
+format 0x52474241* | RGBA: Darling has a description, Apple has none
+format *.ComponentRange | key missing for RGB, grayscale and half-float formats
+format *.BitsPerComponent | present on one side only
+format *.BitsPerBlock | present on one side only
+format *.HorizontalSubsampling | present on one side only
+format *.VerticalSubsampling | present on one side only
+format *.Planes* | per-plane dictionaries carry different keys
+planar extended negative values | an extended-pixels attribute below 0 or above 0xffffff makes Darling drop all four values (0 0 0 0); Apple keeps each one by itself (the fill is not run for it: Apple writes through a huge value)
+planar extended empty chroma plane fill * | Darling skips a plane without width or height in the fill (and one without an address); Apple writes into the margin of such a plane, and does not come back from a plane without an address

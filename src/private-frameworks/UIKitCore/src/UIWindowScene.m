@@ -26,6 +26,13 @@
  * size of its own.  UIKit documents no default; this is Darling's choice. */
 static const CGSize defaultSceneSize = { 1024, 768 };
 
+/* Darling's own, not Apple's: says per touch whether a view follows it. Asked when a drag starts, before the touch's
+ * phase and location are updated; the view may not have seen the touch yet and then decides from the touch itself.
+ * Only Mac Catalyst programs are asked: in an iOS program an override of touchesMoved:withEvent: always keeps the drag. */
+@interface UIView (DarlingWindowDrag)
+- (BOOL)_darlingFollowsTouch:(UITouch *)touch;
+@end
+
 @implementation UIWindowScene {
 	NSMutableArray<UIWindow *> *_windows;
 	UIMHHostWindow *_host;
@@ -216,11 +223,15 @@ static BOOL followsMovingTouch(UIView *view)
 			return NO;
 		unsigned count = 0;
 		Method *methods = class_copyMethodList(each, &count);
-		BOOL found = NO;
-		for (unsigned i = 0; i < count && !found; i++)
-			found = method_getName(methods[i]) == @selector(touchesMoved:withEvent:);
+		BOOL moved = NO, answers = NO;
+		for (unsigned i = 0; i < count; i++) {
+			moved |= method_getName(methods[i]) == @selector(touchesMoved:withEvent:);
+			answers |= !_UIKitIsIOS() && method_getName(methods[i]) == @selector(_darlingFollowsTouch:);
+		}
 		free(methods);
-		if (found)
+		if (answers) /* It is asked later, for its own override and those above it. */
+			return NO;
+		if (moved)
 			return YES;
 	}
 	return NO;
@@ -245,6 +256,17 @@ static BOOL leavesDragToWindow(UIView *view)
 	return YES;
 }
 
+/* Whether a view that answers for itself wants this touch. */
+static BOOL claimsTouch(UITouch *touch)
+{
+	if (_UIKitIsIOS())
+		return NO;
+	for (UIView *view = [touch view]; view != nil; view = [view superview])
+		if ([view respondsToSelector:@selector(_darlingFollowsTouch:)] && [view _darlingFollowsTouch:touch])
+			return YES;
+	return NO;
+}
+
 /* Moves the window when a press under the toolbar or title bar becomes a drag that the content has no use for. */
 - (BOOL)_dragsWindowWith:(UIMHPointerEvent *)pointer host:(UIMHHostWindow *)host
 {
@@ -254,6 +276,8 @@ static BOOL leavesDragToWindow(UIView *view)
 	if (hypot(now.x - start.x, now.y - start.y) < windowDragDistance)
 		return NO;
 	_touchMayDragWindow = NO;
+	if (claimsTouch(_activeTouch))
+		return NO;
 	UITouch *touch = _activeTouch;
 	_activeTouch = nil;
 	[touch _updatePhase:UITouchPhaseCancelled location:now timestamp:[pointer timestamp]];

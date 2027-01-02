@@ -72,6 +72,10 @@ add_executable(test_iigs_stick ${IIGS_TESTS}/check_stick.c iigs_stick.c)
 target_link_libraries(test_iigs_stick PRIVATE iigs_hardware iigs_cpu)
 add_test(NAME iigs_stick COMMAND test_iigs_stick)
 
+add_executable(test_iigs_pad ${IIGS_TESTS}/check_pad.c iigs_pad.c)
+target_link_libraries(test_iigs_pad PRIVATE iigs_hardware iigs_cpu)
+add_test(NAME iigs_pad COMMAND test_iigs_pad)
+
 # The Memory Manager and the loader of OMF files
 add_library(iigs_loader STATIC iigs_guest.c iigs_memory_manager.c iigs_omf.c)
 target_include_directories(iigs_loader PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
@@ -82,6 +86,21 @@ add_test(NAME iigs_memory_manager COMMAND test_iigs_memory_manager contract)
 add_test(NAME iigs_memory_model COMMAND test_iigs_memory_manager model)
 add_test(NAME iigs_memory_model_long COMMAND test_iigs_memory_manager model-long)
 set_tests_properties(iigs_memory_model_long PROPERTIES LABELS long)
+
+# TextEdit's storage, layout and checked guest data formats
+add_executable(test_iigs_edit_text ${IIGS_TESTS}/check_edit_text.c iigs_edit_text.c iigs_edit_data.c)
+target_link_libraries(test_iigs_edit_text PRIVATE iigs_loader iigs_cpu)
+foreach(check contract model fuzz)
+	add_test(NAME iigs_edit_${check} COMMAND test_iigs_edit_text ${check})
+endforeach()
+
+# List Manager selection, checked member storage and resource layouts
+add_executable(test_iigs_list_core ${IIGS_TESTS}/check_list_core.c iigs_list_core.c iigs_control_data.c)
+target_link_libraries(test_iigs_list_core PRIVATE iigs_loader iigs_cpu)
+foreach(check contract model fuzz)
+	add_test(NAME iigs_list_${check} COMMAND test_iigs_list_core ${check})
+	set_tests_properties(iigs_list_${check} PROPERTIES TIMEOUT 60)
+endforeach()
 
 # The ProDOS types of host files
 add_executable(test_iigs_file_type ${IIGS_TESTS}/check_file_type.c iigs_file_type.c)
