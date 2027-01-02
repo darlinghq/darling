@@ -23,7 +23,8 @@ static dhw_region *R; static uint32_t MW, MH;
 static dhd *D; static dhd_limit LC, LP;
 static IOSurfaceRef last; static int nho; static uint32_t ho_w, ho_h, ho_bad, ho_sc, ho_locked;
 static uint64_t clk, clk_calls, clk_step = 500000;
-static uint32_t poke_sc, ncreate, create_unc, each_chk, nonres; static int check_res, read_poke; static int touch_seen, touch_locked, flip_left; static uint32_t flip_w[4], flip_h[4];
+static uint32_t poke_sc; static uint64_t ncreate, create_unc, each_chk, nonres; static int check_res, read_poke; static int touch_seen, touch_locked, flip_left; static uint32_t flip_w[4], flip_h[4];
+static uint64_t steal_cap; static int steal_on_rel;
 
 static void on_ho(void *ctx, IOSurfaceRef s, uint32_t w, uint32_t h, uint32_t sc) {
 	(void)ctx; ho_sc = sc;
@@ -36,6 +37,7 @@ static uint64_t on_clk(void *ctx) { (void)ctx; clk_calls++; return clk += clk_st
 static void on_trace(void *ctx, int ev) {
 	(void)ctx;
 	if (ev == DHD_T_READ && poke_sc) { R->scale_pct = poke_sc; poke_sc = 0; }
+	if (ev == DHD_T_RELEASE && steal_on_rel) { steal_on_rel = 0; uint64_t u = __atomic_load_n(&LP.used, __ATOMIC_RELAXED); if (u < LP.cap) { steal_cap = LP.cap - u; __atomic_fetch_add(&LP.used, steal_cap, __ATOMIC_RELAXED); __atomic_fetch_add(&LC.used, steal_cap, __ATOMIC_RELAXED); } }
 	if (ev == DHD_T_CREATE) { ncreate++; if (LC.used < ncreate * each_chk) create_unc++; }
 	if (ev == DHD_T_TOUCH && check_res) { // every page of the new pair is resident now
 		for (uint32_t i = 0; i < 2; i++) {
@@ -64,7 +66,7 @@ static uint8_t *rpx(uint32_t x, uint32_t y) { return (uint8_t *)R + DHW_OFF_PIXE
 static void setup(uint32_t mw, uint32_t mh, uint32_t order, uint32_t alpha, uint64_t cap, int crc) {
 	if (D) dhd_free(D);
 	if (last) CFRelease(last);
-	last = 0; nho = 0; ho_locked = 0; touch_seen = touch_locked = 0; clk_calls = 0; flip_left = 0;
+	last = 0; nho = 0; ho_locked = 0; touch_seen = touch_locked = 0; clk_calls = 0; flip_left = 0; steal_on_rel = 0; steal_cap = 0;
 	MW = mw; MH = mh; R = mkr(mw, mh); clk_step = 500000;
 	LC = (dhd_limit){ cap, 0 }; LP = (dhd_limit){ cap, 0 };
 	dhd_cfg c = { R, mw, mh, order, alpha, &LC, &LP, { 0, on_ho, on_clk, on_trace }, crc };
@@ -239,6 +241,21 @@ static void test_limit(void) {
 	CHECK("limit: a pair that can never fit is refused and nothing stays counted", draw(&f, &o) == DHD_LIMIT && nho == 0 && LC.used == 0 && LP.used == 0 && dhd_live(D) == 0);
 	LC.cap = LP.cap = 1ull << 30;
 	CHECK("limit: the damage kept pending is drawn once it fits", draw(NULL, &o) == DHD_DREW && diff(last, 64, 64, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL) == 0);
+	// A shrinking window at a full cap transfers its reclaimed reservation into the smaller pair, so a competitor cannot starve it.
+	uint64_t big = (uint64_t)dhw_stride(128) * 128, sml = (uint64_t)dhw_stride(32) * 32;
+	setup(128, 128, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, 3 * big, 0);
+	put(0, 0, 128, 128); hdr(128, 128, 100); f = F(128, 128, 0, 0, 128, 128); draw(&f, &o); on_screen();
+	put(0, 0, 128, 128); hdr(128, 128, 100); f = F(128, 128, 0, 0, 128, 128); draw(&f, &o); on_screen();
+	draw(NULL, &o); // idle transitions the older 128x128 surface from S_RETIRED to S_FREE so resize() reclaims it
+	__atomic_store_n(&LC.used, 3 * big, __ATOMIC_RELAXED); __atomic_store_n(&LP.used, 3 * big, __ATOMIC_RELAXED); // pretend competitor holds the third slot
+	steal_cap = 0; steal_on_rel = 1;
+	put(0, 0, 32, 32); hdr(32, 32, 100); f = F(32, 32, 0, 0, 32, 32);
+	int shr = draw(&f, &o);
+	uint64_t want_used = 2 * big + 2 * sml; // competitor's slot + S_SCREEN(128) + new pair(32)
+	int held_ok = shr == DHD_DREW && steal_cap == 0 && LP.used == want_used && LC.used == want_used;
+	__atomic_fetch_sub(&LP.used, big, __ATOMIC_RELAXED); __atomic_fetch_sub(&LC.used, big, __ATOMIC_RELAXED);
+	dhd_free(D); D = 0;
+	CHECK("limit: a shrinking window keeps its reclaimed bytes until the smaller pair is reserved", held_ok && LC.used == 0 && LP.used == 0);
 }
 
 static uint32_t ref_crc(const uint8_t *b, size_t st, uint32_t w, uint32_t h) {

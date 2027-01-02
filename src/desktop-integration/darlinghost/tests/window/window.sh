@@ -315,7 +315,7 @@ for s in "${SECTIONS[@]}"; do
 		;;
 	draw)
 		[ ${#SAN[@]} -eq 0 ] && export DH_BENCH=1 # timings are only taken without a sanitizer
-		section draw draw_test 118
+		section draw draw_test 119
 		unset DH_BENCH
 		d() { mut draw_test dh_draw.c "$@"; }
 		d "damage: a surface gets the damage drawn into the other one too" 'd->sf[k].dmg = (box){ 0, 0, 0, 0 };' 'd->sf[0].dmg = d->sf[1].dmg = (box){ 0, 0, 0, 0 };'
@@ -347,7 +347,7 @@ for s in "${SECTIONS[@]}"; do
 		d "only the damaged box is copied" 'int ok = copy_box(d, sk, &dmg);' 'box whole = { 0, 0, w, h }; int ok = copy_box(d, sk, &whole);'
 		d "the surface is handed over after the region lock was released" 'int ok = copy_box(d, sk, &dmg);
 		dhw_unlock(r, DHW_LOCK_PROVIDER);' 'int ok = copy_box(d, sk, &dmg);' 'd->c.host.handover(d->c.host.ctx, sk, w, h, sc);' 'd->c.host.handover(d->c.host.ctx, sk, w, h, sc); dhw_unlock(r, DHW_LOCK_PROVIDER);'
-		d "a surface is counted before it is created" 'if (!reserve2(d, n * each)) {' 'if (0 && !reserve2(d, n * each)) {'
+		d "a surface is counted before it is created" 'if (!reserve_with_credit(d, n * each, &credit)) {' 'if (0 && !reserve_with_credit(d, n * each, &credit)) {'
 		d "limit: the damage kept pending is drawn" 'if (st != DHD_DREW) { o->status = st; return st; }' 'if (st != DHD_DREW) { memset(&d->pend, 0, sizeof d->pend); o->status = st; return st; }'
 		d "backoff: a guest that only resizes waits" 'if (d->streak >= 2 && now && now < d->next_resize)' 'if (0)'
 		d "stall: main never runs, alternating sizes: at most 4 surfaces live" '#define NS 4' '#define NS 8'
@@ -355,21 +355,22 @@ for s in "${SECTIONS[@]}"; do
 		return st;' '		return st;'
 		d "progress: random walk, closing gives every byte back and no private lock" 'os_unfair_lock_unlock(&d->mu);
 	release_all(d, rel);
-	int st = grow(d, w, h);' 'release_all(d, rel);
+	int st = grow(d, w, h, credit);' 'release_all(d, rel);
 	os_unfair_lock_unlock(&d->mu);
-	int st = grow(d, w, h);'
+	int st = grow(d, w, h, credit);'
 		d "progress: a window holding nothing while others hold the limit gets LIMIT" 'int why = live > have ? DHD_LATER : DHD_LIMIT;' 'int why = DHD_LATER;'
 		d "limit: a larger pair waits while the surface on screen is still counted" 'int why = live > have ? DHD_LATER : DHD_LIMIT;' 'int why = DHD_LIMIT;'
-		d "limit: a pair that can never fit is refused" '&& !have && live && reserve2' '&& !have && reserve2'
+		d "limit: a pair that can never fit is refused" '&& !have && live && reserve_with_credit' '&& !have && reserve_with_credit'
+		d "limit: a shrinking window keeps its reclaimed bytes until the smaller pair is reserved" 'reclaim_ex(d, w, h, rel, &credit);' 'reclaim(d, w, h, rel);'
 		d "progress: main running again, the window gets its second surface" 'if (d->sw && (f || d->tf < TF_MAX || (d->tf_tries <= TF_TRIES && now >= d->tf_at))) {' 'if (0) {'
-		d "progress: a pair that does not fit makes only the surface that fits" 'if (!reserve2(d, n * each)) {' '{ if (d->c.host.trace) d->c.host.trace(d->c.host.ctx, DHD_T_CREATE); } if (!reserve2(d, n * each)) {'
+		d "progress: a pair that does not fit makes only the surface that fits" 'if (!reserve_with_credit(d, n * each, &credit)) {' '{ if (d->c.host.trace) d->c.host.trace(d->c.host.ctx, DHD_T_CREATE); } if (!reserve_with_credit(d, n * each, &credit)) {'
 		d "progress: a window on one surface with no room for a second answers LIMIT" 'if (d->topup_st == DHD_LIMIT) {' 'if (0) {'
 		d "progress: an idle window gives back the bytes of its retired surfaces" 'reclaim(d, d->sw, d->sh, rel);
 		for (int i = 0; i < NS; i++) left' 'for (int i = 0; i < NS; i++) left'
 		d "progress: the second surface failing 3 times in a row gives ERR" 'if (d->tf >= TF_MAX) { // the second surface keeps failing in IOSurface: the caller tries again after a while, a few times' 'if (0) { // x'
 		d "progress: a surface that came back into use after an idle call is not drawn into" '&& !IOSurfaceIsInUse(d->sf[i].s)) { d->sf[i].state = S_DRAWING;' ') { d->sf[i].state = S_DRAWING;'
-		d "progress: a surface freed by an idle call that is in use again is not let go by a resize" '&& !IOSurfaceIsInUse(s->s)) empty_slot' ') empty_slot'
-		d "progress: an idle call keeps a retired surface that is in use counted" 'if (s->state == S_RETIRED && !IOSurfaceIsInUse(s->s)) s->state = S_FREE;' 'if (s->state == S_RETIRED) s->state = S_FREE;' '&& !IOSurfaceIsInUse(s->s)) empty_slot' ') empty_slot'
+		d "progress: a surface freed by an idle call that is in use again is not let go by a resize" '&& !IOSurfaceIsInUse(s->s)) empty_slot_ex' ') empty_slot_ex'
+		d "progress: an idle call keeps a retired surface that is in use counted" 'if (s->state == S_RETIRED && !IOSurfaceIsInUse(s->s)) s->state = S_FREE;' 'if (s->state == S_RETIRED) s->state = S_FREE;' '&& !IOSurfaceIsInUse(s->s)) empty_slot_ex' ') empty_slot_ex'
 		d "progress: an idle call does not let the surface on screen be drawn into" 'if (s->state == S_RETIRED && !IOSurfaceIsInUse(s->s)) s->state = S_FREE;' 'if ((s->state == S_RETIRED || s->state == S_SCREEN) && !IOSurfaceIsInUse(s->s)) s->state = S_FREE;'
 		d "progress: an idle call keeps a retired surface that is in use counted, and says when to call again" 'left ? IDLE_RETRY_MS : 0' 'left * 0'
 		d "progress: and lets it go, with no retry time" 'left ? IDLE_RETRY_MS : 0' 'IDLE_RETRY_MS + left * 0'
@@ -384,7 +385,7 @@ for s in "${SECTIONS[@]}"; do
 		d "progress: the last frame after a timed retry that drew is LATER" '} else d->tf = 0;' '} else d->tf += 0;'
 		d "progress: an idle call that still holds a surface of an old size in use says when to call again" 'left += d->sf[i].state == S_RETIRED || (d->sf[i].state == S_FREE && (d->sf[i].w != d->sw || d->sf[i].h != d->sh));' 'left += d->sf[i].state == S_RETIRED;'
 		d "progress: the retry time of a stalled window grows" 'return 8u << s; }' 'return 8u + 0 * s; }'
-		d "stall: main never runs, alternating sizes: at most 4 surfaces live" 'if (s->state == S_FREE && (s->w != w || s->h != h) && !IOSurfaceIsInUse(s->s)) empty_slot(d, i, rel);' 'if (s->s && (s->w != w || s->h != h)) empty_slot(d, i, rel);'
+		d "stall: main never runs, alternating sizes: at most 4 surfaces live" 'if (s->state == S_FREE && (s->w != w || s->h != h) && !IOSurfaceIsInUse(s->s)) empty_slot_ex(d, i, rel, keep_credit);' 'if (s->s && (s->w != w || s->h != h)) empty_slot_ex(d, i, rel, keep_credit);'
 		d "leak: 1,000 windows" 'if (dict) { s = IOSurfaceCreate(dict); CFRelease(dict); }' 'if (dict) { s = IOSurfaceCreate(dict); }'
 		d "leak: 1,000 windows" 'for (int i = 0; i < n; i++) if (ns[i]) CFRelease(ns[i]);' ''
 		muttsan draw_test dh_draw.c "a draw copies without the region lock" '		if (!lock_region(d)) {' '		if (!lock_region(d) && 0) {'

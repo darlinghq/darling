@@ -65,6 +65,17 @@ static int reserve2(dhd *d, uint64_t n) {
 	return 1;
 }
 static void unreserve2(dhd *d, uint64_t n) { unreserve(d->c.lim_conn, n); unreserve(d->c.lim_prov, n); }
+// Reserves need bytes using up to credit bytes already held by this window, returning any unused credit immediately.
+static int reserve_with_credit(dhd *d, uint64_t need, uint64_t *credit) {
+	if (*credit >= need) {
+		if (*credit > need) unreserve2(d, *credit - need);
+		*credit = 0;
+		return 1;
+	}
+	if (!reserve2(d, need - *credit)) return 0;
+	*credit = 0;
+	return 1;
+}
 
 dhd *dhd_new(const dhd_cfg *c) {
 	if (!c->r || !c->host.handover || !dhw_region_bytes(c->max_w, c->max_h)) return NULL;
@@ -74,23 +85,27 @@ dhd *dhd_new(const dhd_cfg *c) {
 	return d;
 }
 
-// mu held: empties slot i, gives its bytes back, and leaves the release of the surface to the caller (after mu is dropped).
-static void empty_slot(dhd *d, int i, IOSurfaceRef rel[NS]) {
+// mu held: empties slot i and leaves the release of the surface to the caller (after mu is dropped).
+// When keep_credit is non-NULL, its bytes are added there instead of unreserved, so resize() can transfer them to the new size.
+static void empty_slot_ex(dhd *d, int i, IOSurfaceRef rel[NS], uint64_t *keep_credit) {
 	rel[i] = d->sf[i].s;
-	unreserve2(d, d->sf[i].bytes);
+	if (keep_credit) *keep_credit += d->sf[i].bytes;
+	else unreserve2(d, d->sf[i].bytes);
 	memset(&d->sf[i], 0, sizeof d->sf[i]);
 }
+static void empty_slot(dhd *d, int i, IOSurfaceRef rel[NS]) { empty_slot_ex(d, i, rel, NULL); }
 static void release_all(dhd *d, IOSurfaceRef rel[NS]) {
 	for (int i = 0; i < NS; i++) if (rel[i]) { if (d->c.host.trace) d->c.host.trace(d->c.host.ctx, DHD_T_RELEASE); CFRelease(rel[i]); }
 }
 // mu held. Surfaces nobody uses any more: retired and not in use by IOSurface. Those of the wanted size can be drawn into again, the others go.
-static void reclaim(dhd *d, uint32_t w, uint32_t h, IOSurfaceRef rel[NS]) {
+static void reclaim_ex(dhd *d, uint32_t w, uint32_t h, IOSurfaceRef rel[NS], uint64_t *keep_credit) {
 	for (int i = 0; i < NS; i++) {
 		surf *s = &d->sf[i];
 		if (s->state == S_RETIRED && !IOSurfaceIsInUse(s->s)) s->state = S_FREE;
-		if (s->state == S_FREE && (s->w != w || s->h != h) && !IOSurfaceIsInUse(s->s)) empty_slot(d, i, rel); // asked again: a surface freed earlier may be in use now
+		if (s->state == S_FREE && (s->w != w || s->h != h) && !IOSurfaceIsInUse(s->s)) empty_slot_ex(d, i, rel, keep_credit); // asked again: a surface freed earlier may be in use now
 	}
 }
+static void reclaim(dhd *d, uint32_t w, uint32_t h, IOSurfaceRef rel[NS]) { reclaim_ex(d, w, h, rel, NULL); }
 void dhd_free(dhd *d) {
 	if (!d) return;
 	IOSurfaceRef rel[NS] = { 0 };
@@ -126,7 +141,7 @@ static IOSurfaceRef make_surface(uint32_t w, uint32_t h) {
 // nothing, so a retry costs a few atomic operations. Older surfaces stay (counted) while main or IOSurface may use them.
 // DREW: at least one surface of this size exists. LATER: this window holds surfaces of another size that main may still let go, so memory can
 // come back. LIMIT: it holds no such surface, so only other windows can free memory. ERR: IOSurface failed (nothing stays counted).
-static int grow(dhd *d, uint32_t w, uint32_t h) {
+static int grow(dhd *d, uint32_t w, uint32_t h, uint64_t credit) {
 	uint64_t each = (uint64_t)dhw_stride(w) * h;
 	IOSurfaceRef ns[2] = { 0, 0 }; int slot[2], free_slots = 0, live = 0, have = 0, n, st = DHD_DREW;
 	os_unfair_lock_lock(&d->mu);
@@ -135,11 +150,11 @@ static int grow(dhd *d, uint32_t w, uint32_t h) {
 	n = have >= 2 ? 0 : 2 - have;
 	if (n > free_slots) n = free_slots;
 	d->topup_st = 0;
-	if (!n) return have ? DHD_DREW : DHD_LATER;
-	if (!reserve2(d, n * each)) {
+	if (!n) { if (credit) unreserve2(d, credit); return have ? DHD_DREW : DHD_LATER; }
+	if (!reserve_with_credit(d, n * each, &credit)) {
 		int why = live > have ? DHD_LATER : DHD_LIMIT; // something of another size may still be let go, or only other windows can free memory
-		if (n == 2 && !have && live && reserve2(d, each)) { n = 1; d->topup_st = why; } // an older surface is still on screen and keeps bytes: one surface first, the second when that one is set and the old one let go
-		else { d->topup_st = have ? why : 0; return have ? DHD_DREW : why; }
+		if (n == 2 && !have && live && reserve_with_credit(d, each, &credit)) { n = 1; d->topup_st = why; } // an older surface is still on screen and keeps bytes: one surface first, the second when that one is set and the old one let go
+		else { if (credit) unreserve2(d, credit); d->topup_st = have ? why : 0; return have ? DHD_DREW : why; }
 	}
 	for (int i = 0; i < n && st == DHD_DREW; i++) {
 		if (d->c.host.trace) d->c.host.trace(d->c.host.ctx, DHD_T_CREATE);
@@ -169,12 +184,13 @@ static int resize(dhd *d, uint32_t w, uint32_t h, dhd_result *o) {
 	uint64_t now = d->c.host.now_ns ? d->c.host.now_ns(d->c.host.ctx) : 0;
 	if (d->streak >= 2 && now && now < d->next_resize) { o->retry_ms = (uint32_t)ms_until(now, d->next_resize); return DHD_LATER; }
 	IOSurfaceRef rel[NS] = { 0 };
+	uint64_t credit = 0;
 	os_unfair_lock_lock(&d->mu);
 	d->sw = d->sh = 0; d->tf = d->tf_tries = 0;
-	reclaim(d, w, h, rel);
+	reclaim_ex(d, w, h, rel, &credit);
 	os_unfair_lock_unlock(&d->mu);
 	release_all(d, rel);
-	int st = grow(d, w, h);
+	int st = grow(d, w, h, credit);
 	if (st == DHD_LATER) o->retry_ms = later_ms(d);
 	if (st != DHD_DREW) return st;
 	box full = { 0, 0, w, h };
@@ -250,7 +266,7 @@ int dhd_draw(dhd *d, const dhw_frame *f, dhd_result *o) {
 	uint64_t now = d->tf >= TF_MAX ? clock_now(d) : 0; // the clock is read only while failures are being waited out
 	if (d->sw && (f || d->tf < TF_MAX || (d->tf_tries <= TF_TRIES && now >= d->tf_at))) { // a window that started on one surface gets its second as soon as memory allows
 		if (f) d->tf_tries = 0; // a present gets the whole budget again
-		if (grow(d, d->sw, d->sh) == DHD_ERR) {
+		if (grow(d, d->sw, d->sh, 0) == DHD_ERR) {
 			if (++d->tf >= TF_MAX) { now = clock_now(d); d->tf_at = now + ((uint64_t)TF_FIRST_MS << d->tf_tries++) * 1000000ull; }
 		} else d->tf = 0;
 	}
