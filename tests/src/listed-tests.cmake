@@ -1,10 +1,11 @@
 # Guest tests that no other list runs. darling_listed_test(<name> <source below the top directory> [DISPLAY] [ARC]
 # ARCHS <arch>... [LIBRARIES <framework>...] [OPTIONS <flag>...]) builds the program for each enabled slice named and
-# registers one test per slice, like darling_guest_test(). SERIAL tests change global preferences and run alone.
+# registers one test per slice, like darling_guest_test(). WARPS tests need a display and move the pointer with
+# CGWarpMouseCursorPosition() (see tests/window-pointer-compositor.py). SERIAL tests change global preferences and run alone.
 # A test is left out when its source or a framework that it
 # links is not part of the build.
 function(darling_listed_test name source)
-	cmake_parse_arguments(T "DISPLAY;ARC;SERIAL" "" "ARCHS;LIBRARIES;OPTIONS;ARGUMENTS" ${ARGN})
+	cmake_parse_arguments(T "DISPLAY;WARPS;ARC;SERIAL" "" "ARCHS;LIBRARIES;OPTIONS;ARGUMENTS" ${ARGN})
 	if (NOT EXISTS ${CMAKE_SOURCE_DIR}/${source})
 		return()
 	endif()
@@ -16,6 +17,9 @@ function(darling_listed_test name source)
 	set(runner ${DARLING_TEST_RUNNER})
 	if (T_DISPLAY)
 		set(runner sh ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/with-display.sh ${DARLING_TEST_RUNNER})
+	endif()
+	if (T_WARPS)
+		set(runner python3 ${CMAKE_SOURCE_DIR}/tests/window-pointer-compositor.py warp ${DARLING_TEST_RUNNER})
 	endif()
 	foreach (arch IN LISTS T_ARCHS)
 		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
@@ -655,6 +659,7 @@ darling_listed_test(launchservices_parent_asn tests/src/launchservices_parent_as
 darling_listed_test(launchservices_record_entitlements tests/src/launchservices_record_entitlements.m ARC ARCHS x86_64 i386 LIBRARIES CoreServices)
 darling_listed_test(launchservices_register_url tests/src/launchservices_register_url.m ARC ARCHS x86_64 i386 LIBRARIES CoreServices)
 darling_listed_test(launchservices_removed_bundles tests/src/launchservices_removed_bundles.m ARC ARCHS x86_64 i386 LIBRARIES CoreServices)
+darling_listed_test(launchservices_bundle_executable tests/src/launchservices_bundle_executable.m ARCHS x86_64 i386 LIBRARIES Cocoa CoreServices)
 darling_listed_test(launchservices_unusable_executable tests/src/launchservices_unusable_executable.m ARCHS x86_64 i386 LIBRARIES CoreServices)
 darling_listed_test(launchservices_version_numbers tests/src/launchservices_version_numbers.c ARCHS x86_64 i386 LIBRARIES CoreFoundation CoreServices MobileGestalt)
 darling_listed_test(launchservicesd_register tests/src/launchservicesd_register.c ARCHS x86_64 i386)
@@ -1135,6 +1140,7 @@ darling_listed_test(utimes-usec-normalize tests/src/utimes-usec-normalize.c ARCH
 darling_listed_test(uttype_conformance_and_tags tests/src/uttype_conformance_and_tags.m ARCHS x86_64 i386 LIBRARIES CoreServices)
 darling_listed_test(uttype_current_device tests/src/uttype_current_device.m ARCHS x86_64 i386)
 darling_listed_test(uttype_filename_extensions tests/src/uttype_filename_extensions.m ARCHS x86_64 i386 LIBRARIES CoreServices)
+darling_listed_test(uuidgen tests/src/uuidgen.c ARCHS x86_64 i386)
 darling_listed_test(vfork_exec tests/src/vfork_exec.c ARCHS x86_64 i386)
 darling_listed_test(videotoolbox_apply_restrictions tests/src/videotoolbox_apply_restrictions.c ARCHS x86_64 i386)
 darling_listed_test(videotoolbox_cgimage tests/src/videotoolbox_cgimage.c ARCHS x86_64 i386 LIBRARIES VideoToolbox CoreVideo CoreGraphics CoreFoundation)

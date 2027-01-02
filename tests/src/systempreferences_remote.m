@@ -38,6 +38,7 @@ extern char **environ;
 
 static NSString *HelperPath;
 static unsigned Failures;
+static BOOL MenuFed;
 
 @interface FixtureRemotePane : SPRemotePane
 @end
@@ -219,6 +220,7 @@ static void PostKey(NSWindow *window, NSString *key, NSUInteger modifiers)
 {
     MenuKeys *feed = [[MenuKeys alloc] init];
     feed->_keys = [keys copy];
+    MenuFed = NO;
     NSTimer *timer = [NSTimer timerWithTimeInterval:0.1 target:feed selector:@selector(type:) userInfo:nil repeats:NO];
     [[NSRunLoop mainRunLoop] addTimer:timer forMode:NSEventTrackingRunLoopMode];
     [feed release];
@@ -234,6 +236,7 @@ static void PostKey(NSWindow *window, NSString *key, NSUInteger modifiers)
 - (void)dealloc { [_keys release]; [super dealloc]; }
 - (void)type:(NSTimer *)timer
 {
+    MenuFed = YES;
     if (_byMouse) {
         Class menuClass = NSClassFromString(@"NSMenuWindow");
         for (NSWindow *window in [NSApp windows]) {
@@ -400,8 +403,11 @@ static void Exercise(RemoteTestHost *host)
     Check(WaitForReport(host, @"menu Leaf"), "submenu by keyboard");
     [MenuKeys whenTracking:@"\e"];
     Click(host->window, 80, 146);
+    // The anchor does not wait behind the posted click: the menu has to have been tracked first, or the Escape
+    // would be left for the next menu.
+    BOOL cancelled = WaitFor(&MenuFed, 3);
     [host->pane handleSystemPreferencesAnchor:@"after cancel"];
-    Check(WaitForReport(host, @"after cancel"), "cancelled popup returns");
+    Check(WaitForReport(host, @"after cancel") && cancelled, "cancelled popup returns");
     [MenuKeys whenTracking:[down stringByAppendingString:@"\r"]];
     PostMouse(host->window, NSRightMouseDown, 270, 75);
     PostMouse(host->window, NSRightMouseUp, 270, 75);

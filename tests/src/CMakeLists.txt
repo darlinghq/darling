@@ -195,6 +195,10 @@ if (DARLING_PPC)
 	add_test(NAME cfm_sane68k_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_sane68k_pef.sh
 		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/sane68k-pef)
 	set_tests_properties(cfm_sane68k_pef PROPERTIES TIMEOUT 600)
+	# 68K code of a PowerPC application reads the globals that system initialization sets, and divides by one
+	add_test(NAME cfm_lowmem68k_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_lowmem68k_pef.sh
+		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/lowmem68k-pef)
+	set_tests_properties(cfm_lowmem68k_pef PROPERTIES TIMEOUT 600)
 	# CalcMenuSize on a menu record of the program's own
 	add_test(NAME classic_menusize1_run COMMAND sh ${CMAKE_SOURCE_DIR}/tests/m68k-classic/run-fixture.sh
 		menusize1 ${CMAKE_CURRENT_BINARY_DIR}/m68k/menusize1)
@@ -820,12 +824,33 @@ foreach (arch IN ITEMS x86_64 i386)
 	if (NOT "${arch}" IN_LIST DARLING_ARCHS)
 		continue()
 	endif()
-	set(target xattr_appledouble_${arch})
-	add_darling_executable(${target} ARCHS ${arch} SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/xattr_appledouble.c")
-	target_link_libraries(${target} CoreServices)
-	add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
-	set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	foreach (name IN ITEMS xattr_appledouble xattr_overflow_hidden)
+		set(target ${name}_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/${name}.c")
+		target_link_libraries(${target} CoreServices)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
 endforeach()
+
+if (DARLING_PPC AND TARGET CoreServices_ppc)
+	foreach (name IN ITEMS xattr_appledouble xattr_overflow_hidden)
+		darling_ppc_executable(${name}
+			SOURCES ${name}.c
+			START_FILE crt1.10.5
+			LIBRARIES CoreServices system)
+		add_custom_target(${name}_ppc_build ALL)
+		add_dependencies(${name}_ppc_build ${name}_ppc)
+		add_test(NAME ${name}_ppc COMMAND ${DARLING_TEST_RUNNER} "$<TARGET_PROPERTY:${name}_ppc,PPC_FILE>")
+		set_tests_properties(${name}_ppc PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
+	endforeach()
+endif()
+
+# libsystem_kernel: what holds overflowed attributes is no part of a signed bundle
+list(GET DARLING_TEST_RUNNER 0 xattr_test_launcher)
+add_test(NAME xattr_overflow_signature COMMAND ${xattr_test_launcher} shell /bin/sh
+	/Volumes/SystemRoot${CMAKE_SOURCE_DIR}/tests/xattr-overflow-signature.sh)
+set_tests_properties(xattr_overflow_signature PROPERTIES TIMEOUT 120)
 
 # The files of Apple IIgs programs: their types and resource forks as the File Manager and ditto have them
 if ("x86_64" IN_LIST DARLING_ARCHS)
@@ -962,6 +987,7 @@ endforeach()
 foreach (entry IN ITEMS
 		"cfnetwork_header_fields|cfnetwork/tests/nsurlrequest-http-header-fields.m|CFNetwork"
 		"configd_keylist_network_set|configd/darling/tests/sc-keylist-and-network-set.c|CoreFoundation,SystemConfiguration"
+		"configd_store_copy_multiple_api|configd/darling/tests/sc-store-copy-multiple-api.c|CoreFoundation,SystemConfiguration"
 		"foundation_nserror_properties|foundation/test/nserror-properties/NSErrorProperties.m|"
 		"posix_spawn_exception_ports|xnu/darling/tests/posix-spawn-exception-ports.c|"
 		"ifreq_path_properties|xnu/darling/tests/ifreq-path-properties.c|"
@@ -984,6 +1010,36 @@ foreach (entry IN ITEMS
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77)
 	endforeach()
 endforeach()
+
+# The dynamic store service of configd, called with the MIG stubs that the framework generates
+foreach (name IN ITEMS copy-multiple notify)
+	string(REPLACE "-" "_" target_name "configd_store_${name}")
+	foreach (arch IN ITEMS x86_64 i386)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target ${target_name}_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES
+			"${CMAKE_SOURCE_DIR}/src/external/configd/darling/tests/sc-store-${name}.c")
+		target_include_directories(${target} PRIVATE
+			"${CMAKE_BINARY_DIR}/src/external/configd/SystemConfiguration.fproj"
+			"${CMAKE_SOURCE_DIR}/src/external/configd/SystemConfiguration.fproj")
+		target_link_libraries(${target} system CoreFoundation SystemConfiguration)
+		add_dependencies(${target} SystemConfiguration)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endforeach()
+
+# installer and pkgutil with packages that the scripts make in the guest
+if (TARGET darling-installer AND TARGET bash)
+	foreach (name IN ITEMS nopayload-package scripted-package pkgutil-expand pkgutil-receipts pkgutil-signature pkgutil-verbose)
+		string(REPLACE "-" "_" target "installer_${name}")
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:bash>
+			"/Volumes/SystemRoot${CMAKE_SOURCE_DIR}/src/external/installer/tests/${name}.sh")
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
 
 # madvise() of libsystem_kernel, and of mldr for ARM64 programs
 darling_guest_test(madvise_contents ARCHS x86_64 i386 arm64)
@@ -1184,6 +1240,15 @@ foreach (entry IN ITEMS
 		"libmalloc_huge_free|libmalloc/tests/darling_huge_free.c||"
 		"appkit_box_title_geometry|cocotron/tests/appkit-box-title-geometry.m|AppKit|DISPLAY"
 		"appkit_draw_first_line|cocotron/tests/appkit-draw-first-line.m|AppKit|DISPLAY"
+		"appkit_grid_view|cocotron/tests/appkit-grid-view.m|AppKit|DISPLAY"
+		"appkit_grid_view_layout|cocotron/tests/appkit-grid-view-layout.m|AppKit|DISPLAY"
+		"appkit_grid_view_settling|cocotron/tests/appkit-grid-view-settling.m|AppKit|DISPLAY"
+		"appkit_grid_view_identity|cocotron/tests/appkit-grid-view-identity.m|AppKit|DISPLAY"
+		"appkit_grid_view_content|cocotron/tests/appkit-grid-view-content.m|AppKit|DISPLAY"
+		"appkit_grid_in_stack_view|cocotron/tests/appkit-grid-in-stack-view.m|AppKit|DISPLAY"
+		"appkit_grid_view_removed_content|cocotron/tests/appkit-grid-view-removed-content.m|AppKit|DISPLAY"
+		"appkit_grid_view_nested_layout|cocotron/tests/appkit-grid-view-nested-layout.m|AppKit|DISPLAY"
+		"appkit_layout_rtl_distances|cocotron/tests/appkit-layout-rtl-distances.m|AppKit|DISPLAY"
 		"appkit_fix_paragraph_style|cocotron/tests/appkit-fix-paragraph-style.m|AppKit|"
 		"appkit_image_flipped_draw|cocotron/tests/appkit-image-flipped-draw.m|AppKit|DISPLAY"
 		"appkit_path_exact_box|cocotron/tests/appkit-path-exact-box.m|AppKit|"
@@ -1298,6 +1363,7 @@ foreach (entry IN ITEMS
 		"appkit_workspace_desktop_image|cocotron/tests/appkit-workspace-desktop-image.m|AppKit|DISPLAY"
 		"appkit_workspace_running_applications|cocotron/tests/appkit-workspace-running-applications.m|AppKit|DISPLAY"
 		"cg_screen_capture_sharing|cocotron/tests/cg-screen-capture-sharing.m|Cocoa,CoreGraphics,IOSurface|X11"
+		"cg_screen_capture_sharing_new|cocotron/tests/cg-screen-capture-sharing-new.m|Cocoa,CoreGraphics|X11"
 		"cg_screen_capture_sharing_gone|cocotron/tests/cg-screen-capture-sharing-gone.m|Cocoa,CoreGraphics,IOSurface|X11"
 		"cg_screen_capture_sharing_stale|cocotron/tests/cg-screen-capture-sharing-stale.m|Cocoa,CoreGraphics,OpenGL|X11"
 		"cg_screen_capture_window|cocotron/tests/cg-screen-capture-window.m|Cocoa,CoreGraphics,IOSurface|X11"
@@ -1412,6 +1478,7 @@ foreach (entry IN ITEMS
 		"appkit_modal_escape|cocotron/tests/appkit-modal-escape.m|AppKit|DISPLAY"
 		"appkit_panel_escape|cocotron/tests/appkit-panel-escape.m|AppKit|DISPLAY"
 		"appkit_popover_keyboard|cocotron/tests/appkit-popover-keyboard.m|AppKit|DISPLAY"
+		"appkit_popover_parent_window|cocotron/tests/appkit-popover-parent-window.m|AppKit|DISPLAY"
 		"appkit_table_selected_row|cocotron/tests/appkit-table-selected-row.m|AppKit|DISPLAY"
 		"appkit_textview_page_move|cocotron/tests/appkit-textview-page-move.m|AppKit|DISPLAY"
 		"appkit_textview_untracked_container|cocotron/tests/appkit-textview-untracked-container.m|AppKit|DISPLAY"
@@ -10273,9 +10340,9 @@ darling_listed_test(cocotron_appkit_tablet_cgevents src/external/cocotron/tests/
 darling_listed_test(cocotron_appkit_text_finder_client src/external/cocotron/tests/appkit-text-finder-client.m DISPLAY ARC ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_text_finder_panel src/external/cocotron/tests/appkit-text-finder-panel.m DISPLAY ARC ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_text_finder src/external/cocotron/tests/appkit-text-finder.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
-darling_listed_test(cocotron_appkit_tracking_area_in_visible_rect src/external/cocotron/tests/appkit-tracking-area-in-visible-rect.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
-darling_listed_test(cocotron_appkit_tracking_area_mouse_moved_inside src/external/cocotron/tests/appkit-tracking-area-mouse-moved-inside.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
-darling_listed_test(cocotron_appkit_tracking_area_without_accepts_mouse_moved src/external/cocotron/tests/appkit-tracking-area-without-accepts-mouse-moved.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
+darling_listed_test(cocotron_appkit_tracking_area_in_visible_rect src/external/cocotron/tests/appkit-tracking-area-in-visible-rect.m WARPS ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
+darling_listed_test(cocotron_appkit_tracking_area_mouse_moved_inside src/external/cocotron/tests/appkit-tracking-area-mouse-moved-inside.m WARPS ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
+darling_listed_test(cocotron_appkit_tracking_area_without_accepts_mouse_moved src/external/cocotron/tests/appkit-tracking-area-without-accepts-mouse-moved.m WARPS ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_viewcontroller_update_view_constraints src/external/cocotron/tests/appkit-viewcontroller-update-view-constraints.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_windows_need_update src/external/cocotron/tests/appkit-windows-need-update.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit Cocoa CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_x11_cursor_hidden_until_moves src/external/cocotron/tests/appkit-x11-cursor-hidden-until-moves.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit ApplicationServices CoreGraphics CoreText QuartzCore)

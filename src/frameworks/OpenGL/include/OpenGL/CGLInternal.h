@@ -35,6 +35,11 @@ CGL_EXPORT void CGLDestroyWindow(CGLWindowRef window);
 // Posted once, before the first swap of the CGL window of the native window.
 #define kCGLWindowWillFirstSwapNotification CFSTR("CGLWindowWillFirstSwapNotification")
 
+// Gives the window of a surface a new size with resize (wl_egl_window_resize): at once, or, while another thread than the
+// caller draws the surface, after that thread's next swap.
+CGL_EXPORT void _CGLResizeWindowSurface(void *native_window, int width, int height,
+    void (*resize)(void *native_window, int width, int height, int dx, int dy));
+
 // A swap changes the state of the native window's surface in several requests to the window system (a Wayland surface gets
 // its buffer attached and is then committed). A backend that changes the same surface does that between these two calls, so
 // that its requests do not come between those of a swap on another thread. The first call waits until the swap that is under
