@@ -21,5 +21,5 @@ clang -Wall -Werror -DHL_LIB=m68k_bridge -DHL_LIB_INDEX=HL_LIB_M68K_BRIDGE "$MH/
 grep -q '^base 0x44421000$' "$OUT/m68k_bridge.dump" || { echo "FAIL: m68k_bridge does not start at 0x44421000" >&2; exit 4; }
 python3 -I "$MH/hostlib-stubgen.py" ppc "$OUT/m68k_bridge.dump" > "$OUT/m68k_bridge_stub.s"
 "$T-as" -arch ppc -o "$OUT/m68k_bridge_stub.o" "$OUT/m68k_bridge_stub.s"
-"$LD64" -arch ppc -dylib -macosx_version_min 10.6 -install_name /usr/lib/libm68k_bridge.dylib -o "$OUT/libm68k_bridge.dylib" "$OUT/m68k_bridge_stub.o"
+"$LD64" -arch ppc -dylib -macosx_version_min 10.5 -install_name /usr/lib/libm68k_bridge.dylib -o "$OUT/libm68k_bridge.dylib" "$OUT/m68k_bridge_stub.o"
 echo "$OUT/libm68k_bridge.dylib"

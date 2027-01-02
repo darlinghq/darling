@@ -20,8 +20,13 @@ clang -Wall -Werror -DHL_LIB=trivial -DHL_LIB_INDEX=HL_LIB_TEST_TRIVIAL "$MH/hl_
 want="$(awk '$1 == "func" { print "_" $3 }' "$OUT/dump.txt" | sort | tr '\n' ' ')___dh_abi_hash "
 for a in i386 x86_64 ppc; do
 	python3 -I "$MH/hostlib-stubgen.py" "$a" "$OUT/dump.txt" > "$OUT/stub_$a.s"
-	if [ "$a" = ppc ]; then "$T-as" -arch ppc -o "$OUT/stub_$a.o" "$OUT/stub_$a.s"; else clang -target "$a-apple-macos10.6" -c "$OUT/stub_$a.s" -o "$OUT/stub_$a.o"; fi
-	"$LD64" -arch "$([ "$a" = ppc ] && echo ppc || echo "$a")" -dylib -macosx_version_min 10.6 -install_name /usr/lib/libdarlinghost.dylib -o "$OUT/libstub_$a.dylib" "$OUT/stub_$a.o"
+	if [ "$a" = ppc ]; then
+		"$T-as" -arch ppc -o "$OUT/stub_$a.o" "$OUT/stub_$a.s"
+		"$LD64" -arch ppc -dylib -macosx_version_min 10.5 -install_name /usr/lib/libdarlinghost.dylib -o "$OUT/libstub_$a.dylib" "$OUT/stub_$a.o"
+	else
+		clang -target "$a-apple-macos10.6" -c "$OUT/stub_$a.s" -o "$OUT/stub_$a.o"
+		"$LD64" -arch "$a" -dylib -macosx_version_min 10.6 -install_name /usr/lib/libdarlinghost.dylib -o "$OUT/libstub_$a.dylib" "$OUT/stub_$a.o"
+	fi
 	got="$("$T-nm" -gU "$OUT/libstub_$a.dylib" | awk '{ print $3 }' | sort | tr '\n' ' ')"
 	[ "$got" = "$(printf '%s' "$want" | tr ' ' '\n' | sort | tr '\n' ' ')" ] || fail "$a: exports differ from the dump: $got"
 	"$T-nm" -m "$OUT/libstub_$a.dylib" | grep -q '(__DATA,__data) external ___dh_abi_hash' || fail "$a: ___dh_abi_hash is not in (__DATA,__data)"
