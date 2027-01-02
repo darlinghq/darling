@@ -15,6 +15,9 @@
 // (QDBitmapFont.c). In particular a 'FOND' 0 makes its family the system font.
 // A family of the older kind, with bitmap fonts but no 'FOND' resource, is known the same way by its font name resource (a 'FONT'
 // resource of size 0).
+// A program of the classic Mac OS gets the Font Manager that its documentation describes (_QDSetClassicFontFamilies, which its
+// launcher calls): family numbers of the documented ranges, the standard families by name and number whether the system has them or
+// a stand-in, and the 'FOND' resources of the chain in the list of families; the list can be limited to a few of them.
 // SetOutlinePreferred and SetPreserveGlyph keep the Font Manager's two settings, both off at launch. With the first on, an
 // outline font is used where a family has both an outline and a bitmap font of the size. The second is only kept: the
 // outlines are never scaled to fit the ascent and descent, which is what preserving the glyphs' shape asks for.
@@ -36,6 +39,9 @@
 #include <CarbonCore/LowMem.h>
 
 bool _QDFamilyName(short familyID, Str255 name);
+CFStringRef _QDFamilyStandIn(short familyID);
+void _QDSetClassicFontFamilies(SInt32 fonts, const char *names);
+static bool chainFamilyName(short familyID, Str255 name);
 
 enum {
 	kQDInvalidFontFamily = -1,
@@ -45,6 +51,9 @@ enum {
 struct Family {
 	CFStringRef name;
 	SInt16 id;
+	SInt16 otherID;          // for a classic program: the number the family has for the other programs, 0 for a stand-in
+	CFStringRef standIn;     // for a standard family that is not installed: the family it is drawn in (a constant)
+	bool listed;             // the family iterator has it
 	unsigned char pname[256];
 };
 
@@ -61,6 +70,24 @@ static bool g_built;
 // Test: test_quirk_classic_family_numbers in tests/src/qd_font_families.c
 static const struct { const char *name; SInt16 id; } kClassic[] = { {"geneva", 3}, {"monaco", 4}, {"courier", 22}, {"symbol", 23} };
 
+// The families that Inside Macintosh: Text ("Font Family IDs") gives a number, and Palatino, which has none there. 0: a number made
+// from the name; Chicago's own number, 0, is the system font's. Those with a stand-in exist for a classic program also when they are
+// not installed: text in them is drawn in the stand-in, which the font manager resolves to a face of the kind (serif, sans serif or
+// monospaced). GUESS FL2 (Carbon/Classic/GUESS.tsv): which ones have one.
+static const struct { const char *name; SInt16 id; CFStringRef standIn; } kStandard[] = {
+	{"Chicago", 0, NULL},
+	{"New York", 2, CFSTR("Times")}, {"Geneva", 3, CFSTR("Geneva")}, {"Monaco", 4, CFSTR("Monaco")}, {"Venice", 5, NULL},
+	{"London", 6, NULL}, {"Athens", 7, NULL}, {"San Francisco", 8, NULL}, {"Toronto", 9, NULL}, {"Cairo", 11, NULL},
+	{"Los Angeles", 12, NULL}, {"Times", 20, CFSTR("Times")}, {"Helvetica", 21, CFSTR("Helvetica")},
+	{"Courier", 22, CFSTR("Courier")}, {"Symbol", 23, NULL}, {"Mobile", 24, NULL}, {"Palatino", 0, CFSTR("Times")},
+};
+enum { kStandardCount = sizeof(kStandard) / sizeof(kStandard[0]) };
+
+// What the launcher of a classic program asked for (_QDSetClassicFontFamilies)
+enum { kFontsNotClassic = 0, kFontsAll = 1, kFontsChosen = 2 };
+static SInt32 g_classicFonts;
+static CFArrayRef g_chosenNames;   // with kFontsChosen: the families to list, NULL for those of kStandard
+
 static int compareFamilyID(const void *a, const void *b)
 {
 	SInt16 x = ((const struct Family *) a)->id, y = ((const struct Family *) b)->id;
@@ -76,8 +103,14 @@ static int compareNames(const void *a, const void *b)
 // ranges of FOND numbers (16384 and up)
 enum { kNegativeNumbers = 32767, kPositiveNumbers = 15360 };
 
-static SInt16 numberFromSlot(uint32_t slot)
+// The numbers of the families of a classic program: "the range of IDs that all Roman font families should use" (Inside Macintosh:
+// Text, table 4-1; Technical Note TE02, "Font Family Numbers": a family number is one of 0 to 32767, never negative)
+enum { kFirstRomanFamily = 1024, kRomanFamilies = 16383 - kFirstRomanFamily };
+
+static SInt16 numberFromSlot(uint32_t slot, bool classic)
 {
+	if (classic)
+		return (SInt16) (kFirstRomanFamily + slot % kRomanFamilies);
 	slot %= kNegativeNumbers + kPositiveNumbers;
 	return slot < kNegativeNumbers ? (SInt16) (-32768 + (int) slot) : (SInt16) (1024 + (int) (slot - kNegativeNumbers));
 }
@@ -97,6 +130,95 @@ static void freeTable(struct Family *families, size_t count)
 	free(families);
 }
 
+static bool sameName(CFStringRef name, const char *other)
+{
+	CFStringRef o = CFStringCreateWithCString(NULL, other, kCFStringEncodingASCII);
+	bool same = CFStringCompare(name, o, kCFCompareCaseInsensitive) == kCFCompareEqualTo;
+	CFRelease(o);
+	return same;
+}
+
+// Gives the families, which are sorted by name, their numbers
+static void assignNumbers(struct Family *families, size_t count, bool classic)
+{
+	for (size_t i = 0; i < count; i++) {
+		families[i].id = 0;
+		if (classic) {
+			for (size_t c = 0; c < kStandardCount; c++)
+				if (kStandard[c].id && sameName(families[i].name, kStandard[c].name))
+					families[i].id = kStandard[c].id;
+		} else {
+			for (size_t c = 0; c < sizeof(kClassic) / sizeof(kClassic[0]); c++)
+				if (sameName(families[i].name, kClassic[c].name))
+					families[i].id = kClassic[c].id;
+		}
+	}
+	// the other families get numbers from a hash of the lower-case name (FNV-1a), stepping on when one is taken
+	for (size_t i = 0; i < count; i++) {
+		struct Family *f = &families[i];
+		if (f->id)
+			continue;
+		uint32_t slot = 2166136261u;
+		for (unsigned k = 1; k <= f->pname[0]; k++) {
+			unsigned char ch = f->pname[k];
+			if (ch >= 'A' && ch <= 'Z')
+				ch += 'a' - 'A';
+			slot = (slot ^ ch) * 16777619u;
+		}
+		while (numberUsed(families, count, numberFromSlot(slot, classic)))
+			slot++;
+		f->id = numberFromSlot(slot, classic);
+	}
+}
+
+static int compareFamilyName(const void *a, const void *b)
+{
+	return compareNames(&((const struct Family *) a)->name, &((const struct Family *) b)->name);
+}
+
+// Whether the list of families of a classic program has the family
+static bool familyListed(const struct Family *f)
+{
+	if (g_classicFonts != kFontsChosen)
+		return f->standIn == NULL;
+	if (!g_chosenNames) {
+		for (size_t c = 0; c < kStandardCount; c++)
+			if (sameName(f->name, kStandard[c].name))
+				return true;
+		return false;
+	}
+	for (CFIndex i = 0; i < CFArrayGetCount(g_chosenNames); i++)
+		if (CFStringCompare(f->name, CFArrayGetValueAtIndex(g_chosenNames, i), kCFCompareCaseInsensitive) == kCFCompareEqualTo)
+			return true;
+	return false;
+}
+
+// Makes the numbers of a table of installed families those of a classic program, and adds the standard families that are not
+// installed (there is room for them). Returns the new count.
+static size_t makeClassic(struct Family *families, size_t count)
+{
+	size_t installed = count;
+
+	for (size_t i = 0; i < installed; i++)
+		families[i].otherID = families[i].id;
+	for (size_t c = 0; c < kStandardCount; c++) {
+		bool found = kStandard[c].standIn == NULL;
+		for (size_t i = 0; i < installed && !found; i++)
+			found = sameName(families[i].name, kStandard[c].name);
+		if (found)
+			continue;
+		struct Family *f = &families[count++];
+		f->name = CFStringCreateWithCString(NULL, kStandard[c].name, kCFStringEncodingASCII);
+		CFStringGetPascalString(f->name, f->pname, sizeof(f->pname), kCFStringEncodingMacRoman);
+		f->standIn = kStandard[c].standIn;
+	}
+	qsort(families, count, sizeof(struct Family), compareFamilyName);
+	assignNumbers(families, count, true);
+	for (size_t i = 0; i < count; i++)
+		families[i].listed = familyListed(&families[i]);
+	return count;
+}
+
 static void rebuild(void)
 {
 	CFArrayRef available = CTFontManagerCopyAvailableFontFamilyNames();
@@ -113,35 +235,19 @@ static void rebuild(void)
 	}
 	// sorted by name, so that the numbers do not depend on the order the font manager answers in
 	qsort(names, count, sizeof(CFStringRef), compareNames);
-	struct Family *families = calloc(count ? count : 1, sizeof(struct Family));
+	if (g_classicFonts != kFontsNotClassic && count > kRomanFamilies - kStandardCount)
+		count = kRomanFamilies - kStandardCount;   // more than there are numbers for
+	struct Family *families = calloc(count + kStandardCount, sizeof(struct Family));
 
 	for (size_t i = 0; i < count; i++) {
 		struct Family *f = &families[i];
 		f->name = CFStringCreateCopy(NULL, names[i]);
 		CFStringGetPascalString(f->name, f->pname, sizeof(f->pname), kCFStringEncodingMacRoman);
-		for (size_t c = 0; c < sizeof(kClassic) / sizeof(kClassic[0]); c++) {
-			CFStringRef classic = CFStringCreateWithCString(NULL, kClassic[c].name, kCFStringEncodingASCII);
-			if (CFStringCompare(f->name, classic, kCFCompareCaseInsensitive) == kCFCompareEqualTo)
-				f->id = kClassic[c].id;
-			CFRelease(classic);
-		}
+		f->listed = true;
 	}
-	// the other families get numbers from a hash of the lower-case name (FNV-1a), stepping on when one is taken
-	for (size_t i = 0; i < count; i++) {
-		struct Family *f = &families[i];
-		if (f->id)
-			continue;
-		uint32_t slot = 2166136261u;
-		for (unsigned k = 1; k <= f->pname[0]; k++) {
-			unsigned char ch = f->pname[k];
-			if (ch >= 'A' && ch <= 'Z')
-				ch += 'a' - 'A';
-			slot = (slot ^ ch) * 16777619u;
-		}
-		while (numberUsed(families, count, numberFromSlot(slot)))
-			slot++;
-		f->id = numberFromSlot(slot);
-	}
+	assignNumbers(families, count, false);
+	if (g_classicFonts != kFontsNotClassic)
+		count = makeClassic(families, count);
 	qsort(families, count, sizeof(struct Family), compareFamilyID);
 	free(names);
 	if (available)
@@ -165,6 +271,10 @@ static const struct Family *findByID(SInt16 id)
 	for (size_t i = 0; i < g_count; i++)
 		if (g_families[i].id == id)
 			return &g_families[i];
+	// a document that a classic program wrote when the families had their other numbers
+	for (size_t i = 0; i < g_count && g_classicFonts != kFontsNotClassic && id; i++)
+		if (g_families[i].otherID == id)
+			return &g_families[i];
 	return NULL;
 }
 
@@ -182,6 +292,60 @@ static const struct Family *findByName(ConstStr255Param name)
 			found = &g_families[i];
 	CFRelease(wanted);
 	return found;
+}
+
+// For the launcher of a classic program, before the program runs. fonts is 1 for a classic program that has every family in its
+// list, 2 for one that has only some: those of names (UTF-8, separated by commas), or the standard families of Inside Macintosh for
+// NULL or an empty text; 0 is for any other program. A family that is not in the list is still found by its name and its number, so
+// that the text of a document keeps its font.
+void _QDSetClassicFontFamilies(SInt32 fonts, const char *names)
+{
+	CFMutableArrayRef chosen = NULL;
+	CFStringRef text = fonts == kFontsChosen && names ? CFStringCreateWithCString(NULL, names, kCFStringEncodingUTF8) : NULL;
+
+	if (text) {
+		CFArrayRef parts = CFStringCreateArrayBySeparatingStrings(NULL, text, CFSTR(","));
+		chosen = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
+		for (CFIndex i = 0; i < CFArrayGetCount(parts); i++) {
+			CFMutableStringRef name = CFStringCreateMutableCopy(NULL, 0, CFArrayGetValueAtIndex(parts, i));
+			CFStringTrimWhitespace(name);
+			if (CFStringGetLength(name) > 0)
+				CFArrayAppendValue(chosen, name);
+			CFRelease(name);
+		}
+		CFRelease(parts);
+		CFRelease(text);
+		if (CFArrayGetCount(chosen) == 0) {
+			CFRelease(chosen);
+			chosen = NULL;
+		}
+	}
+	pthread_mutex_lock(&g_lock);
+	CFArrayRef old = g_chosenNames;
+	g_classicFonts = fonts == kFontsAll || fonts == kFontsChosen ? fonts : kFontsNotClassic;
+	g_chosenNames = chosen;
+	g_built = false;
+	pthread_mutex_unlock(&g_lock);
+	if (old)
+		CFRelease(old);
+}
+
+// The family that the text of a standard family is drawn in when a classic program uses it and it is not installed, else NULL. For
+// QDText.c.
+CFStringRef _QDFamilyStandIn(short familyID)
+{
+	Str255 name;
+	CFStringRef standIn = NULL;
+
+	if (familyID == 0 || familyID == 1 || chainFamilyName(familyID, name))
+		return NULL;
+	pthread_mutex_lock(&g_lock);
+	ensureBuilt();
+	const struct Family *f = findByID(familyID);
+	if (f)
+		standIn = f->standIn;
+	pthread_mutex_unlock(&g_lock);
+	return standIn;
 }
 
 // A family that has no 'FOND' resource is named by its font name resource: the 'FONT' resource of size 0 of the family, whose ID is
@@ -474,9 +638,104 @@ struct IteratorState {
 	SInt16 *numbers;
 };
 
+static int compareNumbers(const void *a, const void *b)
+{
+	return *(const SInt16 *) a - *(const SInt16 *) b;
+}
+
+static bool hasNumber(const SInt16 *numbers, size_t count, SInt16 number)
+{
+	for (size_t i = 0; i < count; i++)
+		if (numbers[i] == number)
+			return true;
+	return false;
+}
+
+// The numbers of the families in the resource chain, each once: the 'FOND' resources and the font name resources. NULL for none.
+static SInt16 *copyChainFamilies(size_t *count)
+{
+	ResourceCount fonds = CountResources('FOND'), fonts = CountResources('FONT');
+	SInt16 *numbers = fonds + fonts > 0 ? malloc(sizeof(SInt16) * (fonds + fonts)) : NULL;
+	Boolean load = LMGetResLoad();
+
+	*count = 0;
+	if (!numbers)
+		return NULL;
+	SetResLoad(false);
+	for (ResourceIndex i = 1; i <= fonds + fonts; i++) {
+		bool fond = i <= fonds;
+		Handle resource = fond ? GetIndResource('FOND', i) : GetIndResource('FONT', i - fonds);
+		short id;
+		ResType type;
+		Str255 name;
+
+		if (!resource)
+			continue;
+		name[0] = 0;
+		GetResInfo(resource, &id, &type, name);
+		if (name[0] == 0)
+			continue;
+		if (!fond) {
+			if (id < 0 || id % kFontIDsPerFamily != 0)
+				continue;
+			id /= kFontIDsPerFamily;
+		}
+		if (!hasNumber(numbers, *count, id))
+			numbers[(*count)++] = id;
+	}
+	SetResLoad(load);
+	return numbers;
+}
+
+// The families of a classic program: those of the resource chain, which its resource calls and menus are documented to go by
+// (Macintosh Toolbox Essentials, "AppendResMenu": the resources of all open resource files), then the listed ones of the table that
+// neither have the number nor the name of one of them.
+static OSStatus fillClassicIterator(struct IteratorState *s)
+{
+	size_t chained = 0, count;
+	SInt16 *chain = copyChainFamilies(&chained);
+	Str255 *names = chained ? malloc(sizeof(Str255) * chained) : NULL;
+	OSStatus status = noErr;
+
+	if (!names)
+		chained = 0;
+	for (size_t i = 0; i < chained; i++)
+		if (!chainFamilyName(chain[i], names[i]))
+			names[i][0] = 0;
+	pthread_mutex_lock(&g_lock);
+	rebuild();
+	SInt16 *numbers = malloc(sizeof(SInt16) * (chained + g_count + 1));
+	if (numbers) {
+		if (chained)
+			memcpy(numbers, chain, sizeof(SInt16) * chained);
+		count = chained;
+		for (size_t i = 0; i < g_count; i++) {
+			bool hidden = !g_families[i].listed || hasNumber(chain, chained, g_families[i].id);
+			for (size_t k = 0; k < chained && !hidden; k++)
+				hidden = findByName(names[k]) == &g_families[i];
+			if (!hidden)
+				numbers[count++] = g_families[i].id;
+		}
+		qsort(numbers, count, sizeof(SInt16), compareNumbers);
+		free(s->numbers);
+		s->numbers = numbers;
+		s->count = (UInt32) count;
+		s->index = 0;
+		s->magic = ITERATOR_MAGIC;
+	} else {
+		status = memFullErr;
+	}
+	pthread_mutex_unlock(&g_lock);
+	free(names);
+	free(chain);
+	return status;
+}
+
 static OSStatus fillIterator(FMFontFamilyIterator *it, bool refresh)
 {
 	struct IteratorState *s = (struct IteratorState *) it;
+	if (g_classicFonts != kFontsNotClassic)
+		return fillClassicIterator(s);
 	pthread_mutex_lock(&g_lock);
 	if (refresh)
 		rebuild();

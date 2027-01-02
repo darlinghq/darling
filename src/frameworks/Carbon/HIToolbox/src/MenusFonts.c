@@ -252,7 +252,7 @@ static size_t collectFamilies(short filter, struct Entry** out)
 		UInt32 encoding = 0;
 
 		memset(&entry, 0, sizeof(entry));
-		if (FMGetFontFamilyName(family, entry.name) != noErr || entry.name[0] == 0 || entry.name[1] == '.')
+		if (FMGetFontFamilyName(family, entry.name) != noErr || entry.name[0] == 0 || entry.name[1] == '.' || entry.name[1] == '%')
 			continue;
 		if (FMGetFontFamilyTextEncoding(family, &encoding) == noErr)
 			entry.script = (short) ((encoding & 0xFFFF) < 32 ? (encoding & 0xFFFF) : 0);
