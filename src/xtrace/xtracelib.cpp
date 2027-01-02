@@ -21,7 +21,7 @@ extern "C" void darling_mach_syscall_entry_trampoline(void);
 extern "C" void darling_mach_syscall_exit_trampoline(void);
 extern "C" void darling_bsd_syscall_entry_trampoline(void);
 extern "C" void darling_bsd_syscall_exit_trampoline(void);
-extern "C" int sys_thread_selfid(void);
+extern "C" long long sys_thread_selfid(void);
 
 static void xtrace_thread_exit_hook(void);
 static void xtrace_execve_inject_hook(const char*** envp_ptr);
@@ -296,7 +296,7 @@ void xtrace_start_line(xtrace::String* log, int indent)
 {
 	xtrace_set_gray_color(log);
 
-	log->append_format("[%d]", sys_thread_selfid());
+	log->append_format("[%d]", (int)sys_thread_selfid());
         for (int i = 0; i < indent + 1; i++)
 		log->append(" ");
 
@@ -442,7 +442,7 @@ static void ensure_logfile(void) {
 
 		strlcpy(filename, xtrace_logfile_base, PATH_MAX);
 
-		__simple_snprintf(append, sizeof(append), ".%d", sys_thread_selfid());
+		__simple_snprintf(append, sizeof(append), ".%d", (int)sys_thread_selfid());
 		strlcat(filename, append, PATH_MAX);
 
 		fd = _open_for_xtrace(filename, O_WRONLY | O_APPEND | O_CLOEXEC | O_CREAT, S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH);

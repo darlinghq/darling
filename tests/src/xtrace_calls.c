@@ -35,16 +35,21 @@ static void check(int ok, const char* what)
 	failures += !ok;
 }
 
-static void* close_bad_descriptor(void* unused)
+static void* close_bad_descriptor(void* ready)
 {
-	(void)unused;
 	close(1234);
+	write(*(int*)ready, "", 1);
+	// the program ends first
+	while (1)
+		pause();
 	return NULL;
 }
 
 static int traced(void)
 {
 	pthread_t thread;
+	int ready[2];
+	char byte;
 	int fd = open("/etc/passwd", O_RDONLY);
 
 	if (fd < 0 || lseek(fd, 5, SEEK_SET) != 5)
@@ -52,7 +57,7 @@ static int traced(void)
 	close(fd);
 	if (access("/nonexistent-xtrace", F_OK) != -1 || errno != ENOENT)
 		return 2;
-	if (pthread_create(&thread, NULL, close_bad_descriptor, NULL) != 0 || pthread_join(thread, NULL) != 0)
+	if (pipe(ready) != 0 || pthread_create(&thread, NULL, close_bad_descriptor, &ready[1]) != 0 || read(ready[0], &byte, 1) != 1)
 		return 3;
 	return 7;
 }
@@ -91,6 +96,7 @@ int main(int argc, char** argv)
 	check(strstr(trace, "open(\"/etc/passwd\"") != NULL, "open() with its path");
 	check(strstr(trace, "lseek(") != NULL, "lseek()");
 	check(strstr(trace, "access(\"/nonexistent-xtrace\"") != NULL, "access() with its path");
+	check(strstr(trace, "[0] ") == NULL, "every call has the number of its thread");
 	check(strstr(trace, "close(1234)") != NULL, "a call of another thread");
 	if (failures != 0)
 		fwrite(trace, 1, length, stdout);

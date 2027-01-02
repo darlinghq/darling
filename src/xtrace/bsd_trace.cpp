@@ -1086,8 +1086,8 @@ void darling_bsd_syscall_exit_print(uintptr_t retval)
 {
 	xtrace::String log;
 #ifdef __ppc__
-	// lseek returns a 64-bit off_t in r3:r4, big-endian, so the low word is r4
-	if (xtrace_current_call() == 199)
+	// lseek and thread_selfid return 64 bits in r3:r4, big-endian, so the low word is r4
+	if (xtrace_current_call() == 199 || xtrace_current_call() == 372)
 		retval = low;
 #endif
 	handle_generic_exit(&log, bsd_defs, "bsd", retval, 0);
