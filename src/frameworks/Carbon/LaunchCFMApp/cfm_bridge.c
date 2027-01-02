@@ -265,6 +265,32 @@ static void prepared_add(uint32_t at, uint32_t length, const uint8_t *container,
 	pthread_mutex_unlock(&prepared_lock);
 }
 
+const char *cfm_bridge_prepare_fragment(const struct cfm_bridge_env *env, uint32_t address, uint32_t *vector)
+{
+	static _Thread_local char message[240];
+	struct cfm_connection *connection = NULL;
+	uint32_t length = cfm_pef_container_length(guest_read, (void *)env, address), at;
+	const uint8_t *container = length != 0 ? env->guest(env->ctx, address, length) : NULL;
+	int16_t err;
+
+	if (container == NULL)
+		return "CallUniversalProc: the routine descriptor needs its fragment prepared, and its procDescriptor is not a PEF container";
+	if ((*vector = prepared_main(address, length, container)) != 0)
+		return NULL;
+	if (env->fragments == NULL)
+		return "CallUniversalProc: the routine descriptor needs its fragment prepared, and this environment has no fragment table";
+	err = cfm_get_mem_fragment(env->fragments, container, length, "", CFM_LOAD_PRIVATE, &connection, &at);
+	if (err != CFM_FRAG_OK || at == 0) {
+		snprintf(message, sizeof message, err != CFM_FRAG_OK
+			? "CallUniversalProc: the fragment of the routine descriptor cannot be prepared (error %d)"
+			: "CallUniversalProc: the fragment of the routine descriptor has no main symbol", (int)err);
+		return message;
+	}
+	*vector = at;
+	prepared_add(address, length, container, at);
+	return NULL;
+}
+
 /* CallUniversalProc of a static RoutineDescriptor: a descriptor that is data in a code resource or a fragment's data section and not one
    that NewRoutineDescriptor made ("Inside Macintosh: PowerPC System Software", Mixed Mode Manager, "Routine Descriptors" and "Routine
    Flags"). The PowerPC record is the routine (the descriptor of a 68K routine alone was served earlier, by the 68K engine); its
@@ -273,10 +299,9 @@ static void prepared_add(uint32_t at, uint32_t length, const uint8_t *container,
    is called with the record's procedure information. *handled is zero when upp is no descriptor at all. */
 static const char *call_static_descriptor(const struct cfm_bridge_env *env, const uint32_t args[CFM_BRIDGE_ARGS], uint32_t *result, int *handled)
 {
-	static _Thread_local char message[240];
+	const char *message;
 	struct cfm_rd_record r;
-	uint32_t params[CFM_MM_CALL_PARAMS], proc, vector, thunk, length, at;
-	const uint8_t *container;
+	uint32_t params[CFM_MM_CALL_PARAMS], proc, vector, thunk;
 	enum cfm_mm_status st;
 
 	*handled = 0;
@@ -287,28 +312,8 @@ static const char *call_static_descriptor(const struct cfm_bridge_env *env, cons
 		return "CallUniversalProc: the descriptor holds a 68K routine only, and there is no 68K emulator here";
 	proc = cfm_rd_proc_address(args[0], &r);
 	vector = proc;
-	if (r.flags & CFM_RD_FLAG_NEEDS_PREPARING) {
-		struct cfm_connection *connection = NULL;
-		int16_t err;
-
-		length = cfm_pef_container_length(guest_read, (void *)env, proc);
-		container = length != 0 ? env->guest(env->ctx, proc, length) : NULL;
-		if (container == NULL)
-			return "CallUniversalProc: the routine descriptor needs its fragment prepared, and its procDescriptor is not a PEF container";
-		if ((vector = prepared_main(proc, length, container)) == 0) {
-			if (env->fragments == NULL)
-				return "CallUniversalProc: the routine descriptor needs its fragment prepared, and this environment has no fragment table";
-			err = cfm_get_mem_fragment(env->fragments, container, length, "", CFM_LOAD_PRIVATE, &connection, &at);
-			if (err != CFM_FRAG_OK || at == 0) {
-				snprintf(message, sizeof message, err != CFM_FRAG_OK
-					? "CallUniversalProc: the fragment of the routine descriptor cannot be prepared (error %d)"
-					: "CallUniversalProc: the fragment of the routine descriptor has no main symbol", (int)err);
-				return message;
-			}
-			vector = at;
-			prepared_add(proc, length, container, vector);
-		}
-	}
+	if (r.flags & CFM_RD_FLAG_NEEDS_PREPARING && (message = cfm_bridge_prepare_fragment(env, proc, &vector)) != NULL)
+		return message;
 	if (!cfm_upp_thunk(env->upp, vector, &thunk))
 		return "CallUniversalProc: out of memory for a routine descriptor";
 	st = cfm_call_universal(env->upp, env->call, env->ctx, thunk, r.proc_info, params, universal_params(args, params), result);

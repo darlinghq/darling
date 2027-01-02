@@ -93,6 +93,10 @@ const char *cfm_bridge_call(const struct cfm_bridge_env *env, const struct cfm_b
 int cfm_bridge_call_named(const struct cfm_bridge_env *env, const char *name, const uint32_t args[CFM_BRIDGE_ARGS], uint32_t *r3,
 	const char **message);
 
+/* Prepares the PEF container at a guest address, once, as GetMemFragment does, and gives its main symbol: the routine of a descriptor that
+   has kFragmentNeedsPreparing. NULL, or a sentence that says why it could not be done. */
+const char *cfm_bridge_prepare_fragment(const struct cfm_bridge_env *env, uint32_t address, uint32_t *vector);
+
 /* The routine for the import called name from library, or NULL if there is none */
 const struct cfm_bridge_routine *cfm_bridge_find(const char *library, const char *name);
 
