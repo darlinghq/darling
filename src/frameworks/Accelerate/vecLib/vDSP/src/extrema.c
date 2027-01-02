@@ -23,24 +23,11 @@
 void vDSP_maxmgv(const float *__A, vDSP_Stride __IA, float *__C, vDSP_Length __N)
 {
 	*__C = -INFINITY;
-
-	if (__N != 1)
+	for (vDSP_Length i = 0; i < __N; ++i)
 	{
-		#pragma clang loop vectorize(enable)
-		for (vDSP_Length i = 0; i < __N; i++)
-		{
-			if (*__C < fabsf(__A[i * __IA]))
-				*__C = fabsf(__A[i * __IA]);
-		}
-	}
-	else
-	{
-		#pragma clang loop vectorize(enable)
-		for (vDSP_Length i = 0; i < __N; i++)
-		{
-			if (*__C < fabsf(__A[i]))
-				*__C = fabsf(__A[i]);
-		}
+		const float magnitude = fabsf(__A[(vDSP_Stride)i * __IA]);
+		if (*__C < magnitude)
+			*__C = magnitude;
 	}
 }
 

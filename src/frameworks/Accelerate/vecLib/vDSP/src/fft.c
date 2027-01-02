@@ -20,6 +20,7 @@
 #pragma STDC FP_CONTRACT OFF
 
 #include <vDSP/vDSP.h>
+#include <limits.h>
 #include <math.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -32,14 +33,33 @@
 
 struct OpaqueFFTSetup {
 	vDSP_Length log2n;
+	FFTRadix radix;
 	float* twiddleReal;
 	float* twiddleImag;
 };
 
+struct OpaqueFFTSetupD {
+	vDSP_Length log2n;
+	FFTRadix radix;
+	double *twiddleReal;
+	double *twiddleImag;
+};
+
 struct vDSP_DFT_SetupStruct {
-	vDSP_Length length;
+	vDSP_Length length, radix, log2p;
 	vDSP_DFT_Direction direction;
-	int isReal;
+	bool isReal;
+	FFTSetup fft;
+	vDSP_DCT_Type dct;
+	vDSP_Length *leaders;
+	vDSP_Length leaderCount;
+};
+
+struct vDSP_DFT_SetupStructD {
+	vDSP_Length length, radix, log2p;
+	vDSP_DFT_Direction direction;
+	bool isReal;
+	FFTSetupD fft;
 };
 
 #define VDSP_PI 3.14159265358979323846264338327950288419716939937510
@@ -672,8 +692,8 @@ static void vdsp_dft_zrop_exact(const float *Ir, const float *Ii,
 
 FFTSetup vDSP_create_fftsetup(vDSP_Length __Log2n, FFTRadix __Radix)
 {
-	// Only radix 2 lengths are implemented; failing is the documented way to refuse.
-	if (__Radix != kFFTRadix2 || __Log2n >= 31)
+	if ((__Radix != kFFTRadix2 && __Radix != kFFTRadix3 && __Radix != kFFTRadix5) ||
+	    __Log2n >= sizeof(size_t) * CHAR_BIT || ((size_t)1 << __Log2n) > SIZE_MAX / sizeof(float))
 		return NULL;
 
 	FFTSetup setup = malloc(sizeof(*setup));
@@ -681,9 +701,10 @@ FFTSetup vDSP_create_fftsetup(vDSP_Length __Log2n, FFTRadix __Radix)
 		return NULL;
 
 	const size_t size = (size_t) 1 << __Log2n;
-	const size_t count = size / 2 + 1;
+	const size_t count = size;
 
 	setup->log2n = __Log2n;
+	setup->radix = __Radix;
 	setup->twiddleReal = malloc(count * sizeof(float));
 	setup->twiddleImag = malloc(count * sizeof(float));
 
@@ -693,11 +714,15 @@ FFTSetup vDSP_create_fftsetup(vDSP_Length __Log2n, FFTRadix __Radix)
 		return NULL;
 	}
 
-	for (size_t k = 0; k < count; k++)
+	for (size_t half = 1; half <= size / 2; half *= 2)
 	{
-		const double angle = -2.0 * M_PI * (double) k / (double) size;
-		setup->twiddleReal[k] = (float) cos(angle);
-		setup->twiddleImag[k] = (float) sin(angle);
+		const size_t offset = half - 1;
+		for (size_t i = 0; i < half; ++i)
+		{
+			const double angle = -VDSP_PI * (double)i / (double)half;
+			setup->twiddleReal[offset + i] = (float)cos(angle);
+			setup->twiddleImag[offset + i] = (float)sin(angle);
+		}
 	}
 	return setup;
 }
@@ -711,58 +736,152 @@ void vDSP_destroy_fftsetup(FFTSetup __setup)
 	free(__setup);
 }
 
-// In-place unscaled radix 2 transform of 2^log2m complex values.
-static void complexFFT(const float* twR, const float* twI, vDSP_Length setupLog2,
-                       float* re, float* im, long stride, vDSP_Length log2m, int direction)
+
+
+static void reverseLowBits(float *plane, size_t width, size_t length, const uint16_t *mirror)
 {
-	const size_t m = (size_t) 1 << log2m;
-
-	for (size_t i = 1, j = 0; i < m; i++)
+	for (size_t first = 0; first < length; first += width)
 	{
-		size_t bit = m >> 1;
-		for (; j & bit; bit >>= 1)
-			j ^= bit;
-		j ^= bit;
-
-		if (i < j)
+		float *row = plane + first;
+		for (size_t i = 1; i < width; ++i)
 		{
-			const long a = (long) i * stride, b = (long) j * stride;
-			const float tr = re[a], ti = im[a];
-			re[a] = re[b];
-			im[a] = im[b];
-			re[b] = tr;
-			im[b] = ti;
+			const size_t j = mirror[i];
+			if (i < j)
+			{
+				const float temporary = row[i];
+				row[i] = row[j];
+				row[j] = temporary;
+			}
+		}
+	}
+}
+
+// View the two halves of the index as a square with the optional middle
+// bit selecting a plane. Reversing the low bits before and after the
+// transpose reverses both halves while keeping most accesses local.
+static void reverseFFTIndex(float *plane, size_t width, size_t length, const uint16_t *mirror)
+{
+	const size_t pitch = length / width;
+	reverseLowBits(plane, width, length, mirror);
+	const size_t tile = 8;
+	for (size_t middle = 0; middle < pitch; middle += width)
+	{
+		for (size_t row = 0; row < width; row += tile)
+		{
+			for (size_t col = row; col < width; col += tile)
+			{
+				for (size_t i = row; i < row + tile; ++i)
+				{
+					const size_t first = col > i ? col : i + 1;
+					for (size_t j = first; j < col + tile; ++j)
+					{
+						const size_t a = i * pitch + middle + j;
+						const size_t b = j * pitch + middle + i;
+						const float temporary = plane[a];
+						plane[a] = plane[b];
+						plane[b] = temporary;
+					}
+				}
+			}
+		}
+	}
+	reverseLowBits(plane, width, length, mirror);
+}
+
+static void reverseFFTIndices(float *re, float *im, vDSP_Length log2n)
+{
+	const size_t length = (size_t)1 << log2n;
+	const size_t width = (size_t)1 << (log2n / 2);
+	uint16_t mirror[2048];
+	mirror[0] = 0;
+	for (size_t i = 1; i < width; ++i)
+		mirror[i] = (uint16_t)((mirror[i / 2] / 2) + (i % 2) * (width / 2));
+	reverseFFTIndex(re, width, length, mirror);
+	reverseFFTIndex(im, width, length, mirror);
+}
+
+// Cooley-Tukey radix 2 with bit reversal. The contiguous path keeps the
+// butterflies independent so that the compiler can vectorize each stage.
+static void fftStages(const float *twR, const float *twI,
+                          float *restrict re, float *restrict im,
+                          size_t n, size_t span, size_t end, float sign)
+{
+	for (; span <= end; span <<= 1)
+	{
+		const size_t half = span / 2;
+		const float *wr = twR + half - 1, *wi = twI + half - 1;
+		for (size_t start = 0; start < n; start += span)
+		{
+			float *lowR = re + start, *highR = lowR + half;
+			float *lowI = im + start, *highI = lowI + half;
+			for (size_t k = 0; k < half; ++k)
+			{
+				const float w = sign * wi[k];
+				const float tr = highR[k] * wr[k] - highI[k] * w;
+				const float ti = highR[k] * w + highI[k] * wr[k];
+				highR[k] = lowR[k] - tr;
+				highI[k] = lowI[k] - ti;
+				lowR[k] += tr;
+				lowI[k] += ti;
+			}
+		}
+	}
+}
+
+// Cooley-Tukey radix 2 with bit reversal.
+static void complexFFT(const float *twR, const float *twI,
+                           float *restrict re, float *restrict im, vDSP_Stride stride, vDSP_Length log2n, FFTDirection direction)
+{
+	const size_t n = (size_t)1 << log2n;
+	if (stride == 1 && log2n >= 12 && log2n <= 23)
+		reverseFFTIndices(re, im, log2n);
+	else
+	{
+		for (size_t i = 1, j = 0; i < n; ++i)
+		{
+			size_t bit = n >> 1;
+			while (j & bit)
+			{
+				j ^= bit;
+				bit >>= 1;
+			}
+			j ^= bit;
+			if (i < j)
+			{
+				const vDSP_Stride a = (vDSP_Stride)i * stride, b = (vDSP_Stride)j * stride;
+				const float r = re[a], m = im[a];
+				re[a] = re[b];
+				im[a] = im[b];
+				re[b] = r;
+				im[b] = m;
+			}
 		}
 	}
 
-	const float sign = direction > 0 ? 1.0f : -1.0f;
-
-	for (vDSP_Length stage = 1; stage <= log2m; stage++)
+	const float sign = direction == kFFTDirection_Forward ? 1 : -1;
+	if (stride == 1 && twR)
 	{
-		const size_t span = (size_t) 1 << stage;
-		const size_t half = span / 2;
-		const size_t step = twR ? (((size_t) 1 << setupLog2) / span) : 0;
-
-		for (size_t start = 0; start < m; start += span)
+		// Complete the stages that fit in cache before streaming the whole vector.
+		const size_t block = n < 4096 ? n : 4096;
+		for (size_t first = 0; first < n; first += block)
+			fftStages(twR, twI, re + first, im + first, block, 2, block, sign);
+		fftStages(twR, twI, re, im, n, 2 * block, n, sign);
+		return;
+	}
+	for (size_t span = 2; span <= n; span <<= 1)
+	{
+		const size_t half = span / 2, offset = half - 1;
+		for (size_t k = 0; k < half; ++k)
 		{
-			for (size_t k = 0; k < half; k++)
+			const double angle = -2.0 * VDSP_PI * (double)k / (double)span;
+			const float wr = twR ? twR[offset + k] : (float)cos(angle);
+			const float wi = sign * (twI ? twI[offset + k] : (float)sin(angle));
+			for (size_t start = 0; start < n; start += span)
 			{
-				float wr, wi;
-				if (twR)
-				{
-					wr = twR[k * step];
-					wi = sign * twI[k * step];
-				}
-				else
-				{
-					const double ang = (direction > 0 ? -2.0 : 2.0) * VDSP_PI * (double) k / (double) span;
-					wr = (float) cos(ang);
-					wi = (float) sin(ang);
-				}
-				const long a = (long) (start + k) * stride, b = (long) (start + k + half) * stride;
+				const vDSP_Stride a = (vDSP_Stride)(start + k) * stride;
+				const vDSP_Stride b = a + (vDSP_Stride)half * stride;
 				const float tr = re[b] * wr - im[b] * wi;
 				const float ti = re[b] * wi + im[b] * wr;
-
 				re[b] = re[a] - tr;
 				im[b] = im[a] - ti;
 				re[a] += tr;
@@ -771,6 +890,422 @@ static void complexFFT(const float* twR, const float* twI, vDSP_Length setupLog2
 		}
 	}
 }
+
+// A packed real FFT is the transform of x[2j] + i*x[2j+1] followed by
+// separating the even and odd spectra. The forward API doubles the result.
+static void realFFTStage(float *re, float *im, vDSP_Stride stride, size_t m,
+                             const float *twR, const float *twI, size_t step, FFTDirection direction)
+{
+	const bool forward = direction == kFFTDirection_Forward;
+	const float dc = re[0], nyquist = im[0];
+	const float scale = forward ? 2 : 1;
+	re[0] = scale * (dc + nyquist);
+	im[0] = scale * (dc - nyquist);
+	for (size_t k = 1; k <= m / 2; ++k)
+	{
+		const vDSP_Stride a = (vDSP_Stride)k * stride, b = (vDSP_Stride)(m - k) * stride;
+		const float sumR = re[a] + re[b], sumI = im[a] - im[b];
+		const float difR = re[a] - re[b], difI = im[a] + im[b];
+		const double angle = -VDSP_PI * (double)k / (double)m;
+		const float wr = twR ? twR[k * step] : (float)cos(angle);
+		const float wi = twI ? twI[k * step] : (float)sin(angle);
+		const float tr = forward ? wr * difI + wi * difR : wi * difR - wr * difI;
+		const float ti = forward ? wi * difI - wr * difR : wr * difR + wi * difI;
+		re[a] = sumR + tr;
+		im[a] = sumI + ti;
+		if (a != b)
+		{
+			re[b] = sumR - tr;
+			im[b] = ti - sumI;
+		}
+	}
+}
+
+static void copySplit(const DSPSplitComplex *input, vDSP_Stride iinput,
+                           const DSPSplitComplex *out, vDSP_Stride iout, vDSP_Length n)
+{
+	if (iinput == 1 && iout == 1)
+	{
+		memmove(out->realp, input->realp, n * sizeof(float));
+		memmove(out->imagp, input->imagp, n * sizeof(float));
+		return;
+	}
+	for (vDSP_Length i = 0; i < n; ++i)
+	{
+		const vDSP_Stride src = (vDSP_Stride)i * iinput, dst = (vDSP_Stride)i * iout;
+		const float real = input->realp[src], imag = input->imagp[src];
+		out->realp[dst] = real;
+		out->imagp[dst] = imag;
+	}
+}
+
+static void reverseSplit(float *re, float *im, vDSP_Stride stride, size_t first, size_t last)
+{
+	while (last - first > 1)
+	{
+		const vDSP_Stride a = (vDSP_Stride)first++ * stride;
+		const vDSP_Stride b = (vDSP_Stride)--last * stride;
+		const float r = re[a], j = im[a];
+		re[a] = re[b];
+		im[a] = im[b];
+		re[b] = r;
+		im[b] = j;
+	}
+}
+
+// Transpose P rows of a fixed small width in place by joining column runs
+// from the two halves. Splitting on rows keeps each rotation contiguous.
+static void deinterleave(float *re, float *im, vDSP_Stride stride, size_t rows, size_t columns)
+{
+	if (rows < 2)
+		return;
+	const size_t half = rows / 2, mid = half * columns;
+	deinterleave(re, im, stride, half, columns);
+	deinterleave(re + (vDSP_Stride)mid * stride, im + (vDSP_Stride)mid * stride, stride, half, columns);
+	for (size_t i = 0; i + 1 < columns; ++i)
+	{
+		const size_t first = i * rows + half, pivot = mid + i * half;
+		reverseSplit(re, im, stride, first, pivot);
+		reverseSplit(re, im, stride, pivot, pivot + half);
+		reverseSplit(re, im, stride, first, pivot + half);
+	}
+}
+
+static void mixedFFT(const float *twR, const float *twI,
+                         const float *ir, const float *ii, vDSP_Stride is, float *re, float *im, vDSP_Stride os,
+                         vDSP_Length log2n, size_t radix, FFTDirection direction)
+{
+	const size_t rows = (size_t)1 << log2n;
+	const size_t n = rows * radix;
+	const bool inplace = ir == re || ii == im;
+	const size_t colStep = inplace ? 1 : rows, rowStep = inplace ? radix : 1;
+	const DSPSplitComplex out = {re, im};
+	if (inplace)
+	{
+		// Copy only the disjoint plane when one plane is already in place.
+		if (ir != re)
+			for (size_t i = 0; i < n; ++i)
+				re[(vDSP_Stride)i * os] = ir[(vDSP_Stride)i * is];
+		if (ii != im)
+			for (size_t i = 0; i < n; ++i)
+				im[(vDSP_Stride)i * os] = ii[(vDSP_Stride)i * is];
+	}
+	else
+	{
+		for (size_t col = 0; col < radix; ++col)
+		{
+			for (size_t row = 0; row < rows; ++row)
+			{
+				const vDSP_Stride src = (vDSP_Stride)(row * radix + col) * is;
+				const vDSP_Stride dst = (vDSP_Stride)(col * rows + row) * os;
+				out.realp[dst] = ir[src];
+				out.imagp[dst] = ii[src];
+			}
+		}
+	}
+	for (size_t col = 0; col < radix; ++col)
+	{
+		const vDSP_Stride start = (vDSP_Stride)(col * colStep) * os;
+		complexFFT(twR, twI, re + start, im + start, (vDSP_Stride)rowStep * os, log2n, direction);
+	}
+	if (radix == 1)
+		return;
+
+	const double angle = (direction == kFFTDirection_Forward ? -2.0 : 2.0) * VDSP_PI;
+	double rootsR[15], rootsI[15];
+	for (size_t j = 0; j < radix; ++j)
+	{
+		rootsR[j] = cos(angle * (double)j / (double)radix);
+		rootsI[j] = sin(angle * (double)j / (double)radix);
+	}
+	for (size_t row = 0; row < rows; ++row)
+	{
+		double tr[15], ti[15];
+		for (size_t j = 0; j < radix; ++j)
+		{
+			const double phase = angle * (double)row * (double)j / (double)n;
+			const double wr = cos(phase), wi = sin(phase);
+			const vDSP_Stride index = (vDSP_Stride)(row * rowStep + j * colStep) * os;
+			tr[j] = re[index] * wr - im[index] * wi;
+			ti[j] = re[index] * wi + im[index] * wr;
+		}
+		for (size_t k = 0; k < radix; ++k)
+		{
+			double real = 0, imag = 0;
+			for (size_t j = 0; j < radix; ++j)
+			{
+				const size_t root = (k * j) % radix;
+				real += tr[j] * rootsR[root] - ti[j] * rootsI[root];
+				imag += tr[j] * rootsI[root] + ti[j] * rootsR[root];
+			}
+			const vDSP_Stride index = (vDSP_Stride)(row * rowStep + k * colStep) * os;
+			re[index] = (float)real;
+			im[index] = (float)imag;
+		}
+	}
+	if (inplace)
+		deinterleave(re, im, os, rows, radix);
+}
+
+
+// Cooley-Tukey radix 2 with bit reversal. The contiguous path keeps the
+// butterflies independent so that the compiler can vectorize each stage.
+static void fftStagesD(const double *twR, const double *twI,
+                          double *restrict re, double *restrict im,
+                          size_t n, size_t span, size_t end, double sign)
+{
+	for (; span <= end; span <<= 1)
+	{
+		const size_t half = span / 2;
+		const double *wr = twR + half - 1, *wi = twI + half - 1;
+		for (size_t start = 0; start < n; start += span)
+		{
+			double *lowR = re + start, *highR = lowR + half;
+			double *lowI = im + start, *highI = lowI + half;
+			for (size_t k = 0; k < half; ++k)
+			{
+				const double w = sign * wi[k];
+				const double tr = highR[k] * wr[k] - highI[k] * w;
+				const double ti = highR[k] * w + highI[k] * wr[k];
+				highR[k] = lowR[k] - tr;
+				highI[k] = lowI[k] - ti;
+				lowR[k] += tr;
+				lowI[k] += ti;
+			}
+		}
+	}
+}
+
+// Cooley-Tukey radix 2 with bit reversal.
+static void complexFFTD(const double *twR, const double *twI,
+                           double *restrict re, double *restrict im, vDSP_Stride stride, vDSP_Length log2n, FFTDirection direction)
+{
+	const size_t n = (size_t)1 << log2n;
+	for (size_t i = 1, j = 0; i < n; ++i)
+	{
+		size_t bit = n >> 1;
+		while (j & bit)
+		{
+			j ^= bit;
+			bit >>= 1;
+		}
+		j ^= bit;
+		if (i < j)
+		{
+			const vDSP_Stride a = (vDSP_Stride)i * stride, b = (vDSP_Stride)j * stride;
+			const double r = re[a], m = im[a];
+			re[a] = re[b];
+			im[a] = im[b];
+			re[b] = r;
+			im[b] = m;
+		}
+	}
+
+	const double sign = direction == kFFTDirection_Forward ? 1 : -1;
+	if (stride == 1 && twR && n > 4)
+	{
+		// Complete the stages that fit in cache before streaming the whole vector.
+		const size_t block = n < 4096 ? n : 4096;
+		for (size_t first = 0; first < n; first += block)
+			fftStagesD(twR, twI, re + first, im + first, block, 2, block, sign);
+		fftStagesD(twR, twI, re, im, n, 2 * block, n, sign);
+		return;
+	}
+	for (size_t span = 2; span <= n; span <<= 1)
+	{
+		const size_t half = span / 2, offset = half - 1;
+		for (size_t k = 0; k < half; ++k)
+		{
+			const double angle = -2.0 * VDSP_PI * (double)k / (double)span;
+			const double wr = twR ? twR[offset + k] : (double)cos(angle);
+			const double wi = sign * (twI ? twI[offset + k] : (double)sin(angle));
+			for (size_t start = 0; start < n; start += span)
+			{
+				const vDSP_Stride a = (vDSP_Stride)(start + k) * stride;
+				const vDSP_Stride b = a + (vDSP_Stride)half * stride;
+				double tr, ti;
+				// Unit and quarter-turn butterflies do not multiply by
+				// zero, so a nonfinite component cannot cross the axes.
+				if (k == 0)
+				{
+					tr = re[b];
+					ti = im[b];
+				}
+				else if (k == half / 2)
+				{
+					tr = sign * im[b];
+					ti = -sign * re[b];
+				}
+				else
+				{
+					tr = re[b] * wr - im[b] * wi;
+					ti = re[b] * wi + im[b] * wr;
+				}
+				re[b] = re[a] - tr;
+				im[b] = im[a] - ti;
+				re[a] += tr;
+				im[a] += ti;
+			}
+		}
+	}
+}
+
+// A packed real FFT is the transform of x[2j] + i*x[2j+1] followed by
+// separating the even and odd spectra. The forward API doubles the result.
+static void realFFTStageD(double *re, double *im, vDSP_Stride stride, size_t m,
+                             const double *twR, const double *twI, size_t step, FFTDirection direction)
+{
+	const bool forward = direction == kFFTDirection_Forward;
+	const double dc = re[0], nyquist = im[0];
+	const double scale = forward ? 2 : 1;
+	re[0] = scale * (dc + nyquist);
+	im[0] = scale * (dc - nyquist);
+	for (size_t k = 1; k <= m / 2; ++k)
+	{
+		const vDSP_Stride a = (vDSP_Stride)k * stride, b = (vDSP_Stride)(m - k) * stride;
+		const double sumR = re[a] + re[b], sumI = im[a] - im[b];
+		const double difR = re[a] - re[b], difI = im[a] + im[b];
+		const double angle = -VDSP_PI * (double)k / (double)m;
+		const double wr = twR ? twR[k * step] : (double)cos(angle);
+		const double wi = twI ? twI[k * step] : (double)sin(angle);
+		const double tr = forward ? wr * difI + wi * difR : wi * difR - wr * difI;
+		const double ti = forward ? wi * difI - wr * difR : wr * difR + wi * difI;
+		re[a] = sumR + tr;
+		im[a] = sumI + ti;
+		if (a != b)
+		{
+			re[b] = sumR - tr;
+			im[b] = ti - sumI;
+		}
+	}
+}
+
+static void copySplitD(const DSPDoubleSplitComplex *input, vDSP_Stride iinput,
+                           const DSPDoubleSplitComplex *out, vDSP_Stride iout, vDSP_Length n)
+{
+	if (iinput == 1 && iout == 1)
+	{
+		memmove(out->realp, input->realp, n * sizeof(double));
+		memmove(out->imagp, input->imagp, n * sizeof(double));
+		return;
+	}
+	for (vDSP_Length i = 0; i < n; ++i)
+	{
+		const vDSP_Stride src = (vDSP_Stride)i * iinput, dst = (vDSP_Stride)i * iout;
+		const double real = input->realp[src], imag = input->imagp[src];
+		out->realp[dst] = real;
+		out->imagp[dst] = imag;
+	}
+}
+
+static void reverseSplitD(double *re, double *im, vDSP_Stride stride, size_t first, size_t last)
+{
+	while (last - first > 1)
+	{
+		const vDSP_Stride a = (vDSP_Stride)first++ * stride;
+		const vDSP_Stride b = (vDSP_Stride)--last * stride;
+		const double r = re[a], j = im[a];
+		re[a] = re[b];
+		im[a] = im[b];
+		re[b] = r;
+		im[b] = j;
+	}
+}
+
+// Transpose P rows of a fixed small width in place by joining column runs
+// from the two halves. Splitting on rows keeps each rotation contiguous.
+static void deinterleaveD(double *re, double *im, vDSP_Stride stride, size_t rows, size_t columns)
+{
+	if (rows < 2)
+		return;
+	const size_t half = rows / 2, mid = half * columns;
+	deinterleaveD(re, im, stride, half, columns);
+	deinterleaveD(re + (vDSP_Stride)mid * stride, im + (vDSP_Stride)mid * stride, stride, half, columns);
+	for (size_t i = 0; i + 1 < columns; ++i)
+	{
+		const size_t first = i * rows + half, pivot = mid + i * half;
+		reverseSplitD(re, im, stride, first, pivot);
+		reverseSplitD(re, im, stride, pivot, pivot + half);
+		reverseSplitD(re, im, stride, first, pivot + half);
+	}
+}
+
+static void mixedFFTD(const double *twR, const double *twI,
+                         const double *ir, const double *ii, vDSP_Stride is, double *re, double *im, vDSP_Stride os,
+                         vDSP_Length log2n, size_t radix, FFTDirection direction)
+{
+	const size_t rows = (size_t)1 << log2n;
+	const size_t n = rows * radix;
+	const bool inplace = ir == re || ii == im;
+	const size_t colStep = inplace ? 1 : rows, rowStep = inplace ? radix : 1;
+	const DSPDoubleSplitComplex out = {re, im};
+	if (inplace)
+	{
+		// Copy only the disjoint plane when one plane is already in place.
+		if (ir != re)
+			for (size_t i = 0; i < n; ++i)
+				re[(vDSP_Stride)i * os] = ir[(vDSP_Stride)i * is];
+		if (ii != im)
+			for (size_t i = 0; i < n; ++i)
+				im[(vDSP_Stride)i * os] = ii[(vDSP_Stride)i * is];
+	}
+	else
+	{
+		for (size_t col = 0; col < radix; ++col)
+		{
+			for (size_t row = 0; row < rows; ++row)
+			{
+				const vDSP_Stride src = (vDSP_Stride)(row * radix + col) * is;
+				const vDSP_Stride dst = (vDSP_Stride)(col * rows + row) * os;
+				out.realp[dst] = ir[src];
+				out.imagp[dst] = ii[src];
+			}
+		}
+	}
+	for (size_t col = 0; col < radix; ++col)
+	{
+		const vDSP_Stride start = (vDSP_Stride)(col * colStep) * os;
+		complexFFTD(twR, twI, re + start, im + start, (vDSP_Stride)rowStep * os, log2n, direction);
+	}
+	if (radix == 1)
+		return;
+
+	const double angle = (direction == kFFTDirection_Forward ? -2.0 : 2.0) * VDSP_PI;
+	double rootsR[15], rootsI[15];
+	for (size_t j = 0; j < radix; ++j)
+	{
+		rootsR[j] = cos(angle * (double)j / (double)radix);
+		rootsI[j] = sin(angle * (double)j / (double)radix);
+	}
+	for (size_t row = 0; row < rows; ++row)
+	{
+		double tr[15], ti[15];
+		for (size_t j = 0; j < radix; ++j)
+		{
+			const double phase = angle * (double)row * (double)j / (double)n;
+			const double wr = cos(phase), wi = sin(phase);
+			const vDSP_Stride index = (vDSP_Stride)(row * rowStep + j * colStep) * os;
+			tr[j] = re[index] * wr - im[index] * wi;
+			ti[j] = re[index] * wi + im[index] * wr;
+		}
+		for (size_t k = 0; k < radix; ++k)
+		{
+			double real = 0, imag = 0;
+			for (size_t j = 0; j < radix; ++j)
+			{
+				const size_t root = (k * j) % radix;
+				real += tr[j] * rootsR[root] - ti[j] * rootsI[root];
+				imag += tr[j] * rootsI[root] + ti[j] * rootsR[root];
+			}
+			const vDSP_Stride index = (vDSP_Stride)(row * rowStep + k * colStep) * os;
+			re[index] = (double)real;
+			im[index] = (double)imag;
+		}
+	}
+	if (inplace)
+		deinterleaveD(re, im, os, rows, radix);
+}
+
 
 void vDSP_fft_zip(FFTSetup __Setup, const DSPSplitComplex* __C, vDSP_Stride __IC, vDSP_Length __Log2N, FFTDirection __Direction)
 {
@@ -783,7 +1318,7 @@ void vDSP_fft_zip(FFTSetup __Setup, const DSPSplitComplex* __C, vDSP_Stride __IC
 		vdsp_fft_zip_exact(__C, __IC, (unsigned int) __Log2N, __Direction);
 		return;
 	}
-	complexFFT(__Setup->twiddleReal, __Setup->twiddleImag, __Setup->log2n,
+	complexFFT(__Setup->twiddleReal, __Setup->twiddleImag,
 	           __C->realp, __C->imagp, (long) __IC, __Log2N, __Direction);
 }
 
@@ -798,68 +1333,15 @@ void vDSP_fft_zrip(FFTSetup __Setup, const DSPSplitComplex* __C, vDSP_Stride __I
 		return;
 	}
 
-	float* const re = __C->realp;
-	float* const im = __C->imagp;
-	const long s = __IC;
-	const size_t m = (size_t) 1 << (__Log2N - 1);
-	const size_t step = ((size_t) 1 << __Setup->log2n) >> __Log2N;
-
+	const size_t m = (size_t)1 << (__Log2N - 1);
+	const size_t offset = m - 1;
 	if (__Direction == kFFTDirection_Forward)
-	{
-		complexFFT(__Setup->twiddleReal, __Setup->twiddleImag, __Setup->log2n,
-		           re, im, s, __Log2N - 1, kFFTDirection_Forward);
-
-		const float z0r = re[0], z0i = im[0];
-		re[0] = 2.0f * (z0r + z0i);
-		im[0] = 2.0f * (z0r - z0i);
-
-		for (size_t k = 1; k <= m / 2; k++)
-		{
-			const long a = (long) k * s, b = (long) (m - k) * s;
-			const float sumR = re[a] + re[b], sumI = im[a] - im[b];
-			const float difR = re[a] - re[b], difI = im[a] + im[b];
-			const float wr = __Setup->twiddleReal[k * step], wi = __Setup->twiddleImag[k * step];
-
-			const float tr = wr * difI + wi * difR;
-			const float ti = wi * difI - wr * difR;
-
-			re[a] = sumR + tr;
-			im[a] = sumI + ti;
-			if (a != b)
-			{
-				re[b] = sumR - tr;
-				im[b] = ti - sumI;
-			}
-		}
-	}
-	else
-	{
-		const float dc = re[0], nyquist = im[0];
-		re[0] = dc + nyquist;
-		im[0] = dc - nyquist;
-
-		for (size_t k = 1; k <= m / 2; k++)
-		{
-			const long a = (long) k * s, b = (long) (m - k) * s;
-			const float sumR = re[a] + re[b], sumI = im[a] - im[b];
-			const float difR = re[a] - re[b], difI = im[a] + im[b];
-			const float wr = __Setup->twiddleReal[k * step], wi = -__Setup->twiddleImag[k * step];
-
-			const float tr = -(wr * difI + wi * difR);
-			const float ti = wr * difR - wi * difI;
-
-			re[a] = sumR + tr;
-			im[a] = sumI + ti;
-			if (a != b)
-			{
-				re[b] = sumR - tr;
-				im[b] = ti - sumI;
-			}
-		}
-
-		complexFFT(__Setup->twiddleReal, __Setup->twiddleImag, __Setup->log2n,
-		           re, im, s, __Log2N - 1, kFFTDirection_Inverse);
-	}
+		complexFFT(__Setup->twiddleReal, __Setup->twiddleImag,
+		           __C->realp, __C->imagp, __IC, __Log2N - 1, __Direction);
+	realFFTStage(__C->realp, __C->imagp, __IC, m, __Setup->twiddleReal + offset, __Setup->twiddleImag + offset, 1, __Direction);
+	if (__Direction == kFFTDirection_Inverse)
+		complexFFT(__Setup->twiddleReal, __Setup->twiddleImag,
+		           __C->realp, __C->imagp, __IC, __Log2N - 1, __Direction);
 }
 
 /* Validate Apple-supported DFT length: N = f * 2^n with f in {1, 3, 5, 15}. */
@@ -881,234 +1363,1008 @@ static int dft_decompose_length(vDSP_Length N, vDSP_Length* out_f, unsigned int*
 	return 1;
 }
 
-/* General mixed-radix (f * 2^p, f in {1, 3, 5, 15}) complex DFT fallback. */
-static void dft_zop_general(const float* Ir, const float* Ii, float* Or, float* Oi,
-                            vDSP_Length N, vDSP_DFT_Direction dir)
+
+void vDSP_fft_zipD(FFTSetupD setup, const DSPDoubleSplitComplex *data, vDSP_Stride idata, vDSP_Length log2n, FFTDirection direction)
 {
-	vDSP_Length f = 1;
-	unsigned int log2p = 0;
-	if (!dft_decompose_length(N, &f, &log2p))
+	if (!setup || !data || log2n > setup->log2n)
 		return;
+	complexFFTD(setup->twiddleReal, setup->twiddleImag,
+	            data->realp, data->imagp, idata, log2n, direction);
+}
 
-	const size_t P = (size_t) 1 << log2p;
-	float* tr = (float*) malloc(N * sizeof(float));
-	float* ti = (float*) malloc(N * sizeof(float));
-	float* out_r = (float*) malloc(N * sizeof(float));
-	float* out_i = (float*) malloc(N * sizeof(float));
-	if (!tr || !ti || !out_r || !out_i)
-	{
-		free(tr); free(ti); free(out_r); free(out_i);
+void vDSP_fft_zripD(FFTSetupD setup, const DSPDoubleSplitComplex *data, vDSP_Stride idata, vDSP_Length log2n, FFTDirection direction)
+{
+	if (!setup || !data || log2n == 0 || log2n > setup->log2n)
 		return;
+	const size_t m = (size_t)1 << (log2n - 1);
+	const size_t offset = m - 1;
+	if (direction == kFFTDirection_Forward)
+		complexFFTD(setup->twiddleReal, setup->twiddleImag,
+		            data->realp, data->imagp, idata, log2n - 1, direction);
+	realFFTStageD(data->realp, data->imagp, idata, m, setup->twiddleReal + offset, setup->twiddleImag + offset, 1, direction);
+	if (direction == kFFTDirection_Inverse)
+		complexFFTD(setup->twiddleReal, setup->twiddleImag,
+		            data->realp, data->imagp, idata, log2n - 1, direction);
+}
+
+void vDSP_fft_zipt(FFTSetup setup, const DSPSplitComplex *data, vDSP_Stride idata, const DSPSplitComplex *scratch, vDSP_Length log2n, FFTDirection direction)
+{
+	(void)scratch;
+	vDSP_fft_zip(setup, data, idata, log2n, direction);
+}
+
+void vDSP_fft_ziptD(FFTSetupD setup, const DSPDoubleSplitComplex *data, vDSP_Stride idata, const DSPDoubleSplitComplex *scratch, vDSP_Length log2n, FFTDirection direction)
+{
+	(void)scratch;
+	vDSP_fft_zipD(setup, data, idata, log2n, direction);
+}
+
+void vDSP_fftm_zip(FFTSetup setup, const DSPSplitComplex *data, vDSP_Stride idata, vDSP_Stride dataDistance, vDSP_Length log2n, vDSP_Length count, FFTDirection direction)
+{
+	if (!setup || log2n > setup->log2n)
+		return;
+	if (dataDistance == 0)
+		dataDistance = idata * ((vDSP_Stride)1 << (log2n));
+	for (vDSP_Length i = 0; i < count; ++i)
+	{
+		const DSPSplitComplex signal = {data->realp + (vDSP_Stride)i * dataDistance, data->imagp + (vDSP_Stride)i * dataDistance};
+		vDSP_fft_zip(setup, &signal, idata, log2n, direction);
+	}
+}
+
+void vDSP_fftm_zipD(FFTSetupD setup, const DSPDoubleSplitComplex *data, vDSP_Stride idata, vDSP_Stride dataDistance, vDSP_Length log2n, vDSP_Length count, FFTDirection direction)
+{
+	if (!setup || log2n > setup->log2n)
+		return;
+	if (dataDistance == 0)
+		dataDistance = idata * ((vDSP_Stride)1 << (log2n));
+	for (vDSP_Length i = 0; i < count; ++i)
+	{
+		const DSPDoubleSplitComplex signal = {data->realp + (vDSP_Stride)i * dataDistance, data->imagp + (vDSP_Stride)i * dataDistance};
+		vDSP_fft_zipD(setup, &signal, idata, log2n, direction);
+	}
+}
+
+void vDSP_fftm_zipt(FFTSetup setup, const DSPSplitComplex *data, vDSP_Stride idata, vDSP_Stride dataDistance, const DSPSplitComplex *scratch, vDSP_Length log2n, vDSP_Length count, FFTDirection direction)
+{
+	(void)scratch;
+	vDSP_fftm_zip(setup, data, idata, dataDistance, log2n, count, direction);
+}
+
+void vDSP_fftm_ziptD(FFTSetupD setup, const DSPDoubleSplitComplex *data, vDSP_Stride idata, vDSP_Stride dataDistance, const DSPDoubleSplitComplex *scratch, vDSP_Length log2n, vDSP_Length count, FFTDirection direction)
+{
+	(void)scratch;
+	vDSP_fftm_zipD(setup, data, idata, dataDistance, log2n, count, direction);
+}
+
+void vDSP_fft2d_zip(FFTSetup setup, const DSPSplitComplex *data, vDSP_Stride idata, vDSP_Stride dataDistance, vDSP_Length log2columns, vDSP_Length log2rows, FFTDirection direction)
+{
+	if (!setup || !data || log2columns > setup->log2n || log2rows > setup->log2n)
+		return;
+	const vDSP_Length columns = (vDSP_Length)1 << log2columns, rows = (vDSP_Length)1 << log2rows;
+	if (dataDistance == 0)
+		dataDistance = idata * (vDSP_Stride)columns;
+	vDSP_fftm_zip(setup, data, idata, dataDistance, log2columns, rows, direction);
+	vDSP_fftm_zip(setup, data, dataDistance, idata, log2rows, columns, direction);
+}
+
+void vDSP_fft2d_zipD(FFTSetupD setup, const DSPDoubleSplitComplex *data, vDSP_Stride idata, vDSP_Stride dataDistance, vDSP_Length log2columns, vDSP_Length log2rows, FFTDirection direction)
+{
+	if (!setup || !data || log2columns > setup->log2n || log2rows > setup->log2n)
+		return;
+	const vDSP_Length columns = (vDSP_Length)1 << log2columns, rows = (vDSP_Length)1 << log2rows;
+	if (dataDistance == 0)
+		dataDistance = idata * (vDSP_Stride)columns;
+	vDSP_fftm_zipD(setup, data, idata, dataDistance, log2columns, rows, direction);
+	vDSP_fftm_zipD(setup, data, dataDistance, idata, log2rows, columns, direction);
+}
+
+void vDSP_fft2d_zipt(FFTSetup setup, const DSPSplitComplex *data, vDSP_Stride idata, vDSP_Stride dataDistance, const DSPSplitComplex *scratch, vDSP_Length log2columns, vDSP_Length log2rows, FFTDirection direction)
+{
+	(void)scratch;
+	vDSP_fft2d_zip(setup, data, idata, dataDistance, log2columns, log2rows, direction);
+}
+
+void vDSP_fft2d_ziptD(FFTSetupD setup, const DSPDoubleSplitComplex *data, vDSP_Stride idata, vDSP_Stride dataDistance, const DSPDoubleSplitComplex *scratch, vDSP_Length log2columns, vDSP_Length log2rows, FFTDirection direction)
+{
+	(void)scratch;
+	vDSP_fft2d_zipD(setup, data, idata, dataDistance, log2columns, log2rows, direction);
+}
+
+void vDSP_fft_zript(FFTSetup setup, const DSPSplitComplex *data, vDSP_Stride idata, const DSPSplitComplex *scratch, vDSP_Length log2n, FFTDirection direction)
+{
+	(void)scratch;
+	vDSP_fft_zrip(setup, data, idata, log2n, direction);
+}
+
+void vDSP_fft_zriptD(FFTSetupD setup, const DSPDoubleSplitComplex *data, vDSP_Stride idata, const DSPDoubleSplitComplex *scratch, vDSP_Length log2n, FFTDirection direction)
+{
+	(void)scratch;
+	vDSP_fft_zripD(setup, data, idata, log2n, direction);
+}
+
+void vDSP_fftm_zrip(FFTSetup setup, const DSPSplitComplex *data, vDSP_Stride idata, vDSP_Stride dataDistance, vDSP_Length log2n, vDSP_Length count, FFTDirection direction)
+{
+	if (!setup || log2n == 0 || log2n > setup->log2n)
+		return;
+	if (dataDistance == 0)
+		dataDistance = idata * ((vDSP_Stride)1 << (log2n - 1));
+	for (vDSP_Length i = 0; i < count; ++i)
+	{
+		const DSPSplitComplex signal = {data->realp + (vDSP_Stride)i * dataDistance, data->imagp + (vDSP_Stride)i * dataDistance};
+		vDSP_fft_zrip(setup, &signal, idata, log2n, direction);
+	}
+}
+
+void vDSP_fftm_zripD(FFTSetupD setup, const DSPDoubleSplitComplex *data, vDSP_Stride idata, vDSP_Stride dataDistance, vDSP_Length log2n, vDSP_Length count, FFTDirection direction)
+{
+	if (!setup || log2n == 0 || log2n > setup->log2n)
+		return;
+	if (dataDistance == 0)
+		dataDistance = idata * ((vDSP_Stride)1 << (log2n - 1));
+	for (vDSP_Length i = 0; i < count; ++i)
+	{
+		const DSPDoubleSplitComplex signal = {data->realp + (vDSP_Stride)i * dataDistance, data->imagp + (vDSP_Stride)i * dataDistance};
+		vDSP_fft_zripD(setup, &signal, idata, log2n, direction);
+	}
+}
+
+void vDSP_fftm_zript(FFTSetup setup, const DSPSplitComplex *data, vDSP_Stride idata, vDSP_Stride dataDistance, const DSPSplitComplex *scratch, vDSP_Length log2n, vDSP_Length count, FFTDirection direction)
+{
+	(void)scratch;
+	vDSP_fftm_zrip(setup, data, idata, dataDistance, log2n, count, direction);
+}
+
+void vDSP_fftm_zriptD(FFTSetupD setup, const DSPDoubleSplitComplex *data, vDSP_Stride idata, vDSP_Stride dataDistance, const DSPDoubleSplitComplex *scratch, vDSP_Length log2n, vDSP_Length count, FFTDirection direction)
+{
+	(void)scratch;
+	vDSP_fftm_zripD(setup, data, idata, dataDistance, log2n, count, direction);
+}
+
+void vDSP_fft2d_zrip(FFTSetup setup, const DSPSplitComplex *data, vDSP_Stride idata, vDSP_Stride dataDistance, vDSP_Length log2columns, vDSP_Length log2rows, FFTDirection direction)
+{
+	if (!setup || !data || log2columns == 0 || log2columns > setup->log2n || log2rows > setup->log2n)
+		return;
+	const vDSP_Stride half = (vDSP_Stride)1 << (log2columns - 1);
+	const vDSP_Length rows = (vDSP_Length)1 << log2rows;
+	if (dataDistance == 0)
+		dataDistance = idata * half;
+	if (direction == kFFTDirection_Forward)
+		vDSP_fftm_zrip(setup, data, idata, dataDistance, log2columns, rows, direction);
+
+	// The horizontal DC and Nyquist columns are two independent real
+	// signals. Pack each vertical spectrum in adjacent rows of its plane,
+	// as observed on macOS 27.3.
+	if (log2rows != 0)
+	{
+		const DSPSplitComplex dc = {data->realp, data->realp + dataDistance};
+		const DSPSplitComplex nyquist = {data->imagp, data->imagp + dataDistance};
+		vDSP_fft_zrip(setup, &dc, 2 * dataDistance, log2rows, direction);
+		vDSP_fft_zrip(setup, &nyquist, 2 * dataDistance, log2rows, direction);
+		if (direction == kFFTDirection_Forward)
+		{
+			// Horizontal processing already applied the real FFT's factor of two.
+			for (vDSP_Length row = 0; row < rows; ++row)
+			{
+				const vDSP_Stride i = (vDSP_Stride)row * dataDistance;
+				data->realp[i] *= (float)0.5;
+				data->imagp[i] *= (float)0.5;
+			}
+		}
+	}
+	if (half > 1)
+	{
+		const DSPSplitComplex regular = {data->realp + idata, data->imagp + idata};
+		vDSP_fftm_zip(setup, &regular, dataDistance, idata, log2rows, (vDSP_Length)half - 1, direction);
 	}
 
-	const double sign = (dir == vDSP_DFT_FORWARD) ? -2.0 : 2.0;
+	if (direction == kFFTDirection_Inverse)
+		vDSP_fftm_zrip(setup, data, idata, dataDistance, log2columns, rows, direction);
+}
 
-	/* f independent radix-2 FFTs of size P on stride-f subsequences */
-	for (vDSP_Length r = 0; r < f; r++)
+void vDSP_fft2d_zripD(FFTSetupD setup, const DSPDoubleSplitComplex *data, vDSP_Stride idata, vDSP_Stride dataDistance, vDSP_Length log2columns, vDSP_Length log2rows, FFTDirection direction)
+{
+	if (!setup || !data || log2columns == 0 || log2columns > setup->log2n || log2rows > setup->log2n)
+		return;
+	const vDSP_Stride half = (vDSP_Stride)1 << (log2columns - 1);
+	const vDSP_Length rows = (vDSP_Length)1 << log2rows;
+	if (dataDistance == 0)
+		dataDistance = idata * half;
+	if (direction == kFFTDirection_Forward)
+		vDSP_fftm_zripD(setup, data, idata, dataDistance, log2columns, rows, direction);
+
+	// The horizontal DC and Nyquist columns are two independent real
+	// signals. Pack each vertical spectrum in adjacent rows of its plane,
+	// as observed on macOS 27.3.
+	if (log2rows != 0)
 	{
-		float* sub_r = tr + r * P;
-		float* sub_i = ti + r * P;
-		for (size_t m = 0; m < P; m++)
+		const DSPDoubleSplitComplex dc = {data->realp, data->realp + dataDistance};
+		const DSPDoubleSplitComplex nyquist = {data->imagp, data->imagp + dataDistance};
+		vDSP_fft_zripD(setup, &dc, 2 * dataDistance, log2rows, direction);
+		vDSP_fft_zripD(setup, &nyquist, 2 * dataDistance, log2rows, direction);
+		if (direction == kFFTDirection_Forward)
 		{
-			sub_r[m] = Ir[m * f + r];
-			sub_i[m] = Ii[m * f + r];
-		}
-		if (log2p >= 2 && log2p <= 9)
-		{
-			DSPSplitComplex sc = { sub_r, sub_i };
-			vdsp_fft_zip_exact(&sc, 1, log2p, (int) dir);
-		}
-		else if (log2p > 0)
-		{
-			complexFFT(NULL, NULL, 0, sub_r, sub_i, 1, log2p, (int) dir);
+			// Horizontal processing already applied the real FFT's factor of two.
+			for (vDSP_Length row = 0; row < rows; ++row)
+			{
+				const vDSP_Stride i = (vDSP_Stride)row * dataDistance;
+				data->realp[i] *= (double)0.5;
+				data->imagp[i] *= (double)0.5;
+			}
 		}
 	}
-
-	if (f == 1)
+	if (half > 1)
 	{
-		memcpy(Or, tr, N * sizeof(float));
-		memcpy(Oi, ti, N * sizeof(float));
+		const DSPDoubleSplitComplex regular = {data->realp + idata, data->imagp + idata};
+		vDSP_fftm_zipD(setup, &regular, dataDistance, idata, log2rows, (vDSP_Length)half - 1, direction);
+	}
+
+	if (direction == kFFTDirection_Inverse)
+		vDSP_fftm_zripD(setup, data, idata, dataDistance, log2columns, rows, direction);
+}
+
+void vDSP_fft2d_zript(FFTSetup setup, const DSPSplitComplex *data, vDSP_Stride idata, vDSP_Stride dataDistance, const DSPSplitComplex *scratch, vDSP_Length log2columns, vDSP_Length log2rows, FFTDirection direction)
+{
+	(void)scratch;
+	vDSP_fft2d_zrip(setup, data, idata, dataDistance, log2columns, log2rows, direction);
+}
+
+void vDSP_fft2d_zriptD(FFTSetupD setup, const DSPDoubleSplitComplex *data, vDSP_Stride idata, vDSP_Stride dataDistance, const DSPDoubleSplitComplex *scratch, vDSP_Length log2columns, vDSP_Length log2rows, FFTDirection direction)
+{
+	(void)scratch;
+	vDSP_fft2d_zripD(setup, data, idata, dataDistance, log2columns, log2rows, direction);
+}
+
+void vDSP_fft_zop(FFTSetup setup, const DSPSplitComplex *input, vDSP_Stride iinput, const DSPSplitComplex *out, vDSP_Stride iout, vDSP_Length log2n, FFTDirection direction)
+{
+	if (!setup || !input || !out || log2n > setup->log2n)
+		return;
+	copySplit(input, iinput, out, iout, (vDSP_Length)1 << (log2n));
+	vDSP_fft_zip(setup, out, iout, log2n, direction);
+}
+
+void vDSP_fft_zopD(FFTSetupD setup, const DSPDoubleSplitComplex *input, vDSP_Stride iinput, const DSPDoubleSplitComplex *out, vDSP_Stride iout, vDSP_Length log2n, FFTDirection direction)
+{
+	if (!setup || !input || !out || log2n > setup->log2n)
+		return;
+	copySplitD(input, iinput, out, iout, (vDSP_Length)1 << (log2n));
+	vDSP_fft_zipD(setup, out, iout, log2n, direction);
+}
+
+void vDSP_fft_zopt(FFTSetup setup, const DSPSplitComplex *input, vDSP_Stride iinput, const DSPSplitComplex *out, vDSP_Stride iout, const DSPSplitComplex *scratch, vDSP_Length log2n, FFTDirection direction)
+{
+	(void)scratch;
+	vDSP_fft_zop(setup, input, iinput, out, iout, log2n, direction);
+}
+
+void vDSP_fft_zoptD(FFTSetupD setup, const DSPDoubleSplitComplex *input, vDSP_Stride iinput, const DSPDoubleSplitComplex *out, vDSP_Stride iout, const DSPDoubleSplitComplex *scratch, vDSP_Length log2n, FFTDirection direction)
+{
+	(void)scratch;
+	vDSP_fft_zopD(setup, input, iinput, out, iout, log2n, direction);
+}
+
+void vDSP_fftm_zop(FFTSetup setup, const DSPSplitComplex *input, vDSP_Stride iinput, vDSP_Stride inputDistance, const DSPSplitComplex *out, vDSP_Stride iout, vDSP_Stride outDistance, vDSP_Length log2n, vDSP_Length count, FFTDirection direction)
+{
+	if (!setup || log2n > setup->log2n)
+		return;
+	if (inputDistance == 0)
+		inputDistance = iinput * ((vDSP_Stride)1 << (log2n));
+	if (outDistance == 0)
+		outDistance = iout * ((vDSP_Stride)1 << (log2n));
+	for (vDSP_Length i = 0; i < count; ++i)
+	{
+		const vDSP_Stride src = (vDSP_Stride)i * inputDistance, dst = (vDSP_Stride)i * outDistance;
+		const DSPSplitComplex inSignal = {input->realp + src, input->imagp + src};
+		const DSPSplitComplex outSignal = {out->realp + dst, out->imagp + dst};
+		vDSP_fft_zop(setup, &inSignal, iinput, &outSignal, iout, log2n, direction);
+	}
+}
+
+void vDSP_fftm_zopD(FFTSetupD setup, const DSPDoubleSplitComplex *input, vDSP_Stride iinput, vDSP_Stride inputDistance, const DSPDoubleSplitComplex *out, vDSP_Stride iout, vDSP_Stride outDistance, vDSP_Length log2n, vDSP_Length count, FFTDirection direction)
+{
+	if (!setup || log2n > setup->log2n)
+		return;
+	if (inputDistance == 0)
+		inputDistance = iinput * ((vDSP_Stride)1 << (log2n));
+	if (outDistance == 0)
+		outDistance = iout * ((vDSP_Stride)1 << (log2n));
+	for (vDSP_Length i = 0; i < count; ++i)
+	{
+		const vDSP_Stride src = (vDSP_Stride)i * inputDistance, dst = (vDSP_Stride)i * outDistance;
+		const DSPDoubleSplitComplex inSignal = {input->realp + src, input->imagp + src};
+		const DSPDoubleSplitComplex outSignal = {out->realp + dst, out->imagp + dst};
+		vDSP_fft_zopD(setup, &inSignal, iinput, &outSignal, iout, log2n, direction);
+	}
+}
+
+void vDSP_fftm_zopt(FFTSetup setup, const DSPSplitComplex *input, vDSP_Stride iinput, vDSP_Stride inputDistance, const DSPSplitComplex *out, vDSP_Stride iout, vDSP_Stride outDistance, const DSPSplitComplex *scratch, vDSP_Length log2n, vDSP_Length count, FFTDirection direction)
+{
+	(void)scratch;
+	vDSP_fftm_zop(setup, input, iinput, inputDistance, out, iout, outDistance, log2n, count, direction);
+}
+
+void vDSP_fftm_zoptD(FFTSetupD setup, const DSPDoubleSplitComplex *input, vDSP_Stride iinput, vDSP_Stride inputDistance, const DSPDoubleSplitComplex *out, vDSP_Stride iout, vDSP_Stride outDistance, const DSPDoubleSplitComplex *scratch, vDSP_Length log2n, vDSP_Length count, FFTDirection direction)
+{
+	(void)scratch;
+	vDSP_fftm_zopD(setup, input, iinput, inputDistance, out, iout, outDistance, log2n, count, direction);
+}
+
+void vDSP_fft2d_zop(FFTSetup setup, const DSPSplitComplex *input, vDSP_Stride iinput, vDSP_Stride inputDistance, const DSPSplitComplex *out, vDSP_Stride iout, vDSP_Stride outDistance, vDSP_Length log2columns, vDSP_Length log2rows, FFTDirection direction)
+{
+	if (!setup || !input || !out || log2columns > setup->log2n || log2rows > setup->log2n)
+		return;
+	const vDSP_Length columns = (vDSP_Length)1 << (log2columns), rows = (vDSP_Length)1 << log2rows;
+	if (inputDistance == 0)
+		inputDistance = iinput * (vDSP_Stride)columns;
+	if (outDistance == 0)
+		outDistance = iout * (vDSP_Stride)columns;
+	for (vDSP_Length i = 0; i < rows; ++i)
+	{
+		const vDSP_Stride src = (vDSP_Stride)i * inputDistance, dst = (vDSP_Stride)i * outDistance;
+		const DSPSplitComplex inRow = {input->realp + src, input->imagp + src};
+		const DSPSplitComplex outRow = {out->realp + dst, out->imagp + dst};
+		copySplit(&inRow, iinput, &outRow, iout, columns);
+	}
+	vDSP_fft2d_zip(setup, out, iout, outDistance, log2columns, log2rows, direction);
+}
+
+void vDSP_fft2d_zopD(FFTSetupD setup, const DSPDoubleSplitComplex *input, vDSP_Stride iinput, vDSP_Stride inputDistance, const DSPDoubleSplitComplex *out, vDSP_Stride iout, vDSP_Stride outDistance, vDSP_Length log2columns, vDSP_Length log2rows, FFTDirection direction)
+{
+	if (!setup || !input || !out || log2columns > setup->log2n || log2rows > setup->log2n)
+		return;
+	const vDSP_Length columns = (vDSP_Length)1 << (log2columns), rows = (vDSP_Length)1 << log2rows;
+	if (inputDistance == 0)
+		inputDistance = iinput * (vDSP_Stride)columns;
+	if (outDistance == 0)
+		outDistance = iout * (vDSP_Stride)columns;
+	for (vDSP_Length i = 0; i < rows; ++i)
+	{
+		const vDSP_Stride src = (vDSP_Stride)i * inputDistance, dst = (vDSP_Stride)i * outDistance;
+		const DSPDoubleSplitComplex inRow = {input->realp + src, input->imagp + src};
+		const DSPDoubleSplitComplex outRow = {out->realp + dst, out->imagp + dst};
+		copySplitD(&inRow, iinput, &outRow, iout, columns);
+	}
+	vDSP_fft2d_zipD(setup, out, iout, outDistance, log2columns, log2rows, direction);
+}
+
+void vDSP_fft2d_zopt(FFTSetup setup, const DSPSplitComplex *input, vDSP_Stride iinput, vDSP_Stride inputDistance, const DSPSplitComplex *out, vDSP_Stride iout, vDSP_Stride outDistance, const DSPSplitComplex *scratch, vDSP_Length log2columns, vDSP_Length log2rows, FFTDirection direction)
+{
+	(void)scratch;
+	vDSP_fft2d_zop(setup, input, iinput, inputDistance, out, iout, outDistance, log2columns, log2rows, direction);
+}
+
+void vDSP_fft2d_zoptD(FFTSetupD setup, const DSPDoubleSplitComplex *input, vDSP_Stride iinput, vDSP_Stride inputDistance, const DSPDoubleSplitComplex *out, vDSP_Stride iout, vDSP_Stride outDistance, const DSPDoubleSplitComplex *scratch, vDSP_Length log2columns, vDSP_Length log2rows, FFTDirection direction)
+{
+	(void)scratch;
+	vDSP_fft2d_zopD(setup, input, iinput, inputDistance, out, iout, outDistance, log2columns, log2rows, direction);
+}
+
+void vDSP_fft_zrop(FFTSetup setup, const DSPSplitComplex *input, vDSP_Stride iinput, const DSPSplitComplex *out, vDSP_Stride iout, vDSP_Length log2n, FFTDirection direction)
+{
+	if (!setup || !input || !out || log2n == 0 || log2n > setup->log2n)
+		return;
+	copySplit(input, iinput, out, iout, (vDSP_Length)1 << (log2n - 1));
+	vDSP_fft_zrip(setup, out, iout, log2n, direction);
+}
+
+void vDSP_fft_zropD(FFTSetupD setup, const DSPDoubleSplitComplex *input, vDSP_Stride iinput, const DSPDoubleSplitComplex *out, vDSP_Stride iout, vDSP_Length log2n, FFTDirection direction)
+{
+	if (!setup || !input || !out || log2n == 0 || log2n > setup->log2n)
+		return;
+	copySplitD(input, iinput, out, iout, (vDSP_Length)1 << (log2n - 1));
+	vDSP_fft_zripD(setup, out, iout, log2n, direction);
+}
+
+void vDSP_fft_zropt(FFTSetup setup, const DSPSplitComplex *input, vDSP_Stride iinput, const DSPSplitComplex *out, vDSP_Stride iout, const DSPSplitComplex *scratch, vDSP_Length log2n, FFTDirection direction)
+{
+	(void)scratch;
+	vDSP_fft_zrop(setup, input, iinput, out, iout, log2n, direction);
+}
+
+void vDSP_fft_zroptD(FFTSetupD setup, const DSPDoubleSplitComplex *input, vDSP_Stride iinput, const DSPDoubleSplitComplex *out, vDSP_Stride iout, const DSPDoubleSplitComplex *scratch, vDSP_Length log2n, FFTDirection direction)
+{
+	(void)scratch;
+	vDSP_fft_zropD(setup, input, iinput, out, iout, log2n, direction);
+}
+
+void vDSP_fftm_zrop(FFTSetup setup, const DSPSplitComplex *input, vDSP_Stride iinput, vDSP_Stride inputDistance, const DSPSplitComplex *out, vDSP_Stride iout, vDSP_Stride outDistance, vDSP_Length log2n, vDSP_Length count, FFTDirection direction)
+{
+	if (!setup || log2n == 0 || log2n > setup->log2n)
+		return;
+	if (inputDistance == 0)
+		inputDistance = iinput * ((vDSP_Stride)1 << (log2n - 1));
+	if (outDistance == 0)
+		outDistance = iout * ((vDSP_Stride)1 << (log2n - 1));
+	for (vDSP_Length i = 0; i < count; ++i)
+	{
+		const vDSP_Stride src = (vDSP_Stride)i * inputDistance, dst = (vDSP_Stride)i * outDistance;
+		const DSPSplitComplex inSignal = {input->realp + src, input->imagp + src};
+		const DSPSplitComplex outSignal = {out->realp + dst, out->imagp + dst};
+		vDSP_fft_zrop(setup, &inSignal, iinput, &outSignal, iout, log2n, direction);
+	}
+}
+
+void vDSP_fftm_zropD(FFTSetupD setup, const DSPDoubleSplitComplex *input, vDSP_Stride iinput, vDSP_Stride inputDistance, const DSPDoubleSplitComplex *out, vDSP_Stride iout, vDSP_Stride outDistance, vDSP_Length log2n, vDSP_Length count, FFTDirection direction)
+{
+	if (!setup || log2n == 0 || log2n > setup->log2n)
+		return;
+	if (inputDistance == 0)
+		inputDistance = iinput * ((vDSP_Stride)1 << (log2n - 1));
+	if (outDistance == 0)
+		outDistance = iout * ((vDSP_Stride)1 << (log2n - 1));
+	for (vDSP_Length i = 0; i < count; ++i)
+	{
+		const vDSP_Stride src = (vDSP_Stride)i * inputDistance, dst = (vDSP_Stride)i * outDistance;
+		const DSPDoubleSplitComplex inSignal = {input->realp + src, input->imagp + src};
+		const DSPDoubleSplitComplex outSignal = {out->realp + dst, out->imagp + dst};
+		vDSP_fft_zropD(setup, &inSignal, iinput, &outSignal, iout, log2n, direction);
+	}
+}
+
+void vDSP_fftm_zropt(FFTSetup setup, const DSPSplitComplex *input, vDSP_Stride iinput, vDSP_Stride inputDistance, const DSPSplitComplex *out, vDSP_Stride iout, vDSP_Stride outDistance, const DSPSplitComplex *scratch, vDSP_Length log2n, vDSP_Length count, FFTDirection direction)
+{
+	(void)scratch;
+	vDSP_fftm_zrop(setup, input, iinput, inputDistance, out, iout, outDistance, log2n, count, direction);
+}
+
+void vDSP_fftm_zroptD(FFTSetupD setup, const DSPDoubleSplitComplex *input, vDSP_Stride iinput, vDSP_Stride inputDistance, const DSPDoubleSplitComplex *out, vDSP_Stride iout, vDSP_Stride outDistance, const DSPDoubleSplitComplex *scratch, vDSP_Length log2n, vDSP_Length count, FFTDirection direction)
+{
+	(void)scratch;
+	vDSP_fftm_zropD(setup, input, iinput, inputDistance, out, iout, outDistance, log2n, count, direction);
+}
+
+void vDSP_fft2d_zrop(FFTSetup setup, const DSPSplitComplex *input, vDSP_Stride iinput, vDSP_Stride inputDistance, const DSPSplitComplex *out, vDSP_Stride iout, vDSP_Stride outDistance, vDSP_Length log2columns, vDSP_Length log2rows, FFTDirection direction)
+{
+	if (!setup || !input || !out || log2columns == 0 || log2columns > setup->log2n || log2rows > setup->log2n)
+		return;
+	const vDSP_Length columns = (vDSP_Length)1 << (log2columns - 1), rows = (vDSP_Length)1 << log2rows;
+	if (inputDistance == 0)
+		inputDistance = iinput * (vDSP_Stride)columns;
+	if (outDistance == 0)
+		outDistance = iout * (vDSP_Stride)columns;
+	for (vDSP_Length i = 0; i < rows; ++i)
+	{
+		const vDSP_Stride src = (vDSP_Stride)i * inputDistance, dst = (vDSP_Stride)i * outDistance;
+		const DSPSplitComplex inRow = {input->realp + src, input->imagp + src};
+		const DSPSplitComplex outRow = {out->realp + dst, out->imagp + dst};
+		copySplit(&inRow, iinput, &outRow, iout, columns);
+	}
+	vDSP_fft2d_zrip(setup, out, iout, outDistance, log2columns, log2rows, direction);
+}
+
+void vDSP_fft2d_zropD(FFTSetupD setup, const DSPDoubleSplitComplex *input, vDSP_Stride iinput, vDSP_Stride inputDistance, const DSPDoubleSplitComplex *out, vDSP_Stride iout, vDSP_Stride outDistance, vDSP_Length log2columns, vDSP_Length log2rows, FFTDirection direction)
+{
+	if (!setup || !input || !out || log2columns == 0 || log2columns > setup->log2n || log2rows > setup->log2n)
+		return;
+	const vDSP_Length columns = (vDSP_Length)1 << (log2columns - 1), rows = (vDSP_Length)1 << log2rows;
+	if (inputDistance == 0)
+		inputDistance = iinput * (vDSP_Stride)columns;
+	if (outDistance == 0)
+		outDistance = iout * (vDSP_Stride)columns;
+	for (vDSP_Length i = 0; i < rows; ++i)
+	{
+		const vDSP_Stride src = (vDSP_Stride)i * inputDistance, dst = (vDSP_Stride)i * outDistance;
+		const DSPDoubleSplitComplex inRow = {input->realp + src, input->imagp + src};
+		const DSPDoubleSplitComplex outRow = {out->realp + dst, out->imagp + dst};
+		copySplitD(&inRow, iinput, &outRow, iout, columns);
+	}
+	vDSP_fft2d_zripD(setup, out, iout, outDistance, log2columns, log2rows, direction);
+}
+
+void vDSP_fft2d_zropt(FFTSetup setup, const DSPSplitComplex *input, vDSP_Stride iinput, vDSP_Stride inputDistance, const DSPSplitComplex *out, vDSP_Stride iout, vDSP_Stride outDistance, const DSPSplitComplex *scratch, vDSP_Length log2columns, vDSP_Length log2rows, FFTDirection direction)
+{
+	(void)scratch;
+	vDSP_fft2d_zrop(setup, input, iinput, inputDistance, out, iout, outDistance, log2columns, log2rows, direction);
+}
+
+void vDSP_fft2d_zroptD(FFTSetupD setup, const DSPDoubleSplitComplex *input, vDSP_Stride iinput, vDSP_Stride inputDistance, const DSPDoubleSplitComplex *out, vDSP_Stride iout, vDSP_Stride outDistance, const DSPDoubleSplitComplex *scratch, vDSP_Length log2columns, vDSP_Length log2rows, FFTDirection direction)
+{
+	(void)scratch;
+	vDSP_fft2d_zropD(setup, input, iinput, inputDistance, out, iout, outDistance, log2columns, log2rows, direction);
+}
+
+void vDSP_fft3_zop(FFTSetup setup, const DSPSplitComplex *input, vDSP_Stride iinput, const DSPSplitComplex *out, vDSP_Stride iout, vDSP_Length log2n, FFTDirection direction)
+{
+	if (!setup || !input || !out || log2n > setup->log2n || setup->radix != kFFTRadix3)
+		return;
+	mixedFFT(setup->twiddleReal, setup->twiddleImag,
+	             input->realp, input->imagp, iinput, out->realp, out->imagp, iout,
+	             log2n, 3, direction);
+}
+
+void vDSP_fft3_zopD(FFTSetupD setup, const DSPDoubleSplitComplex *input, vDSP_Stride iinput, const DSPDoubleSplitComplex *out, vDSP_Stride iout, vDSP_Length log2n, FFTDirection direction)
+{
+	if (!setup || !input || !out || log2n > setup->log2n || setup->radix != kFFTRadix3)
+		return;
+	mixedFFTD(setup->twiddleReal, setup->twiddleImag,
+	             input->realp, input->imagp, iinput, out->realp, out->imagp, iout,
+	             log2n, 3, direction);
+}
+
+void vDSP_fft5_zop(FFTSetup setup, const DSPSplitComplex *input, vDSP_Stride iinput, const DSPSplitComplex *out, vDSP_Stride iout, vDSP_Length log2n, FFTDirection direction)
+{
+	if (!setup || !input || !out || log2n > setup->log2n || setup->radix != kFFTRadix5)
+		return;
+	mixedFFT(setup->twiddleReal, setup->twiddleImag,
+	             input->realp, input->imagp, iinput, out->realp, out->imagp, iout,
+	             log2n, 5, direction);
+}
+
+void vDSP_fft5_zopD(FFTSetupD setup, const DSPDoubleSplitComplex *input, vDSP_Stride iinput, const DSPDoubleSplitComplex *out, vDSP_Stride iout, vDSP_Length log2n, FFTDirection direction)
+{
+	if (!setup || !input || !out || log2n > setup->log2n || setup->radix != kFFTRadix5)
+		return;
+	mixedFFTD(setup->twiddleReal, setup->twiddleImag,
+	             input->realp, input->imagp, iinput, out->realp, out->imagp, iout,
+	             log2n, 5, direction);
+}
+
+FFTSetupD vDSP_create_fftsetupD(vDSP_Length log2n, FFTRadix radix)
+{
+	if ((radix != kFFTRadix2 && radix != kFFTRadix3 && radix != kFFTRadix5) ||
+	    log2n >= sizeof(size_t) * CHAR_BIT || ((size_t)1 << log2n) > SIZE_MAX / sizeof(double))
+		return NULL;
+	FFTSetupD setup = malloc(sizeof(*setup));
+	if (!setup)
+		return NULL;
+	const size_t size = (size_t)1 << log2n;
+	const size_t count = size;
+	setup->log2n = log2n;
+	setup->radix = radix;
+	setup->twiddleReal = malloc(count * sizeof(double));
+	setup->twiddleImag = malloc(count * sizeof(double));
+	if (!setup->twiddleReal || !setup->twiddleImag)
+	{
+		vDSP_destroy_fftsetupD(setup);
+		return NULL;
+	}
+	for (size_t half = 1; half <= size / 2; half *= 2)
+	{
+		const size_t offset = half - 1;
+		for (size_t i = 0; i < half; ++i)
+		{
+			const double angle = -VDSP_PI * (double)i / (double)half;
+			setup->twiddleReal[offset + i] = (double)cos(angle);
+			setup->twiddleImag[offset + i] = (double)sin(angle);
+		}
+	}
+	return setup;
+}
+
+void vDSP_destroy_fftsetupD(FFTSetupD setup)
+{
+	if (setup)
+	{
+		free(setup->twiddleReal);
+		free(setup->twiddleImag);
+		free(setup);
+	}
+}
+
+static vDSP_DFT_Setup createDFT(vDSP_Length length, vDSP_DFT_Direction direction, bool real)
+{
+	vDSP_Length radix;
+	unsigned int log2p;
+	if (!dft_decompose_length(length, &radix, &log2p) ||
+	    (real ? (length < 8 || log2p == 0) : length < 4) ||
+	    length > SIZE_MAX / sizeof(float) ||
+	    (direction != vDSP_DFT_FORWARD && direction != vDSP_DFT_INVERSE))
+		return NULL;
+	vDSP_DFT_Setup setup = calloc(1, sizeof(*setup));
+	if (!setup)
+		return NULL;
+	setup->fft = vDSP_create_fftsetup(log2p, kFFTRadix2);
+	if (!setup->fft)
+	{
+		free(setup);
+		return NULL;
+	}
+	setup->length = length;
+	setup->log2p = log2p;
+	setup->radix = radix;
+	setup->direction = direction;
+	setup->isReal = real;
+	return setup;
+}
+
+vDSP_DFT_Setup vDSP_DFT_zop_CreateSetup(vDSP_DFT_Setup previous, vDSP_Length length, vDSP_DFT_Direction direction)
+{
+	(void)previous;
+	return createDFT(length, direction, false);
+}
+
+vDSP_DFT_Setup vDSP_DFT_zrop_CreateSetup(vDSP_DFT_Setup previous, vDSP_Length length, vDSP_DFT_Direction direction)
+{
+	(void)previous;
+	return createDFT(length, direction, true);
+}
+
+void vDSP_DFT_DestroySetup(vDSP_DFT_Setup setup)
+{
+	if (setup)
+	{
+		vDSP_destroy_fftsetup(setup->fft);
+		free(setup->leaders);
+		free(setup);
+	}
+}
+
+void vDSP_DFT_Execute(const struct vDSP_DFT_SetupStruct *setup, const float *ir, const float *ii, float *re, float *im)
+{
+	if (!setup || !ir || !ii || !re || !im)
+		return;
+	const vDSP_Length n = setup->length;
+	const vDSP_Length p = setup->log2p;
+	const FFTDirection direction = (FFTDirection)setup->direction;
+	const FFTSetup fft = setup->fft;
+
+	if (setup->dct)
+		return;
+	if (!setup->isReal && (n == 320 || n == 512))
+	{
+		vdsp_dft_zop_exact(ir, ii, re, im, n, direction);
+		return;
+	}
+	if (setup->isReal && (n == 8 || n == 32 || n == 64 || n == 128 || n == 256 || n == 640 || n == 1024))
+	{
+		vdsp_dft_zrop_exact(ir, ii, re, im, n, direction);
+		return;
+	}
+	if (setup->isReal && (n == 16 || n == 512))
+	{
+		const size_t half = (size_t)n / 2;
+		memmove(re, ir, half * sizeof(*re));
+		memmove(im, ii, half * sizeof(*im));
+		const DSPSplitComplex split = {re, im};
+		vdsp_fft_zrip_exact(&split, 1, (unsigned int)p, direction);
+		return;
+	}
+	if (!setup->isReal)
+	{
+		mixedFFT(fft->twiddleReal, fft->twiddleImag, ir, ii, 1, re, im, 1, p, setup->radix, direction);
+		return;
+	}
+	const vDSP_Length half = n / 2;
+	const float *twR = setup->radix == 1 ? fft->twiddleReal + half - 1 : NULL;
+	const float *twI = setup->radix == 1 ? fft->twiddleImag + half - 1 : NULL;
+	if (direction == kFFTDirection_Forward)
+	{
+		mixedFFT(fft->twiddleReal, fft->twiddleImag, ir, ii, 1, re, im, 1, p - 1, setup->radix, direction);
+		realFFTStage(re, im, 1, half, twR, twI, 1, direction);
 	}
 	else
 	{
-		/* Combine f subsequences with twiddles W_N^(r * k) */
-		for (size_t k = 0; k < N; k++)
-		{
-			size_t k_mod = k & (P - 1);
-			double sr = 0.0, si = 0.0;
-			for (vDSP_Length r = 0; r < f; r++)
-			{
-				double vr = (double) tr[r * P + k_mod];
-				double vi = (double) ti[r * P + k_mod];
-				if (r == 0 || k == 0)
-				{
-					sr += vr;
-					si += vi;
-				}
-				else
-				{
-					double ang = sign * VDSP_PI * (double) ((r * k) % N) / (double) N;
-					double c = cos(ang), s = sin(ang);
-					sr += vr * c - vi * s;
-					si += vr * s + vi * c;
-				}
-			}
-			out_r[k] = (float) sr;
-			out_i[k] = (float) si;
-		}
-		memcpy(Or, out_r, N * sizeof(float));
-		memcpy(Oi, out_i, N * sizeof(float));
+		memmove(re, ir, half * sizeof(*re));
+		memmove(im, ii, half * sizeof(*im));
+		realFFTStage(re, im, 1, half, twR, twI, 1, direction);
+		mixedFFT(fft->twiddleReal, fft->twiddleImag, re, im, 1, re, im, 1, p - 1, setup->radix, direction);
 	}
-
-	free(tr); free(ti); free(out_r); free(out_i);
 }
 
-/* General real DFT fallback for arbitrary even N = f * 2^p. */
-static void dft_zrop_general(const float* Ir, const float* Ii, float* Or, float* Oi,
-                             vDSP_Length N, vDSP_DFT_Direction dir)
+static vDSP_DFT_SetupD createDFTD(vDSP_Length length, vDSP_DFT_Direction direction, bool real)
 {
-	const size_t half = (size_t) (N / 2);
-	float* zr = (float*) malloc(half * sizeof(float));
-	float* zi = (float*) malloc(half * sizeof(float));
-	if (!zr || !zi)
+	vDSP_Length radix;
+	unsigned int log2p;
+	if (!dft_decompose_length(length, &radix, &log2p) ||
+	    (real ? (length < 8 || log2p == 0) : length < 4) ||
+	    length > SIZE_MAX / sizeof(double) ||
+	    (direction != vDSP_DFT_FORWARD && direction != vDSP_DFT_INVERSE))
+		return NULL;
+	vDSP_DFT_SetupD setup = calloc(1, sizeof(*setup));
+	if (!setup)
+		return NULL;
+	setup->fft = vDSP_create_fftsetupD(log2p, kFFTRadix2);
+	if (!setup->fft)
 	{
-		free(zr); free(zi);
+		free(setup);
+		return NULL;
+	}
+	setup->length = length;
+	setup->log2p = log2p;
+	setup->radix = radix;
+	setup->direction = direction;
+	setup->isReal = real;
+	return setup;
+}
+
+vDSP_DFT_SetupD vDSP_DFT_zop_CreateSetupD(vDSP_DFT_SetupD previous, vDSP_Length length, vDSP_DFT_Direction direction)
+{
+	(void)previous;
+	return createDFTD(length, direction, false);
+}
+
+vDSP_DFT_SetupD vDSP_DFT_zrop_CreateSetupD(vDSP_DFT_SetupD previous, vDSP_Length length, vDSP_DFT_Direction direction)
+{
+	(void)previous;
+	return createDFTD(length, direction, true);
+}
+
+void vDSP_DFT_DestroySetupD(vDSP_DFT_SetupD setup)
+{
+	if (setup)
+	{
+		vDSP_destroy_fftsetupD(setup->fft);
+
+		free(setup);
+	}
+}
+
+void vDSP_DFT_ExecuteD(const struct vDSP_DFT_SetupStructD *setup, const double *ir, const double *ii, double *re, double *im)
+{
+	if (!setup || !ir || !ii || !re || !im)
+		return;
+	const vDSP_Length n = setup->length;
+	const vDSP_Length p = setup->log2p;
+	const FFTDirection direction = (FFTDirection)setup->direction;
+	const FFTSetupD fft = setup->fft;
+
+	if (!setup->isReal)
+	{
+		mixedFFTD(fft->twiddleReal, fft->twiddleImag, ir, ii, 1, re, im, 1, p, setup->radix, direction);
 		return;
 	}
-
-	if (dir == vDSP_DFT_FORWARD)
+	const vDSP_Length half = n / 2;
+	const double *twR = setup->radix == 1 ? fft->twiddleReal + half - 1 : NULL;
+	const double *twI = setup->radix == 1 ? fft->twiddleImag + half - 1 : NULL;
+	if (direction == kFFTDirection_Forward)
 	{
-		dft_zop_general(Ir, Ii, zr, zi, half, vDSP_DFT_FORWARD);
-		const float z0r = zr[0], z0i = zi[0];
-		Or[0] = 2.0f * (z0r + z0i);
-		Oi[0] = 2.0f * (z0r - z0i);
-
-		for (size_t k = 1; k <= half / 2; k++)
-		{
-			const size_t m = half - k;
-			const double ang = -2.0 * VDSP_PI * (double) k / (double) N;
-			const float wr = (float) cos(ang), wi = (float) sin(ang);
-			const float sumR = zr[k] + zr[m], sumI = zi[k] - zi[m];
-			const float difR = zr[k] - zr[m], difI = zi[k] + zi[m];
-			const float tr = wr * difI + wi * difR;
-			const float ti = wi * difI - wr * difR;
-			Or[k] = sumR + tr;
-			Oi[k] = sumI + ti;
-			if (k != m)
-			{
-				Or[m] = sumR - tr;
-				Oi[m] = ti - sumI;
-			}
-		}
+		mixedFFTD(fft->twiddleReal, fft->twiddleImag, ir, ii, 1, re, im, 1, p - 1, setup->radix, direction);
+		realFFTStageD(re, im, 1, half, twR, twI, 1, direction);
 	}
 	else
 	{
-		const float dc = Ir[0], nyq = Ii[0];
-		zr[0] = dc + nyq;
-		zi[0] = dc - nyq;
-		for (size_t k = 1; k <= half / 2; k++)
+		memmove(re, ir, half * sizeof(*re));
+		memmove(im, ii, half * sizeof(*im));
+		realFFTStageD(re, im, 1, half, twR, twI, 1, direction);
+		mixedFFTD(fft->twiddleReal, fft->twiddleImag, re, im, 1, re, im, 1, p - 1, setup->radix, direction);
+	}
+}
+
+static vDSP_Length dctIndex(vDSP_DCT_Type type, vDSP_Length n, vDSP_Length i)
+{
+	const vDSP_Length half = n / 2;
+	if (type == vDSP_DCT_IV)
+		return i < half ? 2 * i : 2 * (n - 1 - i) + 1;
+
+	// Lay out the even/odd packing of the even samples followed by the
+	// reversed odd samples. Each plane holds half of the packed vector.
+	const vDSP_Length sample = 2 * (i % half) + i / half;
+	return sample < half ? 2 * sample : 2 * (n - 1 - sample) + 1;
+}
+
+vDSP_DFT_Setup vDSP_DCT_CreateSetup(vDSP_DFT_Setup previous, vDSP_Length length, vDSP_DCT_Type type)
+{
+	(void)previous;
+	if (length < 16 || length > SIZE_MAX / sizeof(vDSP_Length) ||
+	    (type != vDSP_DCT_II && type != vDSP_DCT_III && type != vDSP_DCT_IV))
+		return NULL;
+	vDSP_DFT_Setup setup = createDFT(length, vDSP_DFT_FORWARD, true);
+	if (!setup)
+		return NULL;
+
+	setup->dct = type;
+	setup->leaders = malloc(length * sizeof(*setup->leaders));
+	unsigned char *visited = calloc(length, sizeof(*visited));
+	if (!setup->leaders || !visited)
+	{
+		free(visited);
+		vDSP_DFT_DestroySetup(setup);
+		return NULL;
+	}
+	for (vDSP_Length i = 0; i < length; ++i)
+	{
+		if (visited[i])
+			continue;
+		setup->leaders[setup->leaderCount++] = i;
+		for (vDSP_Length current = i; !visited[current]; current = dctIndex(type, length, current))
+			visited[current] = 1;
+	}
+	free(visited);
+	return setup;
+}
+
+static void dctPermute(const struct vDSP_DFT_SetupStruct *setup, const float *input, float *output)
+{
+	const vDSP_Length n = setup->length;
+	if (input != output)
+	{
+		for (vDSP_Length i = 0; i < n; ++i)
+			output[i] = input[dctIndex(setup->dct, n, i)];
+		return;
+	}
+	for (vDSP_Length i = 0; i < setup->leaderCount; ++i)
+	{
+		const vDSP_Length leader = setup->leaders[i];
+		const float first = output[leader];
+		vDSP_Length current = leader;
+		vDSP_Length next = dctIndex(setup->dct, n, current);
+		while (next != leader)
 		{
-			const size_t m = half - k;
-			const double ang = 2.0 * VDSP_PI * (double) k / (double) N;
-			const float wr = (float) cos(ang), wi = (float) sin(ang);
-			const float sumR = Ir[k] + Ir[m], sumI = Ii[k] - Ii[m];
-			const float difR = Ir[k] - Ir[m], difI = Ii[k] + Ii[m];
-			const float tr = -(wr * difI + wi * difR);
-			const float ti = wr * difR - wi * difI;
-			zr[k] = sumR + tr;
-			zi[k] = sumI + ti;
-			if (k != m)
-			{
-				zr[m] = sumR - tr;
-				zi[m] = ti - sumI;
-			}
+			output[current] = output[next];
+			current = next;
+			next = dctIndex(setup->dct, n, current);
 		}
-		dft_zop_general(zr, zi, Or, Oi, half, vDSP_DFT_INVERSE);
+		output[current] = first;
+	}
+}
+
+static void dctUnpermute(const struct vDSP_DFT_SetupStruct *setup, float *output, float scale)
+{
+	for (vDSP_Length i = 0; i < setup->leaderCount; ++i)
+	{
+		const vDSP_Length leader = setup->leaders[i];
+		float pending = output[leader];
+		vDSP_Length current = leader;
+		do
+		{
+			current = dctIndex(setup->dct, setup->length, current);
+			const float next = output[current];
+			output[current] = scale * pending;
+			pending = next;
+		} while (current != leader);
+	}
+}
+
+static void dctRealFFT(const struct vDSP_DFT_SetupStruct *setup, float *re, float *im, FFTDirection direction)
+{
+	const FFTSetup fft = setup->fft;
+	const vDSP_Length p = setup->log2p, half = setup->length / 2;
+	const float *twR = setup->radix == 1 ? fft->twiddleReal + half - 1 : NULL;
+	const float *twI = setup->radix == 1 ? fft->twiddleImag + half - 1 : NULL;
+	if (direction == kFFTDirection_Inverse)
+		realFFTStage(re, im, 1, half, twR, twI, 1, direction);
+	mixedFFT(fft->twiddleReal, fft->twiddleImag, re, im, 1, re, im, 1, p - 1, setup->radix, direction);
+	if (direction == kFFTDirection_Forward)
+		realFFTStage(re, im, 1, half, twR, twI, 1, direction);
+}
+
+static void dctReverseImag(float *im, vDSP_Length half)
+{
+	for (vDSP_Length i = 1; i < half - i; ++i)
+	{
+		const float temp = im[i];
+		im[i] = im[half - i];
+		im[half - i] = temp;
+	}
+}
+
+static void dctRotateIV(float *real, float *imag, vDSP_Length half)
+{
+	for (vDSP_Length i = 0; i < half; ++i)
+	{
+		const double angle = -VDSP_PI * ((double)i + 0.125) / (2.0 * (double)half);
+		const double c = cos(angle), s = sin(angle);
+		const float a = real[i], b = imag[i];
+		real[i] = (float)(a * c - b * s);
+		imag[i] = (float)(a * s + b * c);
+	}
+}
+
+void vDSP_DCT_Execute(const struct vDSP_DFT_SetupStruct *setup, const float *input, float *output)
+{
+	if (!setup || !setup->dct || !input || !output)
+		return;
+	const vDSP_Length n = setup->length, half = n / 2;
+	float *real = output, *imag = output + half;
+	if (setup->dct == vDSP_DCT_IV)
+	{
+		// Pair x[2j] and x[N-1-2j]. Their cosine kernels are the real
+		// and imaginary parts of the same rotated half-length FFT.
+		dctPermute(setup, input, output);
+		dctRotateIV(real, imag, half);
+		mixedFFT(setup->fft->twiddleReal, setup->fft->twiddleImag,
+		         real, imag, 1, real, imag, 1, setup->log2p - 1, setup->radix, kFFTDirection_Forward);
+		dctRotateIV(real, imag, half);
+		for (vDSP_Length k = 0; k < half; ++k)
+			imag[k] = -imag[k];
+		dctUnpermute(setup, output, 1);
+		return;
 	}
 
-	free(zr);
-	free(zi);
-}
-
-vDSP_DFT_Setup vDSP_DFT_zop_CreateSetup(vDSP_DFT_Setup __Previous, vDSP_Length __Length, vDSP_DFT_Direction __Direction)
-{
-	(void) __Previous;
-	if (__Direction != vDSP_DFT_FORWARD && __Direction != vDSP_DFT_INVERSE)
-		return NULL;
-	vDSP_Length f = 0;
-	unsigned int log2p = 0;
-	if (!dft_decompose_length(__Length, &f, &log2p) || __Length < 4)
-		return NULL;
-
-	vDSP_DFT_Setup s = (vDSP_DFT_Setup) malloc(sizeof(*s));
-	if (!s)
-		return NULL;
-	s->length = __Length;
-	s->direction = __Direction;
-	s->isReal = 0;
-	return s;
-}
-
-vDSP_DFT_Setup vDSP_DFT_zrop_CreateSetup(vDSP_DFT_Setup __Previous, vDSP_Length __Length, vDSP_DFT_Direction __Direction)
-{
-	(void) __Previous;
-	if (__Direction != vDSP_DFT_FORWARD && __Direction != vDSP_DFT_INVERSE)
-		return NULL;
-	vDSP_Length f = 0;
-	unsigned int log2p = 0;
-	if (!dft_decompose_length(__Length, &f, &log2p) || __Length < 8 || log2p < 1)
-		return NULL;
-
-	vDSP_DFT_Setup s = (vDSP_DFT_Setup) malloc(sizeof(*s));
-	if (!s)
-		return NULL;
-	s->length = __Length;
-	s->direction = __Direction;
-	s->isReal = 1;
-	return s;
-}
-
-void vDSP_DFT_DestroySetup(vDSP_DFT_Setup __Setup)
-{
-	free(__Setup);
-}
-
-void vDSP_DFT_Execute(vDSP_DFT_Setup __Setup, const float* __Ir, const float* __Ii, float* __Or, float* __Oi)
-{
-	if (!__Setup || !__Ir || !__Ii || !__Or || !__Oi)
-		return;
-
-	const vDSP_Length N = __Setup->length;
-	const vDSP_DFT_Direction dir = __Setup->direction;
-
-	if (!__Setup->isReal)
+	const bool forward = setup->dct == vDSP_DCT_II;
+	if (forward)
 	{
-		if (N == 320 || N == 512)
-		{
-			vdsp_dft_zop_exact(__Ir, __Ii, __Or, __Oi, N, (int) dir);
-			return;
-		}
-		dft_zop_general(__Ir, __Ii, __Or, __Oi, N, dir);
+		dctPermute(setup, input, output);
+		dctRealFFT(setup, real, imag, kFFTDirection_Forward);
+		real[0] *= 0.5f;
+		imag[0] *= 0.3535533905932738f;
 	}
 	else
 	{
-		if (N == 8 || N == 32 || N == 64 || N == 128 || N == 256 || N == 640 || N == 1024)
-		{
-			vdsp_dft_zrop_exact(__Ir, __Ii, __Or, __Oi, N, (int) dir);
-			return;
-		}
-		if (N == 16 || N == 512)
-		{
-			const size_t half = (size_t) (N / 2);
-			float tr[256], ti[256];
-			memcpy(tr, __Ir, half * sizeof(float));
-			memcpy(ti, __Ii, half * sizeof(float));
-			DSPSplitComplex sc = { tr, ti };
-			vdsp_fft_zrip_exact(&sc, 1, (N == 16) ? 4u : 9u, (int) dir);
-			memcpy(__Or, tr, half * sizeof(float));
-			memcpy(__Oi, ti, half * sizeof(float));
-			return;
-		}
-		dft_zrop_general(__Ir, __Ii, __Or, __Oi, N, dir);
+		memmove(output, input, n * sizeof(*output));
+		dctReverseImag(imag, half);
+		imag[0] *= 1.4142135623730951f;
 	}
+	for (vDSP_Length k = 1; k < half; ++k)
+	{
+		const double angle = VDSP_PI * (double)k / (2.0 * (double)n);
+		const double c = cos(angle), s = sin(angle);
+		const float r = real[k], j = imag[k];
+		const double factor = forward ? 0.5 : 1;
+		real[k] = (float)(factor * (r * c + j * s));
+		imag[k] = (float)(factor * (r * s - j * c));
+	}
+	if (forward)
+		dctReverseImag(imag, half);
+	else
+	{
+		dctRealFFT(setup, real, imag, kFFTDirection_Inverse);
+		dctUnpermute(setup, output, 0.5f);
+	}
+}
+
+vDSP_DFT_Setup vDSP_DFT_CreateSetup(vDSP_DFT_Setup previous, vDSP_Length length)
+{
+	return vDSP_DFT_zop_CreateSetup(previous, length, vDSP_DFT_FORWARD);
+}
+
+void vDSP_DFT_zop(const struct vDSP_DFT_SetupStruct *setup, const float *inputReal,
+                   const float *inputImag, vDSP_Stride inputStride, float *outputReal,
+                   float *outputImag, vDSP_Stride outputStride, vDSP_DFT_Direction direction)
+{
+	if (!setup || setup->isReal || setup->dct ||
+	    (direction != vDSP_DFT_FORWARD && direction != vDSP_DFT_INVERSE))
+		return;
+	mixedFFT(setup->fft->twiddleReal, setup->fft->twiddleImag,
+	         inputReal, inputImag, inputStride, outputReal, outputImag, outputStride,
+	         setup->log2p, setup->radix, direction);
+}
+
+static void fixedSplitFFT(float *outputReal, float *outputImag, const float *inputReal,
+                          const float *inputImag, unsigned exponent, FFTDirection direction)
+{
+	const DSPSplitComplex output = {outputReal, outputImag};
+	const size_t n = (size_t)1 << exponent;
+	if (outputReal == inputReal && outputImag == inputImag)
+	{
+		vdsp_fft_zip_exact(&output, 1, exponent, direction);
+		return;
+	}
+	float r[32], i[32];
+	memcpy(r, inputReal, n * sizeof(float));
+	memcpy(i, inputImag, n * sizeof(float));
+	const DSPSplitComplex working = {r, i};
+	vdsp_fft_zip_exact(&working, 1, exponent, direction);
+	memcpy(outputReal, r, n * sizeof(float));
+	memcpy(outputImag, i, n * sizeof(float));
+}
+
+static void fixedInterleavedFFT(float *output, const float *input, unsigned exponent, FFTDirection direction)
+{
+	float r[32], i[32];
+	const size_t n = (size_t)1 << exponent;
+	for (size_t k = 0; k < n; ++k)
+	{
+		r[k] = input[2 * k];
+		i[k] = input[2 * k + 1];
+	}
+	const DSPSplitComplex working = {r, i};
+	vdsp_fft_zip_exact(&working, 1, exponent, direction);
+	for (size_t k = 0; k < n; ++k)
+	{
+		output[2 * k] = r[k];
+		output[2 * k + 1] = i[k];
+	}
+}
+
+void vDSP_FFT16_zopv(float *outputReal, float *outputImag, const float *inputReal,
+                     const float *inputImag, FFTDirection direction)
+{
+	fixedSplitFFT(outputReal, outputImag, inputReal, inputImag, 4, direction);
+}
+
+void vDSP_FFT32_zopv(float *outputReal, float *outputImag, const float *inputReal,
+                     const float *inputImag, FFTDirection direction)
+{
+	fixedSplitFFT(outputReal, outputImag, inputReal, inputImag, 5, direction);
+}
+
+void vDSP_FFT16_copv(float *output, const float *input, FFTDirection direction)
+{
+	fixedInterleavedFFT(output, input, 4, direction);
+}
+
+void vDSP_FFT32_copv(float *output, const float *input, FFTDirection direction)
+{
+	fixedInterleavedFFT(output, input, 5, direction);
 }

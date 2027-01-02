@@ -70,6 +70,9 @@ typedef enum ICCNamedProfile {
 	ICCNamedGrayGamma22,
 	ICCNamedGenericRGB,
 	ICCNamedGenericGray,
+	ICCNamedDisplayP3,
+	ICCNamedDCIP3,
+	ICCNamedROMMRGB,
 } ICCNamedProfile;
 
 ICCDisplayProfileSpec ICCNamedProfileSpec(ICCNamedProfile which);
