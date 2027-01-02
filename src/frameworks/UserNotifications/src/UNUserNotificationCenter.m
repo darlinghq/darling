@@ -73,6 +73,51 @@ static NSString *main_bundle_identifier(void)
 @property (nonatomic, assign) id privateDelegate;
 @end
 
+/* Empty when the message has none, or data that is not a property list dictionary. */
+static NSDictionary *user_info_from_message(xpc_object_t msg)
+{
+    xpc_object_t value = UNUserInfoData(msg);
+    id plist = nil;
+    if (value != NULL) {
+        NSData *data = [NSData dataWithBytes:xpc_data_get_bytes_ptr(value) length:xpc_data_get_length(value)];
+        plist = [NSPropertyListSerialization propertyListWithData:data options:NSPropertyListImmutable format:NULL error:NULL];
+    }
+    return [plist isKindOfClass:[NSDictionary class]] ? plist : [NSDictionary dictionary];
+}
+
+static UNMutableNotificationContent *content_from_message(xpc_object_t msg)
+{
+    const char *title = xpc_dictionary_get_string(msg, UN_KEY_TITLE);
+    const char *subtitle = xpc_dictionary_get_string(msg, UN_KEY_SUBTITLE);
+    const char *body = xpc_dictionary_get_string(msg, UN_KEY_BODY);
+    const char *category_id = xpc_dictionary_get_string(msg, UN_KEY_CATEGORY_ID);
+    const char *thread_id = xpc_dictionary_get_string(msg, UN_KEY_THREAD_ID);
+
+    UNMutableNotificationContent *content = [[[UNMutableNotificationContent alloc] init] autorelease];
+    if (title) content.title = [NSString stringWithUTF8String:title];
+    if (subtitle) content.subtitle = [NSString stringWithUTF8String:subtitle];
+    if (body) content.body = [NSString stringWithUTF8String:body];
+    if (category_id) content.categoryIdentifier = [NSString stringWithUTF8String:category_id];
+    if (thread_id) content.threadIdentifier = [NSString stringWithUTF8String:thread_id];
+    content.userInfo = user_info_from_message(msg);
+    return content;
+}
+
+/* A userInfo that cannot be sent is left out; the notification is still posted. */
+static void set_user_info(xpc_object_t msg, NSDictionary *userInfo)
+{
+    if (userInfo.count == 0)
+        return;
+    NSData *data = [NSPropertyListSerialization dataWithPropertyList:userInfo format:NSPropertyListBinaryFormat_v1_0
+                                                             options:0 error:NULL];
+    if (data == nil)
+        NSLog(@"UserNotifications: userInfo is not a property list, so it is left out");
+    else if (data.length > UN_USER_INFO_MAX_LENGTH)
+        NSLog(@"UserNotifications: userInfo is longer than %d bytes encoded, so it is left out", UN_USER_INFO_MAX_LENGTH);
+    else
+        xpc_dictionary_set_data(msg, UN_KEY_USER_INFO, data.bytes, data.length);
+}
+
 static NSArray<UNNotification *> *delivered_notifications(xpc_object_t reply)
 {
     NSMutableArray<UNNotification *> *results = [NSMutableArray array];
@@ -83,17 +128,8 @@ static NSArray<UNNotification *> *delivered_notifications(xpc_object_t reply)
             for (size_t i = 0; i < count; i++) {
                 xpc_object_t item = xpc_array_get_value(arr, i);
                 const char *nid = xpc_dictionary_get_string(item, UN_KEY_NOTIFICATION_ID);
-                const char *title = xpc_dictionary_get_string(item, UN_KEY_TITLE);
-                const char *subtitle = xpc_dictionary_get_string(item, UN_KEY_SUBTITLE);
-                const char *body = xpc_dictionary_get_string(item, UN_KEY_BODY);
-                const char *category_id = xpc_dictionary_get_string(item, UN_KEY_CATEGORY_ID);
                 double fire_epoch = xpc_dictionary_get_double(item, UN_KEY_FIRE_DATE);
-
-                UNMutableNotificationContent *c = [[[UNMutableNotificationContent alloc] init] autorelease];
-                if (title) c.title = [NSString stringWithUTF8String:title];
-                if (subtitle) c.subtitle = [NSString stringWithUTF8String:subtitle];
-                if (body) c.body = [NSString stringWithUTF8String:body];
-                if (category_id) c.categoryIdentifier = [NSString stringWithUTF8String:category_id];
+                UNMutableNotificationContent *c = content_from_message(item);
 
                 NSString *ident = nid ? [NSString stringWithUTF8String:nid] : @"";
                 UNNotificationRequest *req = [UNNotificationRequest requestWithIdentifier:ident content:c trigger:nil];
@@ -130,16 +166,7 @@ static BOOL application_is_active(void)
 static UNNotification *notification_from_message(xpc_object_t msg)
 {
     const char *ident = xpc_dictionary_get_string(msg, UN_KEY_NOTIFICATION_ID);
-    const char *title = xpc_dictionary_get_string(msg, UN_KEY_TITLE);
-    const char *subtitle = xpc_dictionary_get_string(msg, UN_KEY_SUBTITLE);
-    const char *body = xpc_dictionary_get_string(msg, UN_KEY_BODY);
-    const char *category_id = xpc_dictionary_get_string(msg, UN_KEY_CATEGORY_ID);
-
-    UNMutableNotificationContent *content = [[[UNMutableNotificationContent alloc] init] autorelease];
-    if (title) content.title = [NSString stringWithUTF8String:title];
-    if (subtitle) content.subtitle = [NSString stringWithUTF8String:subtitle];
-    if (body) content.body = [NSString stringWithUTF8String:body];
-    if (category_id) content.categoryIdentifier = [NSString stringWithUTF8String:category_id];
+    UNMutableNotificationContent *content = content_from_message(msg);
 
     NSString *identifier = ident ? [NSString stringWithUTF8String:ident] : @"";
     UNNotificationRequest *req = [UNNotificationRequest requestWithIdentifier:identifier content:content trigger:nil];
@@ -211,22 +238,8 @@ static void handle_daemon_message(xpc_object_t msg)
 
     if (strcmp(op, UN_OP_ACTION_INVOKED) == 0)
     {
-        const char *ident = xpc_dictionary_get_string(msg, UN_KEY_NOTIFICATION_ID);
         const char *action_key = xpc_dictionary_get_string(msg, UN_KEY_ACTION_KEY);
-        const char *title = xpc_dictionary_get_string(msg, UN_KEY_TITLE);
-        const char *subtitle = xpc_dictionary_get_string(msg, UN_KEY_SUBTITLE);
-        const char *body = xpc_dictionary_get_string(msg, UN_KEY_BODY);
-        const char *category_id = xpc_dictionary_get_string(msg, UN_KEY_CATEGORY_ID);
-
-        UNMutableNotificationContent *content = [[[UNMutableNotificationContent alloc] init] autorelease];
-        if (title) content.title = [NSString stringWithUTF8String:title];
-        if (subtitle) content.subtitle = [NSString stringWithUTF8String:subtitle];
-        if (body) content.body = [NSString stringWithUTF8String:body];
-        if (category_id) content.categoryIdentifier = [NSString stringWithUTF8String:category_id];
-
-        NSString *identifier = ident ? [NSString stringWithUTF8String:ident] : @"";
-        UNNotificationRequest *req = [UNNotificationRequest requestWithIdentifier:identifier content:content trigger:nil];
-        UNNotification *notif = [UNNotification notificationWithRequest:req date:[NSDate date]];
+        UNNotification *notif = notification_from_message(msg);
 
         NSString *actionId = nil;
         if (!action_key || strcmp(action_key, "default") == 0)
@@ -394,6 +407,8 @@ static xpc_connection_t get_usernoted_connection(void)
         if (content.subtitle) xpc_dictionary_set_string(msg, UN_KEY_SUBTITLE, [UNStringForDelivery(content.subtitle) UTF8String]);
         if (content.body) xpc_dictionary_set_string(msg, UN_KEY_BODY, [UNStringForDelivery(content.body) UTF8String]);
         if (content.categoryIdentifier) xpc_dictionary_set_string(msg, UN_KEY_CATEGORY_ID, [content.categoryIdentifier UTF8String]);
+        if (content.threadIdentifier) xpc_dictionary_set_string(msg, UN_KEY_THREAD_ID, [content.threadIdentifier UTF8String]);
+        set_user_info(msg, content.userInfo);
 
         /* Interruption level / urgency */
         int urgency = 1; /* active / normal */
@@ -499,19 +514,11 @@ static xpc_connection_t get_usernoted_connection(void)
                 for (size_t i = 0; i < count; i++) {
                     xpc_object_t item = xpc_array_get_value(arr, i);
                     const char *nid = xpc_dictionary_get_string(item, UN_KEY_NOTIFICATION_ID);
-                    const char *title = xpc_dictionary_get_string(item, UN_KEY_TITLE);
-                    const char *subtitle = xpc_dictionary_get_string(item, UN_KEY_SUBTITLE);
-                    const char *body = xpc_dictionary_get_string(item, UN_KEY_BODY);
-                    const char *category_id = xpc_dictionary_get_string(item, UN_KEY_CATEGORY_ID);
                     int trigger_type = (int) xpc_dictionary_get_int64(item, UN_KEY_TRIGGER_TYPE);
                     double ti = xpc_dictionary_get_double(item, UN_KEY_TIME_INTERVAL);
                     bool rep = xpc_dictionary_get_bool(item, UN_KEY_REPEATS);
 
-                    UNMutableNotificationContent *c = [[[UNMutableNotificationContent alloc] init] autorelease];
-                    if (title) c.title = [NSString stringWithUTF8String:title];
-                    if (subtitle) c.subtitle = [NSString stringWithUTF8String:subtitle];
-                    if (body) c.body = [NSString stringWithUTF8String:body];
-                    if (category_id) c.categoryIdentifier = [NSString stringWithUTF8String:category_id];
+                    UNMutableNotificationContent *c = content_from_message(item);
 
                     UNNotificationTrigger *t = nil;
                     if (trigger_type == 1) {

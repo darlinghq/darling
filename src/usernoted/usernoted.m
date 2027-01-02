@@ -40,6 +40,8 @@ extern int __darling_vchroot_expand(const char* path, char* out) __attribute__((
 @property (nonatomic, copy) NSString* body;
 @property (nonatomic, copy) NSString* appIcon;
 @property (nonatomic, copy) NSString* categoryID;
+@property (nonatomic, copy) NSString* threadID;
+@property (nonatomic, copy) NSData* userInfo; /* UN_KEY_USER_INFO, unread */
 @property (nonatomic, copy) NSString* imagePath;
 @property (nonatomic, assign) BOOL ownsImage; /* imagePath is our file, which goes with the record */
 @property (nonatomic, copy) NSString* soundFile;
@@ -76,6 +78,8 @@ extern int __darling_vchroot_expand(const char* path, char* out) __attribute__((
 	[_body release];
 	[_appIcon release];
 	[_categoryID release];
+	[_threadID release];
+	[_userInfo release];
 	if (_ownsImage)
 	{
 		unlink([_imagePath fileSystemRepresentation]);
@@ -213,6 +217,17 @@ static void launch_app(const char* bundle_path, const char* exec_path, const cha
 	}
 }
 
+/* What the client builds the notification's content from. */
+static void set_record_content(xpc_object_t dict, UNRecord* r)
+{
+	if (r.title) xpc_dictionary_set_string(dict, UN_KEY_TITLE, [r.title UTF8String]);
+	if (r.subtitle) xpc_dictionary_set_string(dict, UN_KEY_SUBTITLE, [r.subtitle UTF8String]);
+	if (r.body) xpc_dictionary_set_string(dict, UN_KEY_BODY, [r.body UTF8String]);
+	if (r.categoryID) xpc_dictionary_set_string(dict, UN_KEY_CATEGORY_ID, [r.categoryID UTF8String]);
+	if (r.threadID) xpc_dictionary_set_string(dict, UN_KEY_THREAD_ID, [r.threadID UTF8String]);
+	if (r.userInfo) xpc_dictionary_set_data(dict, UN_KEY_USER_INFO, r.userInfo.bytes, r.userInfo.length);
+}
+
 static void on_action_invoked(uint32_t id, const char* action_key, void* context)
 {
 	dispatch_async(s_daemon_queue, ^{
@@ -243,10 +258,7 @@ static void on_action_invoked(uint32_t id, const char* action_key, void* context
 		xpc_dictionary_set_string(msg, UN_KEY_NOTIFICATION_ID, [found.identifier UTF8String]);
 		xpc_dictionary_set_string(msg, UN_KEY_ACTION_KEY, action_key ? action_key : "default");
 		xpc_dictionary_set_bool(msg, UN_KEY_IS_NSUSER, found.isNSUser);
-		if (found.title) xpc_dictionary_set_string(msg, UN_KEY_TITLE, [found.title UTF8String]);
-		if (found.subtitle) xpc_dictionary_set_string(msg, UN_KEY_SUBTITLE, [found.subtitle UTF8String]);
-		if (found.body) xpc_dictionary_set_string(msg, UN_KEY_BODY, [found.body UTF8String]);
-		if (found.categoryID) xpc_dictionary_set_string(msg, UN_KEY_CATEGORY_ID, [found.categoryID UTF8String]);
+		set_record_content(msg, found);
 
 		if (active_session && active_session.connection)
 		{
@@ -302,6 +314,7 @@ static void on_notification_closed(uint32_t id, uint32_t reason, void* context)
 			xpc_dictionary_set_string(msg, UN_KEY_NOTIFICATION_ID, [found.identifier UTF8String]);
 			xpc_dictionary_set_string(msg, UN_KEY_ACTION_KEY, "com.apple.UNNotificationDismissActionIdentifier");
 			xpc_dictionary_set_bool(msg, UN_KEY_IS_NSUSER, found.isNSUser);
+			set_record_content(msg, found);
 
 			if (active_session && active_session.connection)
 			{
@@ -424,10 +437,7 @@ static void post_record_to_desktop(UNRecord* r)
 	xpc_dictionary_set_string(request, UN_KEY_OP, UN_OP_WILL_PRESENT);
 	xpc_dictionary_set_bool(request, UN_KEY_IS_NSUSER, r.isNSUser);
 	xpc_dictionary_set_string(request, UN_KEY_NOTIFICATION_ID, [r.identifier UTF8String]);
-	if (r.title) xpc_dictionary_set_string(request, UN_KEY_TITLE, [r.title UTF8String]);
-	if (r.subtitle) xpc_dictionary_set_string(request, UN_KEY_SUBTITLE, [r.subtitle UTF8String]);
-	if (r.body) xpc_dictionary_set_string(request, UN_KEY_BODY, [r.body UTF8String]);
-	if (r.categoryID) xpc_dictionary_set_string(request, UN_KEY_CATEGORY_ID, [r.categoryID UTF8String]);
+	set_record_content(request, r);
 
 	/* the reply and the timeout both run on the daemon queue, so the flag needs no lock */
 	__block BOOL answered = NO;
@@ -591,6 +601,10 @@ static void handle_client_message(xpc_connection_t conn, xpc_object_t msg)
 		r.body = body ? [NSString stringWithUTF8String:body] : nil;
 		r.appIcon = app_icon ? [NSString stringWithUTF8String:app_icon] : nil;
 		r.categoryID = category_id ? [NSString stringWithUTF8String:category_id] : nil;
+		const char* thread_id = xpc_dictionary_get_string(msg, UN_KEY_THREAD_ID);
+		r.threadID = thread_id ? [NSString stringWithUTF8String:thread_id] : nil;
+		xpc_object_t user_info = UNUserInfoData(msg);
+		r.userInfo = user_info ? [NSData dataWithBytes:xpc_data_get_bytes_ptr(user_info) length:xpc_data_get_length(user_info)] : nil;
 		r.imagePath = image_path ? [NSString stringWithUTF8String:image_path] : nil;
 		r.soundFile = sound_file ? [NSString stringWithUTF8String:sound_file] : nil;
 		r.urgency = urgency;
@@ -789,10 +803,7 @@ static void handle_client_message(xpc_connection_t conn, xpc_object_t msg)
 				{
 					xpc_object_t item = xpc_dictionary_create(NULL, NULL, 0);
 					if (r.identifier) xpc_dictionary_set_string(item, UN_KEY_NOTIFICATION_ID, [r.identifier UTF8String]);
-					if (r.title) xpc_dictionary_set_string(item, UN_KEY_TITLE, [r.title UTF8String]);
-					if (r.subtitle) xpc_dictionary_set_string(item, UN_KEY_SUBTITLE, [r.subtitle UTF8String]);
-					if (r.body) xpc_dictionary_set_string(item, UN_KEY_BODY, [r.body UTF8String]);
-					if (r.categoryID) xpc_dictionary_set_string(item, UN_KEY_CATEGORY_ID, [r.categoryID UTF8String]);
+					set_record_content(item, r);
 					if (r.date) xpc_dictionary_set_double(item, UN_KEY_FIRE_DATE, [r.date timeIntervalSince1970]);
 					xpc_dictionary_set_bool(item, UN_KEY_IS_NSUSER, r.isNSUser);
 					xpc_array_append_value(arr, item);
@@ -822,10 +833,7 @@ static void handle_client_message(xpc_connection_t conn, xpc_object_t msg)
 				{
 					xpc_object_t item = xpc_dictionary_create(NULL, NULL, 0);
 					if (r.identifier) xpc_dictionary_set_string(item, UN_KEY_NOTIFICATION_ID, [r.identifier UTF8String]);
-					if (r.title) xpc_dictionary_set_string(item, UN_KEY_TITLE, [r.title UTF8String]);
-					if (r.subtitle) xpc_dictionary_set_string(item, UN_KEY_SUBTITLE, [r.subtitle UTF8String]);
-					if (r.body) xpc_dictionary_set_string(item, UN_KEY_BODY, [r.body UTF8String]);
-					if (r.categoryID) xpc_dictionary_set_string(item, UN_KEY_CATEGORY_ID, [r.categoryID UTF8String]);
+					set_record_content(item, r);
 					xpc_dictionary_set_int64(item, UN_KEY_TRIGGER_TYPE, r.triggerType);
 					xpc_dictionary_set_double(item, UN_KEY_TIME_INTERVAL, r.timeInterval);
 					xpc_dictionary_set_bool(item, UN_KEY_REPEATS, r.repeats);

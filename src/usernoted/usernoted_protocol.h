@@ -44,7 +44,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #define UN_KEY_CATEGORY_ID "category-id"
 #define UN_KEY_CUSTOM_DISMISS "custom-dismiss" // bool
 #define UN_KEY_IS_NSUSER "is-nsuser"          // bool (NSUserNotification vs UserNotifications)
-#define UN_KEY_USER_INFO "user-info"          // serialized data
+#define UN_KEY_USER_INFO "user-info"          // data: binary property list of a dictionary
+#define UN_KEY_THREAD_ID "thread-id"
 #define UN_KEY_TRIGGER_TYPE "trigger-type"    // 0: immediate, 1: time-interval, 2: calendar
 #define UN_KEY_TIME_INTERVAL "time-interval"  // double
 #define UN_KEY_REPEATS "repeats"              // bool
@@ -86,5 +87,19 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #define UN_PRESENT_BANNER (1 << 4)
 // the options that put something on screen (as opposed to badge and sound only)
 #define UN_PRESENT_VISIBLE (UN_PRESENT_ALERT | UN_PRESENT_LIST | UN_PRESENT_BANNER)
+
+// Longest encoded userInfo; a longer one is left out of its notification.
+#define UN_USER_INFO_MAX_LENGTH (64 * 1024)
+
+/* The userInfo of a message as it is sent: XPC data of an acceptable length, or NULL. The daemon passes the
+ * bytes on without reading them; only the client parses them. It is the app's private data: never log it. */
+static inline xpc_object_t UNUserInfoData(xpc_object_t msg)
+{
+	xpc_object_t value = xpc_dictionary_get_value(msg, UN_KEY_USER_INFO);
+	if (value == NULL || xpc_get_type(value) != XPC_TYPE_DATA)
+		return NULL;
+	size_t length = xpc_data_get_length(value);
+	return length > 0 && length <= UN_USER_INFO_MAX_LENGTH ? value : NULL;
+}
 
 #endif
