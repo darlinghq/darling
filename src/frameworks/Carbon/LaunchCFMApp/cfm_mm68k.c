@@ -264,6 +264,7 @@ int cfm_mm68k_new_descriptor(struct cfm_mm68k *mm, uint32_t proc, uint32_t proc_
 	d.proc = proc;
 	d.proc_info = proc_info;
 	d.isa = CFM_ISA_M68K;
+	d.needs_preparing = 0;
 	if (!add_desc(mm, &d))
 		goto done;
 	*descriptor = d.thunk;
@@ -285,7 +286,7 @@ int cfm_mm68k_note_powerpc(struct cfm_mm68k *mm, uint32_t thunk, uint32_t vector
 		d->proc_info = proc_info;
 		d->isa = CFM_ISA_POWERPC;
 	} else {
-		n.thunk = thunk; n.proc = vector; n.proc_info = proc_info; n.isa = CFM_ISA_POWERPC;
+		n.thunk = thunk; n.proc = vector; n.proc_info = proc_info; n.isa = CFM_ISA_POWERPC; n.needs_preparing = 0;
 		ok = add_desc(mm, &n);
 	}
 	unlock();
@@ -305,6 +306,7 @@ static int parse_rd(struct cfm_mm68k *mm, uint32_t upp, uint32_t want_isa, struc
 	if (!cfm_rd_parse(rd_read, mm, upp, want_isa, &r))
 		return 0;
 	out->thunk = upp; out->proc = cfm_rd_proc_address(upp, &r); out->proc_info = r.proc_info; out->isa = r.isa;
+	out->needs_preparing = (r.flags & CFM_RD_FLAG_NEEDS_PREPARING) != 0;
 	return 1;
 }
 
@@ -886,6 +888,26 @@ static int exception_frame(const struct cfm_mm68k *mm)
 	return mm->config.model == M68K_MODEL_68000 ? FRAME_68000 : FRAME_68010;
 }
 
+/* The main symbol of the PowerPC fragment at container, which a static descriptor with kFragmentNeedsPreparing names. Its initialization
+   routine is the program's own code, and may call 68K code. */
+static int prepare_fragment(struct cfm_mm68k *mm, uint32_t container, uint32_t *vector)
+{
+	struct engine_left left;
+	const char *why;
+
+	if (mm->config.prepare == NULL)
+		return fail(mm, "the routine descriptor of the fragment at 0x%08x needs it prepared%.0u", container, 0);
+	pull_res_load(mm);
+	left = let_go(mm);
+	why = mm->config.prepare(mm->config.prepare_ctx, container, vector);
+	take_back(mm, &left);
+	push_res_load(mm);
+	if (why == NULL)
+		return 1;
+	snprintf(mm->message, sizeof mm->message, "%s", why);
+	return 0;
+}
+
 /* A descriptor reached by a JSR or JMP, or by a jump from the trap table: the thunk of cfm_upp.h or cfm_mm68k_new_descriptor, or a
    RoutineDescriptor record. pc is its address; the return address is on top of the 68K stack once the exception frame is gone (sp_after_frame).
    A 68K routine is entered; a PowerPC one called, and the 68K code goes on at the return address with the stack as the convention leaves it. */
@@ -903,12 +925,14 @@ static int enter_descriptor(struct cfm_mm68k *mm, uint32_t upp, const struct cfm
 	if (!rd(mm, sp_after_frame, 4, &ret))
 		return fail(mm, "the stack of 68K code at 0x%08x is not readable%.0u", sp_after_frame, 0);
 	{
-		uint32_t thunk = upp;
+		uint32_t thunk = upp, vector = d->proc;
 
 		if (d->thunk == upp && find_desc(mm, upp) == NULL) {
-			/* a RoutineDescriptor record's routine is the transition vector d->proc: it is called through its thunk */
-			if (!cfm_upp_thunk(mm->config.upp, d->proc, &thunk))
-				return fail(mm, "no memory for the thunk of the PowerPC routine at 0x%08x%.0u", d->proc, 0);
+			if (d->needs_preparing && !prepare_fragment(mm, d->proc, &vector))
+				return 0;
+			/* a RoutineDescriptor record's routine is a transition vector: it is called through its thunk */
+			if (!cfm_upp_thunk(mm->config.upp, vector, &thunk))
+				return fail(mm, "no memory for the thunk of the PowerPC routine at 0x%08x%.0u", vector, 0);
 		}
 		if (!call_powerpc(mm, thunk, d->proc_info, cpu, sp_after_frame + 4, &popped))
 			return 0;

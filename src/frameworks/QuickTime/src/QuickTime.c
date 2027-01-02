@@ -22,6 +22,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
+#include <stdint.h>
 #include <time.h>
 #include <CarbonCore/MacErrors.h>
 #if !__LP64__
@@ -40,6 +41,10 @@
 #include "qt_timebase.h"
 
 static int verbose = 0;
+
+// QuickTime VR is not implemented. Its calls need an instance, which QTVRGetQTVRInstance does not give; the ones that
+// return an OSErr answer the documented error for a missing QuickTime VR.
+#define NO_QTVR ((void*) (intptr_t) qtvrLibraryLoadErr)
 
 /* Movie Toolbox state. All movies live in one process-wide list that is not
  * thread-safe; EnterMoviesOnThread is not implemented. A Movie is the address
@@ -23586,19 +23591,19 @@ void* QTVCTask(void)
 void* QTVRAnglesToCoord(void)
 {
     if (verbose) puts("STUB: QTVRAnglesToCoord called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRBeginUpdateStream(void)
 {
     if (verbose) puts("STUB: QTVRBeginUpdateStream called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRCallInterceptedProc(void)
 {
     if (verbose) puts("STUB: QTVRCallInterceptedProc called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRColumnToPan(void)
@@ -23610,31 +23615,31 @@ void* QTVRColumnToPan(void)
 void* QTVRCoordToAngles(void)
 {
     if (verbose) puts("STUB: QTVRCoordToAngles called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVREnableFrameAnimation(void)
 {
     if (verbose) puts("STUB: QTVREnableFrameAnimation called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVREnableHotSpot(void)
 {
     if (verbose) puts("STUB: QTVREnableHotSpot called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVREnableTransition(void)
 {
     if (verbose) puts("STUB: QTVREnableTransition called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVREnableViewAnimation(void)
 {
     if (verbose) puts("STUB: QTVREnableViewAnimation called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVREndUpdateStream(void)
@@ -23652,43 +23657,43 @@ void* QTVRGetAngularUnits(void)
 void* QTVRGetAnimationSetting(void)
 {
     if (verbose) puts("STUB: QTVRGetAnimationSetting called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRGetAvailableResolutions(void)
 {
     if (verbose) puts("STUB: QTVRGetAvailableResolutions called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRGetBackBufferMemInfo(void)
 {
     if (verbose) puts("STUB: QTVRGetBackBufferMemInfo called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRGetBackBufferSettings(void)
 {
     if (verbose) puts("STUB: QTVRGetBackBufferSettings called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRGetConstraintStatus(void)
 {
     if (verbose) puts("STUB: QTVRGetConstraintStatus called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRGetConstraints(void)
 {
     if (verbose) puts("STUB: QTVRGetConstraints called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRGetControlSetting(void)
 {
     if (verbose) puts("STUB: QTVRGetControlSetting called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRGetCurrentMouseMode(void)
@@ -23730,43 +23735,43 @@ void* QTVRGetFrameRate(void)
 void* QTVRGetHotSpotRegion(void)
 {
     if (verbose) puts("STUB: QTVRGetHotSpotRegion called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRGetHotSpotType(void)
 {
     if (verbose) puts("STUB: QTVRGetHotSpotType called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRGetImagingProperty(void)
 {
     if (verbose) puts("STUB: QTVRGetImagingProperty called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRGetInteractionProperty(void)
 {
     if (verbose) puts("STUB: QTVRGetInteractionProperty called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRGetMouseDownTracking(void)
 {
     if (verbose) puts("STUB: QTVRGetMouseDownTracking called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRGetMouseOverTracking(void)
 {
     if (verbose) puts("STUB: QTVRGetMouseOverTracking called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRGetNodeInfo(void)
 {
     if (verbose) puts("STUB: QTVRGetNodeInfo called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRGetNodeType(void)
@@ -23781,11 +23786,20 @@ void* QTVRGetPanAngle(void)
     return NULL;
 }
 
+#if !__LP64__
+OSErr QTVRGetQTVRInstance(QTVRInstance* qtvr, Track qtvrTrack, MovieController mc)
+{
+    if (qtvr == NULL)
+        return paramErr;
+    *qtvr = NULL;
+    return qtvrLibraryLoadErr;
+}
+#else
 void* QTVRGetQTVRInstance(void)
 {
-    if (verbose) puts("STUB: QTVRGetQTVRInstance called");
-    return NULL;
+    return NO_QTVR;
 }
+#endif
 
 void* QTVRGetQTVRTrack(void)
 {
@@ -23802,7 +23816,7 @@ void* QTVRGetTiltAngle(void)
 void* QTVRGetVRWorld(void)
 {
     if (verbose) puts("STUB: QTVRGetVRWorld called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRGetViewAnimation(void)
@@ -23814,7 +23828,7 @@ void* QTVRGetViewAnimation(void)
 void* QTVRGetViewCenter(void)
 {
     if (verbose) puts("STUB: QTVRGetViewCenter called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRGetViewCurrentTime(void)
@@ -23826,7 +23840,7 @@ void* QTVRGetViewCurrentTime(void)
 void* QTVRGetViewParameter(void)
 {
     if (verbose) puts("STUB: QTVRGetViewParameter called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRGetViewRate(void)
@@ -23838,7 +23852,7 @@ void* QTVRGetViewRate(void)
 void* QTVRGetViewState(void)
 {
     if (verbose) puts("STUB: QTVRGetViewState called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRGetViewStateCount(void)
@@ -23850,7 +23864,7 @@ void* QTVRGetViewStateCount(void)
 void* QTVRGetViewingLimits(void)
 {
     if (verbose) puts("STUB: QTVRGetViewingLimits called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRGetVisible(void)
@@ -23862,79 +23876,79 @@ void* QTVRGetVisible(void)
 void* QTVRGetVisibleHotSpots(void)
 {
     if (verbose) puts("STUB: QTVRGetVisibleHotSpots called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRGoToNodeID(void)
 {
     if (verbose) puts("STUB: QTVRGoToNodeID called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRInstallInterceptProc(void)
 {
     if (verbose) puts("STUB: QTVRInstallInterceptProc called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRInteractionNudge(void)
 {
     if (verbose) puts("STUB: QTVRInteractionNudge called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRMouseDown(void)
 {
     if (verbose) puts("STUB: QTVRMouseDown called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRMouseEnter(void)
 {
     if (verbose) puts("STUB: QTVRMouseEnter called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRMouseLeave(void)
 {
     if (verbose) puts("STUB: QTVRMouseLeave called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRMouseStillDown(void)
 {
     if (verbose) puts("STUB: QTVRMouseStillDown called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRMouseStillDownExtended(void)
 {
     if (verbose) puts("STUB: QTVRMouseStillDownExtended called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRMouseUp(void)
 {
     if (verbose) puts("STUB: QTVRMouseUp called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRMouseUpExtended(void)
 {
     if (verbose) puts("STUB: QTVRMouseUpExtended called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRMouseWithin(void)
 {
     if (verbose) puts("STUB: QTVRMouseWithin called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRNudge(void)
 {
     if (verbose) puts("STUB: QTVRNudge called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRPanToColumn(void)
@@ -23946,25 +23960,25 @@ void* QTVRPanToColumn(void)
 void* QTVRPtToAngles(void)
 {
     if (verbose) puts("STUB: QTVRPtToAngles called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRPtToHotSpotID(void)
 {
     if (verbose) puts("STUB: QTVRPtToHotSpotID called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRRefreshBackBuffer(void)
 {
     if (verbose) puts("STUB: QTVRRefreshBackBuffer called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRReplaceCursor(void)
 {
     if (verbose) puts("STUB: QTVRReplaceCursor called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRRowToTilt(void)
@@ -23976,157 +23990,157 @@ void* QTVRRowToTilt(void)
 void* QTVRSetAngularUnits(void)
 {
     if (verbose) puts("STUB: QTVRSetAngularUnits called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRSetAnimationSetting(void)
 {
     if (verbose) puts("STUB: QTVRSetAnimationSetting called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRSetBackBufferImagingProc(void)
 {
     if (verbose) puts("STUB: QTVRSetBackBufferImagingProc called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRSetBackBufferPrefs(void)
 {
     if (verbose) puts("STUB: QTVRSetBackBufferPrefs called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRSetConstraints(void)
 {
     if (verbose) puts("STUB: QTVRSetConstraints called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRSetControlSetting(void)
 {
     if (verbose) puts("STUB: QTVRSetControlSetting called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRSetEnteringNodeProc(void)
 {
     if (verbose) puts("STUB: QTVRSetEnteringNodeProc called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRSetFieldOfView(void)
 {
     if (verbose) puts("STUB: QTVRSetFieldOfView called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRSetFrameRate(void)
 {
     if (verbose) puts("STUB: QTVRSetFrameRate called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRSetImagingProperty(void)
 {
     if (verbose) puts("STUB: QTVRSetImagingProperty called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRSetInteractionProperty(void)
 {
     if (verbose) puts("STUB: QTVRSetInteractionProperty called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRSetLeavingNodeProc(void)
 {
     if (verbose) puts("STUB: QTVRSetLeavingNodeProc called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRSetMouseDownTracking(void)
 {
     if (verbose) puts("STUB: QTVRSetMouseDownTracking called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRSetMouseOverHotSpotProc(void)
 {
     if (verbose) puts("STUB: QTVRSetMouseOverHotSpotProc called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRSetMouseOverTracking(void)
 {
     if (verbose) puts("STUB: QTVRSetMouseOverTracking called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRSetPanAngle(void)
 {
     if (verbose) puts("STUB: QTVRSetPanAngle called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRSetPrescreenImagingCompleteProc(void)
 {
     if (verbose) puts("STUB: QTVRSetPrescreenImagingCompleteProc called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRSetTiltAngle(void)
 {
     if (verbose) puts("STUB: QTVRSetTiltAngle called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRSetTransitionProperty(void)
 {
     if (verbose) puts("STUB: QTVRSetTransitionProperty called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRSetViewCenter(void)
 {
     if (verbose) puts("STUB: QTVRSetViewCenter called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRSetViewCurrentTime(void)
 {
     if (verbose) puts("STUB: QTVRSetViewCurrentTime called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRSetViewParameter(void)
 {
     if (verbose) puts("STUB: QTVRSetViewParameter called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRSetViewRate(void)
 {
     if (verbose) puts("STUB: QTVRSetViewRate called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRSetViewState(void)
 {
     if (verbose) puts("STUB: QTVRSetViewState called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRSetVisible(void)
 {
     if (verbose) puts("STUB: QTVRSetVisible called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRShowDefaultView(void)
 {
     if (verbose) puts("STUB: QTVRShowDefaultView called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRTiltToRow(void)
@@ -24138,19 +24152,19 @@ void* QTVRTiltToRow(void)
 void* QTVRTriggerHotSpot(void)
 {
     if (verbose) puts("STUB: QTVRTriggerHotSpot called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRUpdate(void)
 {
     if (verbose) puts("STUB: QTVRUpdate called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVRWrapAndConstrain(void)
 {
     if (verbose) puts("STUB: QTVRWrapAndConstrain called");
-    return NULL;
+    return NO_QTVR;
 }
 
 void* QTVUAttributeChanged(void)

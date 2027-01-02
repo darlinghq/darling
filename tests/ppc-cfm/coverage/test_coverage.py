@@ -635,7 +635,9 @@ class CallbackTable(unittest.TestCase):
                 ("CarbonLib", "SetThreadSwitcher"): 1, ("CarbonLib", "SetThreadTerminator"): 1,
                 ("CarbonLib", "ATSFontApplyFunction"): 0, ("CarbonLib", "ATSFontFamilyApplyFunction"): 0,
                 ("CarbonLib", "SetPortCustomXFerProc"): 1,
-                ("CarbonLib", "LMSetLvl2DT"): 0, ("CarbonLib", "MPRemoteCallCFM"): 0})
+                ("CarbonLib", "LMSetLvl2DT"): 0, ("CarbonLib", "MPRemoteCallCFM"): 0,
+                ("MPLibrary", "MPCreateTask"): 0, ("MPLibrary", "MPRemoteCall"): 0, ("MPLibrary", "MPRemoteCallCFM"): 0,
+                ("NSLPPCLib", "NSLNewThread"): 1})
 
 
 class CommandLine(unittest.TestCase):

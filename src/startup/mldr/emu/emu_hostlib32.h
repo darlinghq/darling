@@ -47,6 +47,8 @@ extern "C" {
 //   the guest gets a guest copy that stays until the guest passes it to a function that frees it ("release"). Twins
 //   are brought up to date around each call that is passed them (or a pointer into them), through the pointers they
 //   contain; twins the guest owns and the library keeps are brought up to date around every call into the library.
+//   An array argument whose length only the library knows ("upto") is the exception: the library gets a plain copy of
+//   what is readable from its start, which stands for nothing in the guest's memory and goes with the call.
 //   Only the fields one side changed since the last update are written to the other side; bitfields are copied bit
 //   by bit.
 // - A guest function pointer becomes a host function that calls it (a callback), a host function pointer an i386

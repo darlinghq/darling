@@ -69,8 +69,9 @@ The .hostlib file has one directive per line ("#" starts a comment):
                                    as the product of the two, such as the pixels of an image), string, keep (the function
                                    keeps the pointer), release (it frees what the pointer points to), sizeof=<arg> (the
                                    integer is the size of what the argument points to), asis (pass the pointer as it
-                                   is) and upto=<n> (it points to an array whose length only the library knows: as
-                                   much of it as is readable, at most n elements, is converted), countp=<arg> (the
+                                   is) and upto=<n> (it points to an array whose length only the library knows, and
+                                   which it only reads: it gets a copy of as much as is readable, at most n elements,
+                                   which is not written back), countp=<arg> (the
                                    result, or the pointer an out argument receives, points to an array as long as the
                                    integer argument <arg> points to after the call)
     fn <function> va:<kind>        how the variadic arguments are read: nullterm (pointer-sized arguments up to a null
