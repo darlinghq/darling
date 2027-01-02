@@ -21,7 +21,7 @@ extern "C" void darling_mach_syscall_entry_trampoline(void);
 extern "C" void darling_mach_syscall_exit_trampoline(void);
 extern "C" void darling_bsd_syscall_entry_trampoline(void);
 extern "C" void darling_bsd_syscall_exit_trampoline(void);
-extern "C" int sys_thread_selfid(void);
+extern "C" long long sys_thread_selfid(void);
 
 static void xtrace_thread_exit_hook(void);
 static void xtrace_execve_inject_hook(const char*** envp_ptr);
@@ -42,6 +42,13 @@ struct hook {
 	uint8_t mov;
 	uint32_t addr;
 	uint8_t call[2];
+} __attribute__((packed));
+#elif defined(__ppc__)
+struct hook {
+	uint32_t lis;
+	uint32_t ori;
+	uint32_t mtctr;
+	uint32_t bctr;
 } __attribute__((packed));
 #else
 #error "Missing hook struct for arch"
@@ -69,8 +76,9 @@ static int xtrace_ignore = 1;
 // (this should probably be left on)
 #define SIGALTSTACK_GUARD 1
 
-__attribute__((constructor))
+// the attribute goes after extern "C": g++, which builds the PPC slice, ignores it in front of it
 extern "C"
+__attribute__((constructor))
 void xtrace_setup()
 {
 	xtrace_setup_options();
@@ -173,6 +181,34 @@ static void setup_hook(struct hook* hook, void* fnptr, bool jump)
 	hook->addr = (uintptr_t)fnptr;
 	hook->call[0] = 0xff;
 	hook->call[1] = jump ? 0xe1 : 0xd1;
+#elif defined(__ppc__)
+	// this hook is (in GAS syntax):
+	//   lis r12, <high half of fnptr>
+	//   ori r12, r12, <low half of fnptr>
+	//   mtctr r12
+	//   bctrl
+	// the call turns into a jump (bctr) if `jump` is true
+	// load the high half into r12
+	hook->lis = 0x3d800000 | ((uint32_t)fnptr >> 16);
+	// add the low half to r12
+	hook->ori = 0x618c0000 | ((uint32_t)fnptr & 0xffff);
+	hook->mtctr = 0x7d8903a6;
+	// bctr keeps lr for a jump, bctrl sets it for a call
+	hook->bctr = jump ? 0x4e800420 : 0x4e800421;
+
+	// PPC does not keep the instruction cache coherent with stores: write the new words back and drop the old ones
+	// first 32-byte cache line of the hook
+	uintptr_t first = (uintptr_t)hook & ~(uintptr_t)31;
+	// one past the hook
+	uintptr_t end = (uintptr_t)(hook + 1);
+	// write each data cache line back to memory
+	for (uintptr_t line = first; line < end; line += 32)
+		__asm__ volatile("dcbst 0,%0" : : "r"(line) : "memory");
+	__asm__ volatile("sync");
+	// drop each instruction cache line
+	for (uintptr_t line = first; line < end; line += 32)
+		__asm__ volatile("icbi 0,%0" : : "r"(line) : "memory");
+	__asm__ volatile("sync; isync");
 #else
 #error "Missing hook implementation for arch"
 #endif
@@ -260,7 +296,7 @@ void xtrace_start_line(xtrace::String* log, int indent)
 {
 	xtrace_set_gray_color(log);
 
-	log->append_format("[%d]", sys_thread_selfid());
+	log->append_format("[%d]", (int)sys_thread_selfid());
         for (int i = 0; i < indent + 1; i++)
 		log->append(" ");
 
@@ -330,6 +366,16 @@ void handle_generic_entry(xtrace::String* log, const struct calldef* defs, const
 	get_ptr_nested_call()->previous_level = get_ptr_nested_call()->current_level++;
 }
 
+#ifdef __ppc__
+// number of the innermost call still open on this thread
+int xtrace_current_call(void)
+{
+	// the per-thread stack of open calls
+	struct nested_call_struct* calls = get_ptr_nested_call();
+	return calls->current_level > 0 ? calls->nrs[calls->current_level - 1] : -1;
+}
+#endif
+
 void handle_generic_exit(xtrace::String* log, const struct calldef* defs, const char* type, uintptr_t retval, int force_split)
 {
 	if (xtrace_ignore)
@@ -396,7 +442,7 @@ static void ensure_logfile(void) {
 
 		strlcpy(filename, xtrace_logfile_base, PATH_MAX);
 
-		__simple_snprintf(append, sizeof(append), ".%d", sys_thread_selfid());
+		__simple_snprintf(append, sizeof(append), ".%d", (int)sys_thread_selfid());
 		strlcat(filename, append, PATH_MAX);
 
 		fd = _open_for_xtrace(filename, O_WRONLY | O_APPEND | O_CLOEXEC | O_CREAT, S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH);

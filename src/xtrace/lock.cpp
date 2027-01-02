@@ -1,6 +1,6 @@
-#include <stdatomic.h>
 #include <limits.h>
 #include <stdbool.h>
+#include <stddef.h>
 
 #include "lock.h"
 
@@ -25,11 +25,9 @@
 // simple lock implementation on top of futexes, based on https://github.com/eliben/code-for-blog/blob/master/2018/futex-basics/mutex-using-futex.cpp
 //
 
-// used to hide the use of C11 atomics from external code (e.g. C++ code, which can't use C11 atomics).
-// it's *technically* undefined behavior to cast the external one to this one, but that's okay;
-// we know our exact environment and it works in it
+// The atomics are the compiler's __atomic builtins: GCC, which compiles the PPC slice, has no C11 _Atomic in C++.
 typedef struct xtrace_lock_internal {
-	_Atomic uint32_t state;
+	uint32_t state;
 } xtrace_lock_internal_t;
 
 enum xtrace_lock_state {
@@ -44,8 +42,9 @@ enum xtrace_lock_state {
 };
 
 XTRACE_INLINE
-uint32_t cmpxchg_wrapper_u32(_Atomic uint32_t* atom, uint32_t expected, uint32_t desired) {
-	atomic_compare_exchange_strong_explicit(atom, &expected, desired, memory_order_acq_rel, memory_order_acquire);
+uint32_t cmpxchg_wrapper_u32(uint32_t* atom, uint32_t expected, uint32_t desired) {
+	// swap atom to desired if it holds expected, which gets the old value
+	__atomic_compare_exchange_n(atom, &expected, desired, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
 	return expected;
 };
 
@@ -90,7 +89,8 @@ void xtrace_lock_unlock(xtrace_lock_t* _lock) {
 
 	xtrace_lock_debug("unlocking");
 
-	uint32_t prev = atomic_exchange_explicit(&lock->state, xtrace_lock_state_unlocked, memory_order_acq_rel);
+	// release the lock, keeping what it was
+	uint32_t prev = __atomic_exchange_n(&lock->state, xtrace_lock_state_unlocked, __ATOMIC_ACQ_REL);
 
 	xtrace_lock_debug("previous state was %u", prev);
 
@@ -108,7 +108,7 @@ void xtrace_lock_unlock(xtrace_lock_t* _lock) {
 //
 
 typedef struct xtrace_once_internal {
-	_Atomic uint32_t state;
+	uint32_t state;
 } xtrace_once_internal_t;
 
 enum xtrace_once_state {
@@ -132,7 +132,8 @@ void xtrace_once(xtrace_once_t* _once, xtrace_once_callback callback) {
 	xtrace_once_debug("evaluating...");
 
 	uint32_t prev = xtrace_once_state_untriggered;
-	bool exchanged = atomic_compare_exchange_strong_explicit(&once->state, &prev, xtrace_once_state_triggered_uncontended, memory_order_acq_rel, memory_order_acquire);
+	// the first caller claims the callback
+	bool exchanged = __atomic_compare_exchange_n(&once->state, &prev, xtrace_once_state_triggered_uncontended, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
 
 	xtrace_once_debug("previous state was %u", prev);
 
@@ -145,7 +146,8 @@ void xtrace_once(xtrace_once_t* _once, xtrace_once_callback callback) {
 		xtrace_once_debug("callback done; updating state...");
 
 		// now let's update the state to tell everyone we're done
-		prev = atomic_exchange_explicit(&once->state, xtrace_once_state_completed, memory_order_acq_rel);
+		// mark it done and see whether anyone waits
+		prev = __atomic_exchange_n(&once->state, xtrace_once_state_completed, __ATOMIC_ACQ_REL);
 
 		xtrace_once_debug("previous state was %u", prev);
 
@@ -175,7 +177,8 @@ void xtrace_once(xtrace_once_t* _once, xtrace_once_callback callback) {
 				// somebody is already performing the callback;
 				// now we're waiting, so let's update the state for that
 				xtrace_once_debug("someone is already performing the callback with no waiters; becoming first waiter...");
-				exchanged = atomic_compare_exchange_strong_explicit(&once->state, &prev, xtrace_once_state_triggered_contended, memory_order_acq_rel, memory_order_acquire);
+				// say that someone waits now
+				exchanged = __atomic_compare_exchange_n(&once->state, &prev, xtrace_once_state_triggered_contended, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
 				if (!exchanged) {
 					xtrace_once_debug("state changed from uncontended; re-evaluating...");
 					// something changed, let's re-evaluate
@@ -193,7 +196,8 @@ void xtrace_once(xtrace_once_t* _once, xtrace_once_callback callback) {
 
 				// we got woken up, but that may have been spurious;
 				// let's loop again to re-evaluate
-				prev = atomic_load_explicit(&once->state, memory_order_acquire);
+				// read the state again after waking
+				prev = __atomic_load_n(&once->state, __ATOMIC_ACQUIRE);
 				xtrace_once_debug("previous state was %u; going to re-evaluate...", prev);
 			} break;
 		}

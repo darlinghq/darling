@@ -258,6 +258,19 @@ if (DARLING_PPC AND TARGET CoreServices_ppc)
 	set_tests_properties(resource_manager_mem_error_ppc PROPERTIES TIMEOUT 240)
 endif()
 
+# xtrace: the system calls of a program of each architecture
+darling_guest_test(xtrace_calls ARCHS x86_64 i386)
+if (DARLING_PPC AND TARGET xtrace_ppc)
+	darling_ppc_executable(xtrace_calls
+		SOURCES xtrace_calls.c
+		START_FILE crt1.10.5
+		LIBRARIES system)
+	add_custom_target(xtrace_calls_ppc_build ALL)
+	add_dependencies(xtrace_calls_ppc_build xtrace_calls_ppc)
+	add_test(NAME xtrace_calls_ppc COMMAND ${DARLING_TEST_RUNNER} "$<TARGET_PROPERTY:xtrace_calls_ppc,PPC_FILE>")
+	set_tests_properties(xtrace_calls_ppc PROPERTIES TIMEOUT 240)
+endif()
+
 # HIServices: the element at a point of the screen, in the application that has the frontmost window there
 darling_guest_test(accessibility_system_wide_position DISPLAY LIBRARIES AppKit ApplicationServices)
 # Autosaving and closing keep a file that another program changed.
@@ -6115,6 +6128,25 @@ foreach (arch IN ITEMS x86_64 i386)
 		sh -c "command -v wtype >/dev/null && [ -n \"$SWAYSOCK\" ] || exit 77; exec \"$@\"" sh
 		bash "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/appkit-keyboard-numeric-pad-wayland.sh" ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 	set_tests_properties(cocotron_appkit_keyboard_numeric_pad_x11_${arch} cocotron_appkit_keyboard_numeric_pad_wayland_${arch}
+		PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+endforeach()
+
+# The application stays active when its last window goes, with another application's window to take the focus
+foreach (arch IN ITEMS x86_64 i386)
+	set(source "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/appkit-application-close-keeps-active.m")
+	if (NOT "${arch}" IN_LIST DARLING_ARCHS OR NOT EXISTS "${source}")
+		continue()
+	endif()
+	set(target cocotron_appkit_application_close_keeps_active_${arch})
+	add_darling_executable(${target} ARCHS ${arch} SOURCES "${source}")
+	target_compile_options(${target} PRIVATE -fobjc-arc)
+	target_link_libraries(${target} system objc Foundation AppKit)
+	add_test(NAME cocotron_appkit_application_close_keeps_active_x11_${arch} COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-x11.sh
+		${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+	add_test(NAME cocotron_appkit_application_close_keeps_active_wayland_${arch} COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-wayland.sh
+		sh -c "command -v wtype >/dev/null && [ -n \"$SWAYSOCK\" ] || exit 77; exec \"$@\"" sh
+		sh "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/appkit-application-close-keeps-active-wayland.sh" ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+	set_tests_properties(cocotron_appkit_application_close_keeps_active_x11_${arch} cocotron_appkit_application_close_keeps_active_wayland_${arch}
 		PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
 endforeach()
 

@@ -1077,9 +1077,19 @@ void darling_bsd_syscall_entry_print(int nr, void* args[])
 }
 
 extern "C"
+#ifdef __ppc__
+// prints the result of a BSD call from r3 and r4
+void darling_bsd_syscall_exit_print(uintptr_t retval, uintptr_t low)
+#else
 void darling_bsd_syscall_exit_print(uintptr_t retval)
+#endif
 {
 	xtrace::String log;
+#ifdef __ppc__
+	// lseek and thread_selfid return 64 bits in r3:r4, big-endian, so the low word is r4
+	if (xtrace_current_call() == 199 || xtrace_current_call() == 372)
+		retval = low;
+#endif
 	handle_generic_exit(&log, bsd_defs, "bsd", retval, 0);
 
 	if (log.size() > 0) {
@@ -1311,12 +1321,12 @@ static const struct {
 	const char* name;
 } kevent_filter_flag_names[][16] = {
 #define FLAG(_name) { _name, #_name }
+	// in the order of the indices, with no gaps: g++, which builds the PPC slice, takes designators only this way
 	[~EVFILT_READ] = {
 		FLAG(NOTE_LOWAT),
 	},
-	[~EVFILT_EXCEPT] = {
-		FLAG(NOTE_OOB),
-	},
+	[~EVFILT_WRITE] = {},
+	[~EVFILT_AIO] = {},
 	[~EVFILT_VNODE] = {
 		FLAG(NOTE_DELETE),
 		FLAG(NOTE_WRITE),
@@ -1337,6 +1347,7 @@ static const struct {
 		FLAG(NOTE_EXITSTATUS),
 		FLAG(NOTE_EXIT_DETAIL),
 	},
+	[~EVFILT_SIGNAL] = {},
 	[~EVFILT_TIMER] = {
 		FLAG(NOTE_SECONDS),
 		FLAG(NOTE_USECONDS),
@@ -1351,6 +1362,13 @@ static const struct {
 		FLAG(NOTE_TRACKERR),
 		FLAG(NOTE_CHILD),
 	},
+	[~EVFILT_MACHPORT] = {
+		FLAG(MACH_RCV_MSG),
+	},
+	[~EVFILT_FS] = {},
+	[~EVFILT_USER] = {},
+	[~(-11)] = {}, // no filter has this number
+	[~EVFILT_VM] = {},
 	[~EVFILT_SOCK] = {
 		FLAG(NOTE_CONNRESET),
 		FLAG(NOTE_READCLOSED),
@@ -1368,8 +1386,9 @@ static const struct {
 		FLAG(NOTE_CONNINFO_UPDATED),
 		FLAG(NOTE_NOTIFY_ACK),
 	},
-	[~EVFILT_MACHPORT] = {
-		FLAG(MACH_RCV_MSG),
+	[~EVFILT_MEMORYSTATUS] = {},
+	[~EVFILT_EXCEPT] = {
+		FLAG(NOTE_OOB),
 	},
 #undef FLAG
 };
