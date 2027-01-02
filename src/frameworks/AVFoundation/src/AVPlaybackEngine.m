@@ -244,6 +244,18 @@ static AVPEMedia *media_open_io(AVPEMedia *media, const char *hint, bool seekabl
 	media->format->pb = media->io;
 	media->format->flags |= AVFMT_FLAG_CUSTOM_IO;
 
+	// A playlist names other files, which libavformat would open itself: on the host, and without the checks of
+	// NSURLSession. What comes from a server may open nothing: no protocol has this name.
+	if (media->http) {
+		static const char none[] = "none";
+		media->format->protocol_whitelist = av_malloc(sizeof(none));
+		if (!media->format->protocol_whitelist) {
+			AVPEMediaClose(media);
+			return NULL;
+		}
+		memcpy(media->format->protocol_whitelist, none, sizeof(none));
+	}
+
 	// The file name only serves as a format hint: the data comes from the custom I/O. On failure
 	// the context is freed and the pointer cleared.
 	if (avformat_open_input(&media->format, hint, NULL, NULL) < 0 ||
@@ -2166,6 +2178,11 @@ void AVPEEngineSetVolume(AVPEEngine *engine, float volume)
 bool AVPEEngineHasAudio(const AVPEEngine *engine)
 {
 	return engine->hasAudio;
+}
+
+bool AVPEEngineCanSeek(AVPEEngine *engine)
+{
+	return engine->media->io->seekable != 0;
 }
 
 bool AVPEEngineWaiting(AVPEEngine *engine)

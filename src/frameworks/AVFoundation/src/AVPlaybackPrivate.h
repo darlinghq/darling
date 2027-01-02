@@ -58,6 +58,8 @@ struct AVPEMedia;
 @end
 
 @interface AVURLAsset (AVPlaybackHTTPPrivate)
+// NO while a remote asset is not loaded yet; its properties then wait for the server.
+- (BOOL)_isLoaded;
 - (void)_populateIfNeededFromMedia:(struct AVPEMedia *)media;
 @end
 
@@ -139,6 +141,8 @@ struct AVPEMedia;
 - (void)updateAudioTimePitchAlgorithm;
 - (NSInteger)timeControlStatus;
 - (CMTime)currentTime;
+// NO for a remote file whose server only sends it from start to end.
+- (BOOL)canSeek;
 - (void)seekToTime:(CMTime)time completionHandler:(void (^)(BOOL finished))completionHandler;
 - (void)registerLayer:(AVPlayerLayer *)layer;
 - (void)unregisterLayer:(AVPlayerLayer *)layer;

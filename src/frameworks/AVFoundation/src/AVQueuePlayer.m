@@ -70,6 +70,15 @@
     }
 }
 
+// Another item of the queue becomes the current one: a playing player goes on playing with it.
+- (void)_continueWithItem:(AVPlayerItem *)next
+{
+    float rate = [self rate];
+    [super replaceCurrentItemWithPlayerItem:next];
+    if (next && rate != 0.0f)
+        [self setRate:rate];
+}
+
 - (void)replaceCurrentItemWithPlayerItem:(AVPlayerItem *)item
 {
     AVPlayerItem *head = nil;
@@ -101,7 +110,7 @@
         if ([_queuePlayer->items count] > 0)
             next = [[[_queuePlayer->items objectAtIndex:0] retain] autorelease];
     }
-    [super replaceCurrentItemWithPlayerItem:next];
+    [self _continueWithItem:next];
 }
 
 - (BOOL)canInsertItem:(AVPlayerItem *)item afterItem:(AVPlayerItem *)afterItem
@@ -156,7 +165,7 @@
         }
     }
     if (removedHead)
-        [super replaceCurrentItemWithPlayerItem:next];
+        [self _continueWithItem:next];
 }
 
 - (void)removeAllItems

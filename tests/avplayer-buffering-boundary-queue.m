@@ -216,6 +216,35 @@ static void testBoundaryObserver(NSString *path)
     dispatch_release(q);
 }
 
+// A playing queue goes on playing when its current item is skipped or removed, or when an observer sets the rate at the end.
+static void testQueueContinues(NSString *path)
+{
+    NSMutableArray *items = [NSMutableArray array];
+    for (int i = 0; i < 4; i++)
+        [items addObject:[AVPlayerItem playerItemWithURL:[NSURL fileURLWithPath:path]]];
+    AVQueuePlayer *player = [AVQueuePlayer queuePlayerWithItems:items];
+    [player advanceToNextItem];
+    CHECK([player currentItem] == items[1] && [player rate] == 0, "a paused queue stays paused when it advances");
+    [player play];
+    [player advanceToNextItem];
+    CHECK([player currentItem] == items[2] && [player rate] == 1, "a playing queue plays the next item (rate %g)", [player rate]);
+    [player removeItem:items[2]];
+    CHECK([player currentItem] == items[3] && [player rate] == 1, "a playing queue plays on without its current item (rate %g)", [player rate]);
+    [player removeAllItems];
+    CHECK([player rate] == 0, "an empty queue does not play");
+
+    AVPlayerItem *first = [AVPlayerItem playerItemWithURL:[NSURL fileURLWithPath:path]];
+    AVPlayerItem *second = [AVPlayerItem playerItemWithURL:[NSURL fileURLWithPath:path]];
+    player = [AVQueuePlayer queuePlayerWithItems:@[first, second]];
+    id observer = [[NSNotificationCenter defaultCenter] addObserverForName:AVPlayerItemDidPlayToEndTimeNotification object:first queue:nil
+                                                                usingBlock:^(NSNotification *note) { [player setRate:0.5]; }];
+    [player play];
+    CHECK(spin(6.0, ^BOOL { return [player currentItem] == second; }), "the queue advances at the end");
+    CHECK([player rate] == 0.5, "the rate set at the end is the rate of the next item (rate %g)", [player rate]);
+    [[NSNotificationCenter defaultCenter] removeObserver:observer];
+    [player pause];
+}
+
 static void testQueuePlayer(NSString *path)
 {
     NSURL *url = [NSURL fileURLWithPath:path];
@@ -346,6 +375,7 @@ int main(int argc, char **argv)
         testBufferingState(path);
         testBoundaryObserver(path);
         testQueuePlayer(path);
+        testQueueContinues(path);
     }
     if (failures) {
         printf("%d failure(s)\n", failures);

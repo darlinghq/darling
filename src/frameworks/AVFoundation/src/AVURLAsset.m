@@ -214,6 +214,15 @@ static void AVPopulateAssetStateLocked(AVAssetInternal *state, AVAsset *owner, A
     [handlers release];
 }
 
+- (BOOL)_isLoaded
+{
+    AVAssetInternal *state = [self _internal];
+    pthread_mutex_lock(&state->loadLock);
+    BOOL loaded = state->loadState != 1 && state->loadState != 2;
+    pthread_mutex_unlock(&state->loadLock);
+    return loaded;
+}
+
 - (void)_waitForLoad
 {
     AVAssetInternal *state = [self _internal];

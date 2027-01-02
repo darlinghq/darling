@@ -7077,6 +7077,37 @@ darling_guest_test(videotoolbox_compression_sizes LIBRARIES VideoToolbox CoreMed
 darling_guest_test(videotoolbox_requested_sizes LIBRARIES VideoToolbox CoreMedia CoreVideo CoreFoundation)
 darling_guest_test(videotoolbox_encode_after_complete LIBRARIES VideoToolbox CoreMedia CoreVideo CoreFoundation)
 
+# AVFoundation and AVKit playback of a movie (the sources are in tests/)
+foreach (entry IN ITEMS
+		"avplayer-buffering-boundary-queue|AVFoundation,CoreMedia,CoreGraphics"
+		"avplayer-http-playback|AVFoundation,CoreMedia"
+		"avkit-player-view|AppKit,AVKit,AVFoundation,QuartzCore,CoreGraphics")
+	string(REPLACE "|" ";" entry "${entry}")
+	list(GET entry 0 source)
+	list(GET entry 1 frameworks)
+	string(REPLACE "," ";" frameworks "${frameworks}")
+	string(REPLACE "-" "_" name "${source}")
+	if (NOT EXISTS "${CMAKE_SOURCE_DIR}/tests/${source}.m")
+		continue()
+	endif()
+	foreach (arch IN ITEMS x86_64 i386)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		add_darling_executable(${name}_${arch} ARCHS ${arch} SOURCES "${CMAKE_SOURCE_DIR}/tests/${source}.m")
+		target_link_libraries(${name}_${arch} system objc Foundation ${frameworks})
+		# AVFoundation re-exports AVFAudio, which the linker has to find in the build tree
+		if (TARGET AVFAudio)
+			set_property(TARGET ${name}_${arch} APPEND_STRING PROPERTY LINK_FLAGS
+				" -Wl,-dylib_file,/System/Library/Frameworks/AVFAudio.framework/Versions/A/AVFAudio:${CMAKE_BINARY_DIR}/src/frameworks/AVFAudio/AVFAudio")
+			add_dependencies(${name}_${arch} AVFAudio)
+		endif()
+		add_test(NAME ${name}_${arch} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${name}_${arch}>
+			"/Volumes/SystemRoot${CMAKE_SOURCE_DIR}/tests/avplayer-fixtures/redblue-h264.mp4")
+		set_tests_properties(${name}_${arch} PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77)
+	endforeach()
+endforeach()
+
 # UIFoundation: the width of a wrapped line (the source is in tests/)
 foreach (arch IN ITEMS x86_64 i386)
 	if (NOT "${arch}" IN_LIST DARLING_ARCHS)

@@ -146,6 +146,8 @@ void AVPEEngineSetVolume(AVPEEngine *engine, float volume);
 bool AVPEEngineHasAudio(const AVPEEngine *engine);
 // True while playing is requested but the clock stands still, until the audio of the position is heard.
 bool AVPEEngineWaiting(AVPEEngine *engine);
+// Whether the position can change: false for a remote file whose server only sends it from start to end.
+bool AVPEEngineCanSeek(AVPEEngine *engine);
 
 #ifdef __cplusplus
 }

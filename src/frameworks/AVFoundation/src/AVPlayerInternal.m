@@ -468,6 +468,8 @@ static BOOL mediaHasPlayableTrack(const AVPEMedia *media)
                                                              code:AVPlaybackErrorFileFormatNotRecognized
                                                          userInfo:@{ NSLocalizedDescriptionKey: @"Cannot Open" }];
                             }
+                            [player willChangeValueForKey:@"rate"];
+                            [player willChangeValueForKey:@"timeControlStatus"];
                             [player willChangeValueForKey:@"status"];
                             [player willChangeValueForKey:@"error"];
                             status = result ? AVPlayerStatusFailed : AVPlayerStatusReadyToPlay;
@@ -475,6 +477,8 @@ static BOOL mediaHasPlayableTrack(const AVPEMedia *media)
                             error = [result retain];
                             [player didChangeValueForKey:@"error"];
                             [player didChangeValueForKey:@"status"];
+                            [player didChangeValueForKey:@"timeControlStatus"];
+                            [player didChangeValueForKey:@"rate"];
                             [current _setStatus:result ? AVPlayerItemStatusFailed : AVPlayerItemStatusReadyToPlay error:result];
                         } else if (media) {
                             AVPEMediaClose(media);
@@ -551,8 +555,16 @@ static BOOL mediaHasPlayableTrack(const AVPEMedia *media)
         AVPEEngineSetVolume(engine, muted ? 0.0f : volume);
 }
 
+// Whether a remote item is still being opened: playback that was asked for starts when it is there.
+- (BOOL)_isLoading
+{
+    return !engine && item && loadCancelToken && status == AVPlayerStatusUnknown;
+}
+
 - (NSInteger)timeControlStatus
 {
+    if ([self _isLoading])
+        return requestedRate > 0 ? 1 : 0; // AVPlayerTimeControlStatusWaitingToPlayAtSpecifiedRate
     if (!engine || AVPEEngineRate(engine) <= 0)
         return 0; // AVPlayerTimeControlStatusPaused
     // Waiting while the clock stands still until the audio of the position is heard.
@@ -561,6 +573,8 @@ static BOOL mediaHasPlayableTrack(const AVPEMedia *media)
 
 - (float)rate
 {
+    if ([self _isLoading])
+        return requestedRate;
     return engine ? AVPEEngineRate(engine) : 0.0f;
 }
 
@@ -574,6 +588,11 @@ static BOOL mediaHasPlayableTrack(const AVPEMedia *media)
         AVPEEngineSetRate(engine, rate);
 }
 
+- (BOOL)canSeek
+{
+    return engine && AVPEEngineCanSeek(engine);
+}
+
 - (CMTime)currentTime
 {
     if (!engine)
@@ -583,7 +602,7 @@ static BOOL mediaHasPlayableTrack(const AVPEMedia *media)
 
 - (void)seekToTime:(CMTime)time completionHandler:(void (^)(BOOL))completionHandler
 {
-    if (!engine || !CMTIME_IS_NUMERIC(time)) {
+    if (!engine || !CMTIME_IS_NUMERIC(time) || !AVPEEngineCanSeek(engine)) {
         if (completionHandler) {
             void (^handler)(BOOL) = [completionHandler copy];
             dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{ handler(NO); [handler release]; });
@@ -808,10 +827,11 @@ static BOOL mediaHasPlayableTrack(const AVPEMedia *media)
         [owner didChangeValueForKey:@"rate"];
         [[NSNotificationCenter defaultCenter] postNotificationName:AVPlayerItemDidPlayToEndTimeNotification object:ended];
         pthread_mutex_lock(&lock);
-        BOOL rateChanged = (rateGeneration != gen);
+        // An observer of the notification may have asked for another rate.
+        float rate = rateGeneration != gen ? requestedRate : preEndRate;
         pthread_mutex_unlock(&lock);
         if (item == ended)
-            [owner _didPlayToEndWithRate:rateChanged ? 0.0f : preEndRate];
+            [owner _didPlayToEndWithRate:rate];
     }];
     [ended release];
 }

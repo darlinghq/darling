@@ -54,6 +54,7 @@ static BOOL spin(double timeout, BOOL (^condition)(void))
 #pragma mark - In-process loopback HTTP/1.1 server
 
 #define MAX_ACTIVE_CONNS 64
+#define FLOOD_BYTES (64 << 20)
 
 typedef struct {
     int listenFd;
@@ -63,6 +64,8 @@ typedef struct {
     size_t fixtureSize;
     volatile int rangeRequests;
     volatile int partialResponses;
+    volatile int nestedRequests;
+    volatile long flooded;
     pthread_t thread;
     pthread_mutex_t lock;
     pthread_cond_t cond;
@@ -181,6 +184,44 @@ static void *handleConn(void *arg)
         writeAll(fd, hdr, (size_t)hlen);
         size_t partial = srv->fixtureSize > 256 ? 256 : srv->fixtureSize / 4;
         writeAll(fd, srv->fixture, partial);
+    } else if (strcmp(path, "/overlong.mp4") == 0 || strcmp(path, "/shifted.mp4") == 0) {
+        // The right range with more bytes than it says, or the bytes of another range than the one asked for.
+        size_t start = 0, end = 0;
+        parseRangeHeader(req, srv->fixtureSize, &start, &end);
+        if (path[1] == 's')
+            start++;
+        if (start < srv->fixtureSize) {
+            int hlen = snprintf(hdr, sizeof(hdr),
+                "HTTP/1.1 206 Partial Content\r\nContent-Type: video/mp4\r\nContent-Range: bytes %zu-%zu/%zu\r\nConnection: close\r\n\r\n",
+                start, end, srv->fixtureSize);
+            writeAll(fd, hdr, (size_t)hlen);
+            writeAll(fd, srv->fixture + start, end - start + 1);
+            static const char extra[4096];
+            for (int i = 0; i < 256; i++)
+                writeAll(fd, extra, sizeof(extra));
+        }
+    } else if (strcmp(path, "/flood.mp4") == 0) {
+        // The file, and then a box of zeros that nobody has to read.
+        int hlen = snprintf(hdr, sizeof(hdr),
+            "HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n",
+            srv->fixtureSize + FLOOD_BYTES);
+        writeAll(fd, hdr, (size_t)hlen);
+        writeAll(fd, srv->fixture, srv->fixtureSize);
+        uint8_t block[65536] = { FLOOD_BYTES >> 24, (FLOOD_BYTES >> 16) & 255, (FLOOD_BYTES >> 8) & 255, FLOOD_BYTES & 255, 'f', 'r', 'e', 'e' };
+        for (long sent = 0; sent < FLOOD_BYTES && !srv->stop; sent += sizeof(block)) {
+            if (send(fd, block, sizeof(block), 0) <= 0)
+                break;
+            memset(block, 0, 8);
+            __sync_fetch_and_add(&srv->flooded, (long)sizeof(block));
+        }
+    } else if (strcmp(path, "/list.m3u8") == 0) {
+        const char *list = "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:1.2,\nnested.ts\n#EXT-X-ENDLIST\n";
+        int hlen = snprintf(hdr, sizeof(hdr),
+            "HTTP/1.1 200 OK\r\nContent-Type: application/vnd.apple.mpegurl\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n", strlen(list));
+        writeAll(fd, hdr, (size_t)hlen);
+        writeAll(fd, list, strlen(list));
+    } else if (strcmp(path, "/nested.ts") == 0) {
+        __sync_fetch_and_add(&srv->nestedRequests, 1);
     } else if (strcmp(path, "/slow.mp4") == 0) {
         while (!srv->stop) {
             struct pollfd pfd = { fd, POLLIN, 0 };
@@ -373,6 +414,48 @@ static void testNoRangePlayback(TestServer *srv)
     [player play];
     CHECK(spin(3.0, ^BOOL { return CMTimeGetSeconds([player currentTime]) > 0.15; }), "200-only player progresses");
     [player pause];
+
+    // This server sends the file from start to end only.
+    CHECK([[[player currentItem] seekableTimeRanges] count] == 0, "200-only item has no seekable range");
+    __block int seekDone = 0;
+    [player seekToTime:kCMTimeZero completionHandler:^(BOOL finished) {
+        __sync_fetch_and_add(&seekDone, finished ? 100 : 1);
+    }];
+    CHECK(spin(5.0, ^BOOL { return __sync_fetch_and_add(&seekDone, 0) != 0; }) && seekDone == 1, "200-only seek does not finish");
+}
+
+static void testWrongRanges(TestServer *srv)
+{
+    AVPlayer *player = [AVPlayer playerWithURL:serverURL(srv, "/overlong.mp4")];
+    CHECK(spin(5.0, ^BOOL { return [player status] == AVPlayerStatusReadyToPlay; }), "a range with more bytes than it says is read");
+    [player play];
+    CHECK(spin(3.0, ^BOOL { return CMTimeGetSeconds([player currentTime]) > 0.15; }), "a range with more bytes than it says plays");
+    [player pause];
+
+    AVPlayer *shifted = [AVPlayer playerWithURL:serverURL(srv, "/shifted.mp4")];
+    CHECK(spin(5.0, ^BOOL { return [shifted status] == AVPlayerStatusFailed; }), "the bytes of another range are refused");
+}
+
+// What is not read stays at the server.
+static void testFlood(TestServer *srv)
+{
+    AVPlayer *player = [AVPlayer playerWithURL:serverURL(srv, "/flood.mp4")];
+    CHECK(spin(5.0, ^BOOL { return [player status] == AVPlayerStatusReadyToPlay; }), "flooded player becomes ready");
+    spin(2.0, nil);
+    long flooded = __sync_fetch_and_add(&srv->flooded, 0);
+    CHECK(flooded < 32 << 20, "a paused player does not take the whole file (%ld bytes)", flooded);
+    [player play];
+    CHECK(spin(3.0, ^BOOL { return CMTimeGetSeconds([player currentTime]) > 0.15; }), "flooded player progresses");
+    [player replaceCurrentItemWithPlayerItem:nil];
+}
+
+// A playlist can not make the media library open what it names.
+static void testPlaylist(TestServer *srv)
+{
+    AVPlayer *player = [AVPlayer playerWithURL:serverURL(srv, "/list.m3u8")];
+    CHECK(spin(5.0, ^BOOL { return [player status] != AVPlayerStatusUnknown; }), "playlist is answered");
+    CHECK([player status] == AVPlayerStatusFailed, "playlist fails");
+    CHECK(__sync_fetch_and_add(&srv->nestedRequests, 0) == 0, "playlist entries are not opened outside of NSURLSession");
 }
 
 static void testMissing404(TestServer *srv)
@@ -401,6 +484,18 @@ static void testSlowCancel(TestServer *srv)
     double dt = nowSeconds() - t0;
     CHECK(dt < 0.2, "stalled URL initWithURL: returns immediately (%.3fs)", dt);
     CHECK([player status] == AVPlayerStatusUnknown, "stalled player stays Unknown");
+
+    // The item does not wait for the server, and the player keeps the rate for later.
+    t0 = nowSeconds();
+    AVPlayerItem *item = [player currentItem];
+    CHECK(CMTIME_IS_INDEFINITE([item duration]), "duration of a stalled item is indefinite");
+    CHECK(CGSizeEqualToSize([item presentationSize], CGSizeZero), "presentation size of a stalled item is zero");
+    CHECK([[item tracks] count] == 0, "a stalled item has no tracks");
+    dt = nowSeconds() - t0;
+    CHECK(dt < 0.5, "a stalled item answers at once (%.3fs)", dt);
+    CHECK([player rate] == 0 && [player timeControlStatus] == AVPlayerTimeControlStatusPaused, "stalled player is paused");
+    [player play];
+    CHECK([player rate] == 1 && [player timeControlStatus] == AVPlayerTimeControlStatusWaitingToPlayAtSpecifiedRate, "stalled player waits to play");
 
     spin(0.1, nil);
     t0 = nowSeconds();
@@ -431,6 +526,9 @@ int main(int argc, char **argv)
         }
         testRangePlayback(&srv);
         testNoRangePlayback(&srv);
+        testWrongRanges(&srv);
+        testFlood(&srv);
+        testPlaylist(&srv);
         testMissing404(&srv);
         testDroppedConnection(&srv);
         testSlowCancel(&srv);
