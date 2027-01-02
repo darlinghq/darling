@@ -5848,6 +5848,37 @@ if ("x86_64" IN_LIST DARLING_ARCHS)
 		$<TARGET_FILE:cg_event_post_window_system_x86_64>)
 	set_tests_properties(cg_event_post_window_system_x86_64 PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
 endif()
+# The flags of keys typed with XTest (X11) or a virtual keyboard (Wayland), from cocotron's tests
+foreach (arch IN ITEMS x86_64 i386)
+	set(source "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/appkit-keyboard-numeric-pad.m")
+	if (NOT "${arch}" IN_LIST DARLING_ARCHS OR NOT EXISTS "${source}")
+		continue()
+	endif()
+	set(target cocotron_appkit_keyboard_numeric_pad_${arch})
+	add_darling_executable(${target} ARCHS ${arch} SOURCES "${source}")
+	target_link_libraries(${target} system objc Foundation AppKit ApplicationServices)
+	add_test(NAME cocotron_appkit_keyboard_numeric_pad_x11_${arch} COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-x11.sh
+		sh -c "command -v xdotool >/dev/null || exit 77; exec \"$@\"" sh
+		bash "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/appkit-keyboard-numeric-pad-x11.sh" ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+	add_test(NAME cocotron_appkit_keyboard_numeric_pad_wayland_${arch} COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-wayland.sh
+		sh -c "command -v wtype >/dev/null && [ -n \"$SWAYSOCK\" ] || exit 77; exec \"$@\"" sh
+		bash "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/appkit-keyboard-numeric-pad-wayland.sh" ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+	set_tests_properties(cocotron_appkit_keyboard_numeric_pad_x11_${arch} cocotron_appkit_keyboard_numeric_pad_wayland_${arch}
+		PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+endforeach()
+
+# coreaudiod, asked over Mach like a simulator runtime asks it; it plays silence
+foreach (arch IN ITEMS x86_64 i386)
+	if (NOT "${arch}" IN_LIST DARLING_ARCHS OR NOT EXISTS "${CMAKE_SOURCE_DIR}/tests/coreaudio/test_coreaudiod.c")
+		continue()
+	endif()
+	set(target coreaudiod_service_${arch})
+	add_darling_executable(${target} ARCHS ${arch} SOURCES "${CMAKE_SOURCE_DIR}/tests/coreaudio/test_coreaudiod.c")
+	target_link_libraries(${target} system CoreAudio CoreFoundation)
+	add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+	set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
+endforeach()
+
 # CoreGraphics: listening event taps see the input of other processes (needs an X server with a window manager and xdotool)
 foreach (arch IN ITEMS x86_64 i386)
 	if (NOT "${arch}" IN_LIST DARLING_ARCHS)
