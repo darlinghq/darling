@@ -195,6 +195,10 @@ if (DARLING_PPC)
 	add_test(NAME cfm_sane68k_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_sane68k_pef.sh
 		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/sane68k-pef)
 	set_tests_properties(cfm_sane68k_pef PROPERTIES TIMEOUT 600)
+	# 68K code of a PowerPC application reads the globals that system initialization sets, and divides by one
+	add_test(NAME cfm_lowmem68k_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_lowmem68k_pef.sh
+		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/lowmem68k-pef)
+	set_tests_properties(cfm_lowmem68k_pef PROPERTIES TIMEOUT 600)
 	# CalcMenuSize on a menu record of the program's own
 	add_test(NAME classic_menusize1_run COMMAND sh ${CMAKE_SOURCE_DIR}/tests/m68k-classic/run-fixture.sh
 		menusize1 ${CMAKE_CURRENT_BINARY_DIR}/m68k/menusize1)
@@ -1184,6 +1188,15 @@ foreach (entry IN ITEMS
 		"libmalloc_huge_free|libmalloc/tests/darling_huge_free.c||"
 		"appkit_box_title_geometry|cocotron/tests/appkit-box-title-geometry.m|AppKit|DISPLAY"
 		"appkit_draw_first_line|cocotron/tests/appkit-draw-first-line.m|AppKit|DISPLAY"
+		"appkit_grid_view|cocotron/tests/appkit-grid-view.m|AppKit|DISPLAY"
+		"appkit_grid_view_layout|cocotron/tests/appkit-grid-view-layout.m|AppKit|DISPLAY"
+		"appkit_grid_view_settling|cocotron/tests/appkit-grid-view-settling.m|AppKit|DISPLAY"
+		"appkit_grid_view_identity|cocotron/tests/appkit-grid-view-identity.m|AppKit|DISPLAY"
+		"appkit_grid_view_content|cocotron/tests/appkit-grid-view-content.m|AppKit|DISPLAY"
+		"appkit_grid_in_stack_view|cocotron/tests/appkit-grid-in-stack-view.m|AppKit|DISPLAY"
+		"appkit_grid_view_removed_content|cocotron/tests/appkit-grid-view-removed-content.m|AppKit|DISPLAY"
+		"appkit_grid_view_nested_layout|cocotron/tests/appkit-grid-view-nested-layout.m|AppKit|DISPLAY"
+		"appkit_layout_rtl_distances|cocotron/tests/appkit-layout-rtl-distances.m|AppKit|DISPLAY"
 		"appkit_fix_paragraph_style|cocotron/tests/appkit-fix-paragraph-style.m|AppKit|"
 		"appkit_image_flipped_draw|cocotron/tests/appkit-image-flipped-draw.m|AppKit|DISPLAY"
 		"appkit_path_exact_box|cocotron/tests/appkit-path-exact-box.m|AppKit|"
@@ -1298,6 +1311,7 @@ foreach (entry IN ITEMS
 		"appkit_workspace_desktop_image|cocotron/tests/appkit-workspace-desktop-image.m|AppKit|DISPLAY"
 		"appkit_workspace_running_applications|cocotron/tests/appkit-workspace-running-applications.m|AppKit|DISPLAY"
 		"cg_screen_capture_sharing|cocotron/tests/cg-screen-capture-sharing.m|Cocoa,CoreGraphics,IOSurface|X11"
+		"cg_screen_capture_sharing_new|cocotron/tests/cg-screen-capture-sharing-new.m|Cocoa,CoreGraphics|X11"
 		"cg_screen_capture_sharing_gone|cocotron/tests/cg-screen-capture-sharing-gone.m|Cocoa,CoreGraphics,IOSurface|X11"
 		"cg_screen_capture_sharing_stale|cocotron/tests/cg-screen-capture-sharing-stale.m|Cocoa,CoreGraphics,OpenGL|X11"
 		"cg_screen_capture_window|cocotron/tests/cg-screen-capture-window.m|Cocoa,CoreGraphics,IOSurface|X11"
@@ -1411,6 +1425,7 @@ foreach (entry IN ITEMS
 		"appkit_modal_escape|cocotron/tests/appkit-modal-escape.m|AppKit|DISPLAY"
 		"appkit_panel_escape|cocotron/tests/appkit-panel-escape.m|AppKit|DISPLAY"
 		"appkit_popover_keyboard|cocotron/tests/appkit-popover-keyboard.m|AppKit|DISPLAY"
+		"appkit_popover_parent_window|cocotron/tests/appkit-popover-parent-window.m|AppKit|DISPLAY"
 		"appkit_table_selected_row|cocotron/tests/appkit-table-selected-row.m|AppKit|DISPLAY"
 		"appkit_textview_page_move|cocotron/tests/appkit-textview-page-move.m|AppKit|DISPLAY"
 		"appkit_textview_untracked_container|cocotron/tests/appkit-textview-untracked-container.m|AppKit|DISPLAY"
