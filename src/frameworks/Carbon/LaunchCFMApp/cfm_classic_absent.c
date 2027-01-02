@@ -15,6 +15,8 @@
 #include "cfm_host.h"
 #include "cfm_native.h"
 #include "cfm_toolbox.h"
+#include "classic_be.h"
+#include "classic_toolbox.h"
 
 /* The result codes, by their names and values in CarbonCore's MacErrors.h (not included: the host tests build this file without Darling's headers;
    check_classic_absent.c compares the results with that header) */
@@ -292,11 +294,14 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_get_drv_q_hdr)
 	return NULL;
 }
 
-/* A PowerPC program has no A5 world (Mac OS Runtime Architectures): CurrentA5 is 0, as SetCurrentA5 reports */
+/* A PowerPC program has no A5 world (Mac OS Runtime Architectures): CurrentA5 is 0, as SetCurrentA5 reports, until
+   the program sets the global (LMSetCurrentA5, cfm_lm.c) */
 CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_current_a5)
 {
-	(void)env; (void)args;
-	*result = 0;
+	const uint8_t *at = env->classic != NULL ? classic_tb_global(env->classic, "CurrentA5", 4) : NULL;
+
+	(void)args;
+	*result = at != NULL ? classic_get32(at) : 0;
 	return NULL;
 }
 

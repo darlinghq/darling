@@ -83,6 +83,12 @@ enum {
 OSAError ASInit(ComponentInstance scriptingComponent, SInt32 modeFlags, UInt32 minStackSize, UInt32 preferredStackSize,
 	UInt32 maxStackSize, UInt32 minHeapSize, UInt32 preferredHeapSize, UInt32 maxHeapSize);
 OSAError ASGetSourceStyleNames(ComponentInstance scriptingComponent, SInt32 modeFlags, AEDescList* resultingSourceStyleNamesList);
+#if !__LP64__
+// The style tables are TextEdit's (STHandle, TextEdit.h in HIToolbox).
+struct STElement;
+OSAError ASGetSourceStyles(ComponentInstance scriptingComponent, struct STElement*** resultingSourceStyles);
+OSAError ASSetSourceStyles(ComponentInstance scriptingComponent, struct STElement** sourceStyles);
+#endif
 OSAError ASCopySourceAttributes(ComponentInstance scriptingComponent, CFArrayRef* resultingSourceAttributes);
 OSAError ASSetSourceAttributes(ComponentInstance scriptingComponent, CFArrayRef sourceAttributes);
 

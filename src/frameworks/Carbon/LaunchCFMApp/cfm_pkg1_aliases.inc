@@ -49,3 +49,7 @@
 { "NDrawJust", "DrawJustified" },
 { "NMeasureJust", "MeasureJustified" },
 { "NPortionText", "PortionLine" },
+{ "IUMagIDPString", "IdenticalText" },
+{ "IUTextOrder", "TextOrder" },
+{ "IULangOrder", "LanguageOrder" },
+{ "IUScriptOrder", "ScriptOrder" },

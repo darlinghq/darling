@@ -41,7 +41,7 @@ enum {
 	TABLE_AT = CFM_PAGE_SIZE,
 	/* after the slots, a page of the other data names: _IntEnv, _exit_status and __NubAt3 (GUESS S8) */
 	EXTRA_AT = TABLE_AT + ((CFM_STDCLIB_SLOTS * CFM_STDCLIB_SLOT + CFM_PAGE_SIZE - 1) / CFM_PAGE_SIZE) * CFM_PAGE_SIZE,
-	EXIT_STATUS_AT = EXTRA_AT + 16, NUB_AT3_AT = EXTRA_AT + 64,
+	EXIT_STATUS_AT = EXTRA_AT + 16, MAC_OS_ERR_AT = EXTRA_AT + 32, NUB_AT3_AT = EXTRA_AT + 64,
 	/* __p_CType, a word that points at the second byte of the classification table: the table has an entry for EOF (-1) before
 	   the 256 of the unsigned char values (GUESS S9) */
 	CTYPE_PTR_AT = NUB_AT3_AT + CFM_STDCLIB_NUB_AT3_SIZE, CTYPE_TABLE_AT = CTYPE_PTR_AT + 4,
@@ -55,7 +55,7 @@ _Static_assert(sizeof cfm_stdclib_code / sizeof cfm_stdclib_code[0] == TABLE_WOR
 static const struct { const char *name; enum cfm_stdclib_kind kind; } names[] = {
 	{ "__setjmp", CFM_STDCLIB_CODE }, { "longjmp", CFM_STDCLIB_CODE },
 	{ "__C_phase", CFM_STDCLIB_DATA }, { "__target_for_exit", CFM_STDCLIB_DATA },
-	{ "_IntEnv", CFM_STDCLIB_DATA }, { "_exit_status", CFM_STDCLIB_DATA }, { "__NubAt3", CFM_STDCLIB_DATA },
+	{ "_IntEnv", CFM_STDCLIB_DATA }, { "_exit_status", CFM_STDCLIB_DATA }, { "MacOSErr", CFM_STDCLIB_DATA }, { "__NubAt3", CFM_STDCLIB_DATA },
 	{ "__p_CType", CFM_STDCLIB_DATA },
 };
 
@@ -121,6 +121,7 @@ int cfm_stdclib_install(const struct cfm_host *host, struct cfm_stdclib *s)
 	s->target_for_exit = data_at + TARGET_AT;
 	s->int_env = data_at + EXTRA_AT;
 	s->exit_status = data_at + EXIT_STATUS_AT;
+	s->mac_os_err = data_at + MAC_OS_ERR_AT;
 	s->nub_at3 = data_at + NUB_AT3_AT;
 	for (i = 0; i < 257; i++)
 		data[CTYPE_TABLE_AT + i] = cfm_stdclib_ctype((int)i - 1);
@@ -144,6 +145,8 @@ uint32_t cfm_stdclib_address(const struct cfm_stdclib *s, const char *name)
 		return s->int_env;
 	if (strcmp(name, "_exit_status") == 0)
 		return s->exit_status;
+	if (strcmp(name, "MacOSErr") == 0)
+		return s->mac_os_err;
 	if (strcmp(name, "__p_CType") == 0)
 		return s->ctype;
 	return strcmp(name, "__NubAt3") == 0 ? s->nub_at3 : 0;

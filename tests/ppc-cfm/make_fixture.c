@@ -45,7 +45,10 @@
 #include "fixture_winlist.h"
 #include "fixture_ctlrecord.h"
 #include "fixture_cwtitle.h"
+#include "fixture_cforms.h"
 #include "fixture_shortframe.h"
+#include "fixture_osa.h"
+#include "fixture_upps.h"
 
 int main(int argc, char **argv)
 {
@@ -54,7 +57,7 @@ int main(int argc, char **argv)
 	FILE *f;
 
 	if (argc != 3) {
-		fprintf(stderr, "usage: make_fixture <hello|lifecycle|init-fails|missing-lib|missing-sym|weak-lib|setjmp|foreign-range|foreign-key|slots|toolbox-first|mace|carbonlib|internetconfig|internetconfig-icap|cfrgdisk|cfrgdisk-rsrc|quesa|rave|bundle|port|window|winrecord|winlist|ctlrecord|cwtitle|shortframe|window-update|wincoords|sysres|cdef|ldef|wdef|fcb|own|drvq|heap|vbl|vbl-rd|auxwin|alert|stdfile|screenmode|depthkeep|mbar|sane68k|menus|fileold|qtmovie|curapref|volsize-carbon|volsize-classic|appfiles|odoc|quitres-exit|quitres-return|quitres-crash> <out.pef>\n");
+		fprintf(stderr, "usage: make_fixture <hello|lifecycle|init-fails|missing-lib|missing-sym|weak-lib|setjmp|foreign-range|foreign-key|slots|toolbox-first|mace|carbonlib|internetconfig|internetconfig-icap|cfrgdisk|cfrgdisk-rsrc|quesa|rave|bundle|port|window|winrecord|winlist|ctlrecord|cwtitle|cforms|cforms-files|shortframe|osa|upps|window-update|wincoords|sysres|cdef|ldef|wdef|fcb|own|drvq|heap|vbl|vbl-rd|auxwin|alert|stdfile|screenmode|depthkeep|mbar|sane68k|menus|fileold|qtmovie|curapref|volsize-carbon|volsize-classic|appfiles|odoc|quitres-exit|quitres-return|quitres-crash> <out.pef>\n");
 		return 2;
 	}
 	/* larger than the others, and with a second file */
@@ -115,10 +118,18 @@ int main(int argc, char **argv)
 		len = fx_winlist(b, sizeof b);
 	else if (strcmp(argv[1], "ctlrecord") == 0)
 		len = fx_ctlrecord(b, sizeof b);
+	else if (strcmp(argv[1], "osa") == 0)
+		len = fx_osa(b);
+	else if (strcmp(argv[1], "upps") == 0)
+		len = fx_upps(b);
 	else if (strcmp(argv[1], "shortframe") == 0)
 		len = fx_shortframe(b, sizeof b);
 	else if (strcmp(argv[1], "cwtitle") == 0)
 		len = fx_cwtitle(b, sizeof b);
+	else if (strcmp(argv[1], "cforms") == 0)
+		len = fx_cforms(b, sizeof b);
+	else if (strcmp(argv[1], "cforms-files") == 0)
+		len = fx_cforms_files(b, sizeof b);
 	else if (strcmp(argv[1], "window-update") == 0)
 		len = fx_window_update(b);
 	else if (strcmp(argv[1], "wincoords") == 0)

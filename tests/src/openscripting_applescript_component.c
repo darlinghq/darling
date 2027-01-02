@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 static int failures;
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL: %s\n", #cond); failures++; } else printf("PASS: %s\n", #cond); } while (0)
@@ -228,6 +229,127 @@ static void test_context_and_properties(void)
 	CHECK(OSADispose(as, 0x7fffff00) == errOSAInvalidID);
 }
 
+// The dialects, the source styles, the terminologies and the resume dispatch procedure, with the values that
+// macOS 10.14.4 (i386, x86_64) and 26.7.3 (x86_64) give for the English dialect.
+static SInt16 short_of(AEDesc* d)
+{
+	SInt16 v = -1;
+	CHECK(d->descriptorType == typeSInt16 && AEGetDescData(d, &v, sizeof(v)) == noErr);
+	AEDisposeDesc(d);
+	return v;
+}
+
+static void test_dialects(void)
+{
+	short code = 0;
+	long count = 0;
+	AEDesc d, item;
+	AEKeyword key;
+	CHECK(CallComponentCanDo(as, kOSASelectGetCurrentDialect) == 1);
+	CHECK(OSAGetCurrentDialect(as, &code) == noErr && code == 129);
+	CHECK(OSASetCurrentDialect(as, 129) == noErr);
+	CHECK(OSASetCurrentDialect(as, 99) == errOSANoSuchDialect);
+	CHECK(OSAAvailableDialectCodeList(as, &d) == noErr);
+	CHECK(AECountItems(&d, &count) == noErr && count == 1);
+	CHECK(AEGetNthDesc(&d, 1, typeWildCard, &key, &item) == noErr && short_of(&item) == 129);
+	AEDisposeDesc(&d);
+	CHECK(OSAAvailableDialects(as, &d) == noErr);
+	CHECK(AECountItems(&d, &count) == noErr && count == 1);
+	CHECK(AEGetNthDesc(&d, 1, typeWildCard, &key, &item) == noErr && item.descriptorType == typeOSADialectInfo);
+	AEDisposeDesc(&item);
+	AEDisposeDesc(&d);
+	CHECK(OSAGetDialectInfo(as, 129, keyOSADialectName, &d) == noErr && d.descriptorType == typeChar);
+	CHECK(equal(str(&d), "AppleScript English"));
+	AEDisposeDesc(&d);
+	CHECK(OSAGetDialectInfo(as, 129, keyOSADialectCode, &d) == noErr && short_of(&d) == 129);
+	CHECK(OSAGetDialectInfo(as, 129, keyOSADialectLangCode, &d) == noErr && short_of(&d) == 0);
+	CHECK(OSAGetDialectInfo(as, 129, keyOSADialectScriptCode, &d) == noErr && short_of(&d) == 0);
+	CHECK(OSAGetDialectInfo(as, 129, 'zzzz', &d) == errOSABadSelector);
+	CHECK(OSAGetDialectInfo(as, 99, keyOSADialectName, &d) == errOSANoSuchDialect);
+}
+
+static OSErr resume(const AppleEvent* event, AppleEvent* reply, SRefCon refCon)
+{
+	return noErr;
+}
+
+static void test_styles_and_terminology(void)
+{
+	AEDesc d, part;
+	long count = 0;
+	CHECK(ASGetSourceStyleNames(as, kOSAModeNull, &d) == noErr);
+	CHECK(AECountItems(&d, &count) == noErr && count == 18);
+	AEDisposeDesc(&d);
+	CHECK(OSAGetSysTerminology(as, kOSAModeNull, 0, &d) == noErr && d.descriptorType == 'aeut' && AEGetDescDataSize(&d) >= 8);
+	AEDisposeDesc(&d);
+	CHECK(OSAGetSysTerminology(as, kOSAModeNull, 999, &d) == errOSASystemError);
+
+	AEDesc src;
+	OSAID script = kOSANullScript;
+	AECreateDesc(typeChar, "\"\x8e\"", 3, &src);	// e acute in Mac OS Roman
+	CHECK(OSACompile(as, &src, kOSAModeNull, &script) == noErr);
+	AEDisposeDesc(&src);
+	CHECK(OSAGetSource(as, script, typeUTF8Text, &d) == noErr && equal(str(&d), "\"\xc3\xa9\""));
+	AEDisposeDesc(&d);
+	CHECK(OSAGetSource(as, script, 'STXT', &d) == noErr && d.descriptorType == 'STXT');
+	CHECK(AEGetParamDesc(&d, 'ktxt', typeWildCard, &part) == noErr && part.descriptorType == typeChar && AEGetDescDataSize(&part) == 3);
+	AEDisposeDesc(&part);
+	CHECK(AEGetParamDesc(&d, 'ksty', typeWildCard, &part) == noErr && part.descriptorType == 'styl');
+	CHECK((AEGetDescDataSize(&part) - 2) % 20 == 0);
+	AEDisposeDesc(&part);
+	AEDisposeDesc(&d);
+	OSADispose(as, script);
+
+	AEEventHandlerUPP proc = NULL;
+	SRefCon refCon = (SRefCon) &count;
+	CHECK(OSAGetResumeDispatchProc(as, &proc, &refCon) == noErr);
+	CHECK((UInt32) (uintptr_t) proc == 0xffffffff && refCon == (SRefCon) 0);
+	CHECK(OSASetResumeDispatchProc(as, resume, (SRefCon) &count) == noErr);
+	CHECK(OSAGetResumeDispatchProc(as, &proc, &refCon) == noErr && proc == resume && refCon == (SRefCon) &count);
+	CHECK(OSASetResumeDispatchProc(as, (AEEventHandlerUPP) (uintptr_t) 0xffffffff, (SRefCon) 0) == noErr);
+
+#if !__LP64__
+	typedef struct { SInt16 count, height, ascent, font; unsigned char face; SInt16 size; UInt16 red, green, blue; } Style;
+	struct STElement** styles = NULL;
+	struct STElement** again = NULL;
+	CHECK(ASGetSourceStyles(as, &styles) == noErr && styles != NULL);
+	CHECK(GetHandleSize((Handle) styles) == 18 * 18);
+	((Style*) *styles)[2].size = 17;
+	((Style*) *styles)[2].red = 0x1234;
+	CHECK(ASSetSourceStyles(as, styles) == noErr);
+	CHECK(ASGetSourceStyles(as, &again) == noErr && again != styles);
+	CHECK(((Style*) *again)[2].size == 17 && ((Style*) *again)[2].red == 0x1234 && ((Style*) *again)[3].size == 12);
+	DisposeHandle((Handle) styles);
+	DisposeHandle((Handle) again);
+	CHECK(ASSetSourceStyles(as, NULL) == noErr);
+
+	// the terminology of a file: its 'aete' resource of that number
+	char path[] = "/tmp/osa_aete.XXXXXX";
+	int fd = mkstemp(path);
+	CHECK(fd >= 0);
+	close(fd);
+	FSRef ref;
+	FSSpec spec;
+	CHECK(FSPathMakeRef((const UInt8*) path, &ref, NULL) == noErr);
+	CHECK(FSGetCatalogInfo(&ref, kFSCatInfoNone, NULL, NULL, &spec, NULL) == noErr);
+	Boolean launched = true;
+	CHECK(OSAGetAppTerminology(as, kOSAModeNull, &spec, 0, &launched, &d) == resNotFound && d.descriptorType == typeNull);
+	FSpCreateResFile(&spec, '\?\?\?\?', 'TEXT', smSystemScript);
+	ResFileRefNum file = FSpOpenResFile(&spec, fsRdWrPerm);
+	CHECK(file != -1);
+	static const char aete[8] = { 1, 0, 0, 0, 0, 0, 0, 0 };	// version 1.0, English, Roman, no suites
+	Handle resource = NewHandle(sizeof(aete));
+	memcpy(*resource, aete, sizeof(aete));
+	AddResource(resource, 'aete', 5, (ConstStr255Param) "");
+	CloseResFile(file);
+	CHECK(OSAGetAppTerminology(as, kOSAModeNull, &spec, 0, &launched, &d) == resNotFound);
+	CHECK(OSAGetAppTerminology(as, kOSAModeNull, &spec, 5, &launched, &d) == noErr && !launched);
+	CHECK(d.descriptorType == 'aete' && AEGetDescDataSize(&d) == sizeof(aete));
+	AEDisposeDesc(&d);
+	unlink(path);
+#endif
+}
+
 static void run_file(const char* path)
 {
 	FSRef ref;
@@ -261,6 +383,8 @@ int main(int argc, char** argv)
 	test_compile_execute_display();
 	test_errors();
 	test_context_and_properties();
+	test_dialects();
+	test_styles_and_terminology();
 	if (argc > 1)
 		run_file(argv[1]);
 	CHECK(CloseComponent(as) == noErr);

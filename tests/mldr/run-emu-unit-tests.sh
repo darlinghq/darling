@@ -141,6 +141,13 @@ run_test mldr_emu_hostlib32_indeterminate_ptr_test "$cc" "${mldr_cflags[@]}" "$r
 	"$emu_dir/emu_aapcs64_invoke.S" "${hostlib_srcs[@]}" "${lowheap_ldflags[@]}" -ldl -lm
 covered_ctest+=(mldr_emu_hostlib32_indeterminate_ptr)
 
+# an array whose length only the library knows, and a buffer lent to a callback, with memory after them that goes
+run_test mldr_emu_hostlib32_open_array_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/emu_hostlib32_open_array.c" \
+	"$emu_dir/emu_x11_thunks.c" "$emu_dir/emu_dlsym32.c" "$emu_dir/emu_dlsym32_sigs.c" "$emu_dir/emu_dlsym32_gl_sigs.c" \
+	"$emu_dir/emu_guest_alloc32.c" "$emu_dir/emu_hostobj32.c" "$emu_dir/emu_x11_layout.c" \
+	"$emu_dir/emu_aapcs64_invoke.S" "${hostlib_srcs[@]}" "${lowheap_ldflags[@]}" -ldl -lm
+covered_ctest+=(mldr_emu_hostlib32_open_array)
+
 # a string of a file that a host library has mapped above 4 GiB, with the host heap below it
 run_test mldr_emu_hostlib32_mapped_string_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/emu_hostlib32_mapped_string.c" \
 	"$emu_dir/emu_x11_thunks.c" "$emu_dir/emu_dlsym32.c" "$emu_dir/emu_dlsym32_sigs.c" "$emu_dir/emu_dlsym32_gl_sigs.c" \

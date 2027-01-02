@@ -32,11 +32,7 @@
 extern "C" {
 #endif
 
-// Still declared with placeholder types: functions without public documentation,
-// and ASGetSourceStyles/ASSetSourceStyles (deprecated in Mac OS X 10.5), whose
-// style handles come from HIToolbox's TextEdit.
-void* ASGetSourceStyles(void);
-void* ASSetSourceStyles(void);
+// Still declared with placeholder types: functions without public documentation
 void* OSAAuthorizeEvent(void);
 void* OSACopyScript(void);
 void* OSACopyScriptingDefinitionFromFile(void);

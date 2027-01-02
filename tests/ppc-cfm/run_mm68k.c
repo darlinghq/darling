@@ -38,6 +38,17 @@ static struct cfm_mm68k mm;
 static struct cfm_mm68k_ops ops;
 static struct classic_tb tb;
 static uint32_t cup_entry, nrd_entry;
+
+/* A prepared fragment: the container it was asked for, and the vector that is its main symbol */
+static uint32_t prepare_asked, prepare_vector;
+static const char *mock_prepare(void *ctx, uint32_t container, uint32_t *vector)
+{
+	(void)ctx;
+	prepare_asked = container;
+	*vector = prepare_vector;
+	return NULL;
+}
+
 static unsigned mock_ticks_calls, mock_lock_calls;
 static uint32_t mock_lock_args[2];
 static uint32_t mock_newptr_size;
@@ -291,6 +302,7 @@ int main(void)
 	c.trap = serve_trap;
 	c.res_load = mock_get_res_load;
 	c.set_res_load = mock_set_res_load;
+	c.prepare = mock_prepare;
 	CHECK("the 68K side is set up", cfm_mm68k_init(&mm, &c));
 	cfm_mm68k_ops(&mm, &ops);
 	env.m68k = &ops;
@@ -653,6 +665,16 @@ int main(void)
 		p[0] = rd; p[1] = 21;
 		CHECK("a descriptor record that 68K code calls runs its 68K record, a relative procDescriptor an offset from the record",
 			call_cup(v, 0x3F1, p, 2) == 64 && !run_stopped());
+
+		/* one PowerPC record whose routine is a fragment to prepare (kFragmentNeedsPreparing and kProcDescriptorIsRelative, 3), as the
+		   definition resources of PowerPC programs are: the main symbol of the fragment is called (doubles) */
+		rd = code + 0x740;
+		prepare_vector = words[5];
+		words[2] = 0; words[4] = 0x00010003u; words[5] = 0x20;
+		put_words32(rd, words, 8);
+		p[0] = rd;
+		CHECK("a descriptor record whose fragment needs preparing runs the fragment's main symbol",
+			call_cup(v, 0x3F1, p, 2) == 43 && !run_stopped() && prepare_asked == rd + 0x20);
 	}
 
 	/* 6. nested calls: PowerPC -> 68K (callppc) -> PowerPC (nest) -> 68K (add2) and back. nest(v) = CallUniversalProc(add2, 0x3F1, v, 100) */

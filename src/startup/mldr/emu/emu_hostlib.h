@@ -113,8 +113,8 @@ enum emu_hl_ann_kind {
 	EMU_HL_A_SIZEOF,        // the integer argument is the size of what argument `value` points to: the host's size
 	                        // of it is passed
 	EMU_HL_A_ASIS,          // the pointer argument or result is passed as it is (memory the other side only stores)
-	EMU_HL_A_COUNT_UPTO,    // the pointer argument points to an array whose length only the library knows: at most
-	                        // `value` elements, as many as are readable, are converted
+	EMU_HL_A_COUNT_UPTO,    // the pointer argument points to an array whose length only the library knows, and which
+	                        // it only reads: it gets a copy of at most `value` elements, as many as are readable
 	EMU_HL_A_COUNT_DEREF,   // the result, or the pointer an out argument (a pointer to a pointer) receives, points to
 	                        // an array as long as the integer argument `value` points to after the call
 	EMU_HL_A_VARARGS,       // how the variadic arguments are read (arg is EMU_HL_VA_ARG): an EMU_HL_VA_* kind in the low
