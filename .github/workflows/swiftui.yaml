@@ -108,7 +108,7 @@ jobs:
     - name: Collect SwiftUI.framework
       run: |
         mkdir dist
-        for name in SwiftUICore SwiftUI; do
+        for name in SwiftUICore SwiftUI AttributeGraph; do
           fw=$(find build -type d -name "$name.framework" -path '*swift*' ! -path '*iOSSupport*' | head -n 1)
           test -n "$fw" || { echo "no $name.framework in the build tree"; exit 1; }
           echo "framework: $fw"
@@ -119,7 +119,7 @@ jobs:
           file "$bin" | grep -q "arm64" || exit 1
           cp -a "$fw" dist/
         done
-        for lib in libLogging libOpenObservation libOpenAttributeGraph libOpenRenderBox; do
+        for lib in libLogging libOpenObservation libOpenRenderBox; do
           p=$(find build -name "$lib.dylib" | head -n 1)
           test -n "$p" || { echo "no $lib.dylib"; exit 1; }
           cp -a "$p" dist/
