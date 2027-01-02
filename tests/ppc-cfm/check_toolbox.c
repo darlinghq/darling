@@ -1185,9 +1185,9 @@ static void test_carbon_names(void)
 			CHECK(file_flag_names[i], j < CFM_TOOLBOX_CARBON_COUNT);
 		}
 	}
-	/* LMSetDlgFont and LMSetACount (cfm_lm.c) run these two */
+	/* LMSetDlgFont, LMSetACount and the accessors of DAStrings (cfm_lm.c) run these */
 	{
-		static const char *const low_memory_names[] = { "SetDialogFont", "ResetAlertStage" };
+		static const char *const low_memory_names[] = { "SetDialogFont", "ResetAlertStage", "NewHandle", "ParamText", "GetParamText" };
 
 		for (i = 0; i < sizeof low_memory_names / sizeof low_memory_names[0]; i++) {
 			for (j = 0; j < CFM_TOOLBOX_CARBON_COUNT && strcmp(low_memory_names[i], cfm_toolbox_carbon_names[j]) != 0; j++)
@@ -1197,7 +1197,7 @@ static void test_carbon_names(void)
 	}
 	/* the names after these are the classic-only calls' (cfm_classic_calls.c, cfm_classic_files.c) and the default directory's (cfm_native.c); run_classic_tb.c checks
 	   that every Carbon name the first of these ask for is in the list */
-	CHECK("the list has no other name but the classic-only calls' and the default directory's and low-memory calls' (67)", CFM_TOOLBOX_CARBON_BASE_COUNT == sizeof known / sizeof known[0] + 67);
+	CHECK("the list has no other name but the classic-only calls' and the default directory's and low-memory calls' (70)", CFM_TOOLBOX_CARBON_BASE_COUNT == sizeof known / sizeof known[0] + 70);
 }
 
 int main(void)

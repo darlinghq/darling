@@ -54,6 +54,7 @@
 	{ "InterfaceLib", "subpt", cfm_tb_c_subpt },
 	{ "InterfaceLib", "equalpt", cfm_tb_c_equalpt },
 	{ "InterfaceLib", "stuffhex", cfm_tb_c_stuffhex },
+	{ "InterfaceLib", "stdline", cfm_tb_c_stdline },
 	{ "InterfaceLib", "shieldcursor", cfm_tb_c_shieldcursor },
 	/* QuickdrawText.h */
 	{ "InterfaceLib", "drawstring", cfm_tb_c_drawstring },
@@ -70,4 +71,41 @@
 	{ "InterfaceLib", "teclick", cfm_tb_c_teclick },
 	/* TextUtils.h */
 	{ "InterfaceLib", "setstring", cfm_tb_c_setstring },
+	{ "InterfaceLib", "newstring", cfm_tb_c_newstring },
 	{ "InterfaceLib", "getindstring", cfm_tb_c_getindstring },
+	/* DateTimeUtils.h */
+	{ "InterfaceLib", "iudatestring", cfm_tb_c_iudatestring },
+	{ "InterfaceLib", "iudatepstring", cfm_tb_c_iudatepstring },
+	{ "InterfaceLib", "iutimestring", cfm_tb_c_iutimestring },
+	{ "InterfaceLib", "iutimepstring", cfm_tb_c_iutimepstring },
+	{ "InterfaceLib", "iuldatestring", cfm_tb_c_iuldatestring },
+	{ "InterfaceLib", "iultimestring", cfm_tb_c_iultimestring },
+	/* Devices.h */
+	{ "InterfaceLib", "opendeskacc", cfm_tb_c_opendeskacc },
+	{ "InterfaceLib", "opendriver", cfm_tb_c_opendriver },
+	/* Files.h */
+	{ "InterfaceLib", "getvinfo", cfm_tb_c_getvinfo },
+	{ "InterfaceLib", "getvol", cfm_tb_c_getvol },
+	{ "InterfaceLib", "setvol", cfm_tb_c_setvol },
+	{ "InterfaceLib", "unmountvol", cfm_tb_c_unmountvol },
+	{ "InterfaceLib", "eject", cfm_tb_c_eject },
+	{ "InterfaceLib", "flushvol", cfm_tb_c_flushvol },
+	{ "InterfaceLib", "openrf", cfm_tb_c_openrf },
+	/* MacTypes.h */
+	{ "InterfaceLib", "debugstr", cfm_tb_c_debugstr },
+	/* NumberFormatting.h */
+	{ "InterfaceLib", "stringtonum", cfm_tb_c_stringtonum },
+	{ "InterfaceLib", "numtostring", cfm_tb_c_numtostring },
+	/* StandardFile.h */
+	{ "InterfaceLib", "sfputfile", cfm_tb_c_sfputfile },
+	{ "InterfaceLib", "sfpputfile", cfm_tb_c_sfpputfile },
+	{ "InterfaceLib", "sfgetfile", cfm_tb_c_sfgetfile },
+	{ "InterfaceLib", "sfpgetfile", cfm_tb_c_sfpgetfile },
+	/* StringCompare.h */
+	{ "InterfaceLib", "iucomppstring", cfm_tb_c_iucomppstring },
+	{ "InterfaceLib", "iuequalpstring", cfm_tb_c_iuequalpstring },
+	{ "InterfaceLib", "iustringorder", cfm_tb_c_iustringorder },
+	{ "InterfaceLib", "iucompstring", cfm_tb_c_iucompstring },
+	{ "InterfaceLib", "iuequalstring", cfm_tb_c_iuequalstring },
+	{ "InterfaceLib", "relstring", cfm_tb_c_relstring },
+	{ "InterfaceLib", "equalstring", cfm_tb_c_equalstring },

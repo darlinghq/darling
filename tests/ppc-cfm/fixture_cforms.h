@@ -85,4 +85,49 @@ static size_t fx_cforms(uint8_t *b, size_t cap)
 	return len;
 }
 
+/* The C forms of calls that Darling serves itself or under another name, and the accessors of DAStrings */
+enum { CG_VOLUME = 0, CG_VREF = 64, CG_VREF2 = 66, CG_FREE = 68, CG_NUMBER = 72, CG_SEVEN = 76, CG_ABC = 80, CG_ABD = 84, CG_NOTE = 88,
+	CG_PARAM = 100, CG_PARAM1 = 120, CG_GOT_NUMBER = 140, CG_VOLUME2 = 160, CG_NO_FILE = 224, CG_REF = 240, CG_DATE = 256, CG_PDATE = 512 };
+
+static const struct fs_call fxcg_calls[] = {
+	/* 0 */ { "getvol", { PTR(CG_VOLUME), PTR(CG_VREF) } },
+	/* 1 */ { "getvinfo", { IMM(0), PTR(CG_VOLUME2), PTR(CG_VREF2), PTR(CG_FREE) } },
+	/* 2 */ { "setvol", { IMM(0), LD16(CG_VREF) } },
+	/* 3 */ { "numtostring", { IMM(-42), PTR(CG_GOT_NUMBER) } },
+	/* 4 */ { "stringtonum", { PTR(CG_SEVEN), PTR(CG_NUMBER) } },
+	/* 5 */ { "relstring", { PTR(CG_ABC), PTR(CG_ABD), IMM(1), IMM(1) } },
+	/* 6 */ { "equalstring", { PTR(CG_ABC), PTR(CG_ABC), IMM(1), IMM(1) } },
+	/* 7 */ { "iucompstring", { PTR(CG_ABD), PTR(CG_ABC) } },
+	/* 8 */ { "iudatestring", { IMM(0), IMM(0), PTR(CG_DATE) } },
+	/* 9 */ { "DateString", { IMM(0), IMM(0), PTR(CG_PDATE), IMM(0) } },
+	/* 10 */ { "openrf", { PTR(CG_NO_FILE), IMM(0), PTR(CG_REF) } },
+	/* 11 */ { "ParamText", { IMM(0), PTR(CG_PARAM), IMM(0), IMM(0) } },
+	/* 12 */ { "LMGetDAStrings", { IMM(1) } },
+	/* 13 */ { "GetHandleSize", { RES(12) } },
+	/* 14 */ { "newstring", { PTR(CG_NOTE) } },
+	/* 15 */ { "LMSetDAStrings", { RES(14), IMM(0) } },
+	/* 16 */ { "GetParamText", { PTR(CG_PARAM1), IMM(0), IMM(0), IMM(0) } },
+	/* 17 */ { "LMGetDAStrings", { IMM(0) } },
+	/* 18 */ { "LMGetDAStrings", { IMM(1) } },
+	/* 19 */ { "opendeskacc", { PTR(CG_ABC) } },
+	/* 20 */ { "eject", { PTR(CG_NO_FILE), IMM(0) } },
+};
+
+static size_t fx_cforms_files(uint8_t *b, size_t cap)
+{
+	uint8_t *data, *user;
+	size_t len = fs_build(b, cap, fxcg_calls, sizeof fxcg_calls / sizeof fxcg_calls[0], &data);
+
+	if (len == 0)
+		return 0;
+	user = data + FS_USER_AT;
+	memcpy(user + CG_SEVEN, "77", 3);
+	memcpy(user + CG_ABC, "abc", 4);
+	memcpy(user + CG_ABD, "abd", 4);
+	memcpy(user + CG_NOTE, "a note", 7);
+	memcpy(user + CG_PARAM, "\4five", 5);
+	memcpy(user + CG_NO_FILE, "no such:", 9);
+	return len;
+}
+
 #endif

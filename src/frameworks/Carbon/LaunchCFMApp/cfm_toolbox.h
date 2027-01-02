@@ -48,7 +48,7 @@ struct cfm_toolbox_source {
    start instead of at the first call that needs one. A routine that asks for a name that is not here fails check_toolbox.c. */
 /* The names of cfm_toolbox.c come first (BASE); each InterfaceLib package adds its own after them, in cfm_pkgN_carbon.inc. */
 enum {
-	CFM_TOOLBOX_CARBON_BASE_COUNT = 107,
+	CFM_TOOLBOX_CARBON_BASE_COUNT = 110,
 	CFM_TOOLBOX_CARBON_COUNT = CFM_TOOLBOX_CARBON_BASE_COUNT + sizeof (const char *const[]){
 #include "cfm_pkg1_carbon.inc"
 #include "cfm_pkg2_carbon.inc"
@@ -311,6 +311,37 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_c_addresource);
 CFM_TOOLBOX_ROUTINE(cfm_tb_c_teclick);
 CFM_TOOLBOX_ROUTINE(cfm_tb_c_setstring);
 CFM_TOOLBOX_ROUTINE(cfm_tb_c_getindstring);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_iudatestring);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_iudatepstring);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_iutimestring);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_iutimepstring);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_iuldatestring);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_iultimestring);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_opendeskacc);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_opendriver);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_getvinfo);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_getvol);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_setvol);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_unmountvol);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_eject);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_flushvol);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_openrf);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_debugstr);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_stringtonum);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_numtostring);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_sfputfile);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_sfpputfile);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_sfgetfile);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_sfpgetfile);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_iucomppstring);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_iuequalpstring);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_iustringorder);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_iucompstring);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_iuequalstring);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_relstring);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_equalstring);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_stdline);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_newstring);
 CFM_TOOLBOX_ROUTINE(cfm_tb_c_get_wtitle);
 CFM_TOOLBOX_ROUTINE(cfm_tb_c_new_window);
 CFM_TOOLBOX_ROUTINE(cfm_tb_c_new_c_window);

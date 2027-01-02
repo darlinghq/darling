@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Copyright (C) 2027 Lubos Dolezel */
-/* The C forms of InterfaceLib's Toolbox calls: functions with the name in small letters, which the public headers list as "not available" in
-   CarbonLib and "in InterfaceLib 7.1 and later". Each is the call of the same name with C strings where the call has Pascal strings, and with
-   the address of a Point where the call has a Point (GUESS T30). A Pascal string holds 255 bytes: a longer C string is cut. The ones that
-   take files and windows by name are in cfm_classic_calls.c. */
+/* The C forms of InterfaceLib's Toolbox calls, which the public Universal Interfaces declare with the name in small letters ("not available" in
+   CarbonLib, "in InterfaceLib 7.1 and later"). Each is a Toolbox call with C strings where the call has Pascal strings, and with the address of
+   a Point where the call has a Point. A Pascal string holds 255 bytes: a longer C string is cut (GUESS T30). More of them are in
+   cfm_classic_calls.c, and libraries have four of their own (deltapoint, stdtext, c2pstr, p2cstr). */
 #include "cfm_toolbox.h"
 
 #include <stdio.h>
@@ -15,7 +15,8 @@
 #include "cfm_records.h"
 #include "classic_be.h"
 
-enum { TEXTS = 4, TEXT_SIZE = 256, NO_TEXT = -1 };
+/* The strings are in the second part of the scratch memory: the routines that are called use the start of it */
+enum { TEXTS = 4, TEXT_SIZE = 256, TEXTS_AT = 1024, NO_TEXT = -1 };
 
 #define BIT(n) (1u << (n))
 
@@ -88,8 +89,9 @@ static const char *call_form(const struct cfm_bridge_env *env, const uint32_t ar
 
 	memcpy(a, args, sizeof a);
 	if ((f->texts != 0 || f->out != NO_TEXT)
-		&& (env->tb == NULL || env->tb->scratch == NULL || (at = env->tb->scratch(env->tb->ctx, TEXTS * TEXT_SIZE)) == 0))
+		&& (env->tb == NULL || env->tb->scratch == NULL || (at = env->tb->scratch(env->tb->ctx, TEXTS_AT + TEXTS * TEXT_SIZE)) == 0))
 		return refusal(f->name, "no guest memory for the string");
+	at += TEXTS_AT;
 	for (i = 0; i < CFM_BRIDGE_ARGS; i++) {
 		if (f->texts & BIT(i) && args[i] != 0) {
 			a[i] = at + TEXT_SIZE * slot++;
@@ -201,6 +203,7 @@ FORM(addpt, "AddPt", 2, 0, BIT(0), NO_TEXT)
 FORM(subpt, "SubPt", 2, 0, BIT(0), NO_TEXT)
 FORM(equalpt, "EqualPt", 2, 0, BIT(0) | BIT(1), NO_TEXT)
 FORM(stuffhex, "StuffHex", 2, BIT(1), 0, NO_TEXT)
+FORM(stdline, "StdLine", 1, 0, BIT(0), NO_TEXT)
 FORM(shieldcursor, "ShieldCursor", 2, 0, BIT(1), NO_TEXT)
 
 /* QuickdrawText.h */
@@ -221,4 +224,48 @@ FORM(teclick, "TEClick", 3, 0, BIT(0), NO_TEXT)
 
 /* TextUtils.h */
 FORM(setstring, "SetString", 2, BIT(1), 0, NO_TEXT)
+FORM(newstring, "NewString", 1, BIT(0), 0, NO_TEXT)
 FORM(getindstring, "GetIndString", 3, 0, 0, 0)
+
+/* DateTimeUtils.h */
+FORM(iudatestring, "IUDateString", 3, 0, 0, 2)
+FORM(iudatepstring, "DateString", 4, 0, 0, 2)
+FORM(iutimestring, "IUTimeString", 3, 0, 0, 2)
+FORM(iutimepstring, "TimeString", 4, 0, 0, 2)
+FORM(iuldatestring, "LongDateString", 4, 0, 0, 2)
+FORM(iultimestring, "LongTimeString", 4, 0, 0, 2)
+
+/* Devices.h */
+FORM(opendeskacc, "OpenDeskAcc", 1, BIT(0), 0, NO_TEXT)
+FORM(opendriver, "OpenDriver", 2, BIT(0), 0, NO_TEXT)
+
+/* Files.h */
+FORM(getvinfo, "GetVInfo", 4, 0, 0, 1)
+FORM(getvol, "GetVol", 2, 0, 0, 0)
+FORM(setvol, "SetVol", 2, BIT(0), 0, NO_TEXT)
+FORM(unmountvol, "UnmountVol", 2, BIT(0), 0, NO_TEXT)
+FORM(eject, "Eject", 2, BIT(0), 0, NO_TEXT)
+FORM(flushvol, "FlushVol", 2, BIT(0), 0, NO_TEXT)
+FORM(openrf, "OpenRF", 3, BIT(0), 0, NO_TEXT)
+
+/* MacTypes.h */
+FORM(debugstr, "DebugStr", 1, BIT(0), 0, NO_TEXT)
+
+/* NumberFormatting.h */
+FORM(stringtonum, "StringToNum", 2, BIT(0), 0, NO_TEXT)
+FORM(numtostring, "NumToString", 2, 0, 0, 1)
+
+/* StandardFile.h. The ninth parameter of SFPGetFile is not passed (GUESS SF2) */
+FORM(sfputfile, "SFPutFile", 5, BIT(1) | BIT(2), BIT(0), NO_TEXT)
+FORM(sfpputfile, "SFPPutFile", 7, BIT(1) | BIT(2), BIT(0), NO_TEXT)
+FORM(sfgetfile, "SFGetFile", 7, BIT(1), BIT(0), NO_TEXT)
+FORM(sfpgetfile, "SFPGetFile", 8, BIT(1), BIT(0), NO_TEXT)
+
+/* StringCompare.h */
+FORM(iucomppstring, "IUCompPString", 3, BIT(0) | BIT(1), 0, NO_TEXT)
+FORM(iuequalpstring, "IUEqualPString", 3, BIT(0) | BIT(1), 0, NO_TEXT)
+FORM(iustringorder, "StringOrder", 6, BIT(0) | BIT(1), 0, NO_TEXT)
+FORM(iucompstring, "IUCompString", 2, BIT(0) | BIT(1), 0, NO_TEXT)
+FORM(iuequalstring, "IUEqualString", 2, BIT(0) | BIT(1), 0, NO_TEXT)
+FORM(relstring, "RelString", 4, BIT(0) | BIT(1), 0, NO_TEXT)
+FORM(equalstring, "EqualString", 4, BIT(0) | BIT(1), 0, NO_TEXT)

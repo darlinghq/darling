@@ -6,6 +6,8 @@
 #include "cfm_toolbox.h"
 
 /* The InterfaceLib low-memory accessors that Carbon does not have (cfm_lm.c) */
+CFM_TOOLBOX_ROUTINE(cfm_lm_get_DAStrings);
+CFM_TOOLBOX_ROUTINE(cfm_lm_set_DAStrings);
 CFM_TOOLBOX_ROUTINE(cfm_lm_get_GNEFilter);
 CFM_TOOLBOX_ROUTINE(cfm_lm_set_GNEFilter);
 CFM_TOOLBOX_ROUTINE(cfm_lm_get_ACount);

@@ -197,3 +197,5 @@
 	{ "InterfaceLib", "LMSetDragPattern", cfm_lm_set_DragPattern },
 	{ "InterfaceLib", "LMGetDSAlertRect", cfm_lm_get_DSAlertRect },
 	{ "InterfaceLib", "LMSetDSAlertRect", cfm_lm_set_DSAlertRect },
+	{ "InterfaceLib", "LMGetDAStrings", cfm_lm_get_DAStrings },
+	{ "InterfaceLib", "LMSetDAStrings", cfm_lm_set_DAStrings },
