@@ -45,13 +45,14 @@ typedef NS_ENUM(NSInteger, AVPlayerViewControlsStyle) {
     BOOL _allowsPictureInPicturePlayback;
     NSMenu *_actionPopUpButtonMenu;
     BOOL _observingPlayerLayer;
+    BOOL _suppressVideoBoundsFromLayerKVO;
 }
 
 - (nullable instancetype)initWithCoder:(NSCoder *)decoder;
 
 @property (nonatomic, retain, nullable) AVPlayer *player;
 @property (nonatomic, assign) AVPlayerViewControlsStyle controlsStyle;
-@property (nonatomic, copy) AVLayerVideoGravity videoGravity;
+@property (nonatomic, copy, null_resettable) AVLayerVideoGravity videoGravity;
 @property (nonatomic, readonly, getter=isReadyForDisplay) BOOL readyForDisplay;
 @property (nonatomic, readonly) NSRect videoBounds;
 @property (nonatomic, readonly, nullable) NSView *contentOverlayView;

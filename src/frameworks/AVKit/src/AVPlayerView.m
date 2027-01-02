@@ -21,6 +21,7 @@
 #import <AVKit/AVPlayerView.h>
 #import <QuartzCore/QuartzCore.h>
 #import <darling-stub-forwarding.h>
+#include <math.h>
 
 static void * const AVPlayerViewReadyForDisplayContext = (void *)&AVPlayerViewReadyForDisplayContext;
 
@@ -34,8 +35,19 @@ static void * const AVPlayerViewReadyForDisplayContext = (void *)&AVPlayerViewRe
 @synthesize allowsPictureInPicturePlayback = _allowsPictureInPicturePlayback;
 @synthesize actionPopUpButtonMenu = _actionPopUpButtonMenu;
 
++ (BOOL)automaticallyNotifiesObserversForKey:(NSString *)key
+{
+    if ([key isEqualToString:@"player"] || [key isEqualToString:@"videoGravity"]) {
+        return NO;
+    }
+    return [super automaticallyNotifiesObserversForKey:key];
+}
+
 - (void)_commonInit
 {
+    if (_playerLayer != nil)
+        return;
+
     _controlsStyle = AVPlayerViewControlsStyleDefault;
     _updatesNowPlayingInfoCenter = YES;
     _videoGravity = [AVLayerVideoGravityResizeAspect copy];
@@ -54,7 +66,7 @@ static void * const AVPlayerViewReadyForDisplayContext = (void *)&AVPlayerViewRe
 
     [_playerLayer addObserver:self
                    forKeyPath:@"readyForDisplay"
-                      options:0
+                      options:NSKeyValueObservingOptionPrior
                       context:AVPlayerViewReadyForDisplayContext];
     _observingPlayerLayer = YES;
 }
@@ -104,10 +116,18 @@ static void * const AVPlayerViewReadyForDisplayContext = (void *)&AVPlayerViewRe
                        context:(void *)context
 {
     if (context == AVPlayerViewReadyForDisplayContext) {
-        [self willChangeValueForKey:@"readyForDisplay"];
-        [self didChangeValueForKey:@"readyForDisplay"];
-        [self willChangeValueForKey:@"videoBounds"];
-        [self didChangeValueForKey:@"videoBounds"];
+        BOOL isPrior = [[change objectForKey:NSKeyValueChangeNotificationIsPriorKey] boolValue];
+        if (isPrior) {
+            [self willChangeValueForKey:@"readyForDisplay"];
+            if (!_suppressVideoBoundsFromLayerKVO) {
+                [self willChangeValueForKey:@"videoBounds"];
+            }
+        } else {
+            if (!_suppressVideoBoundsFromLayerKVO) {
+                [self didChangeValueForKey:@"videoBounds"];
+            }
+            [self didChangeValueForKey:@"readyForDisplay"];
+        }
         return;
     }
     [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
@@ -123,11 +143,11 @@ static void * const AVPlayerViewReadyForDisplayContext = (void *)&AVPlayerViewRe
     if (_playerLayer.player == player)
         return;
     [self willChangeValueForKey:@"player"];
-    [self willChangeValueForKey:@"readyForDisplay"];
     [self willChangeValueForKey:@"videoBounds"];
+    _suppressVideoBoundsFromLayerKVO = YES;
     _playerLayer.player = player;
+    _suppressVideoBoundsFromLayerKVO = NO;
     [self didChangeValueForKey:@"videoBounds"];
-    [self didChangeValueForKey:@"readyForDisplay"];
     [self didChangeValueForKey:@"player"];
 }
 
@@ -168,8 +188,10 @@ static void * const AVPlayerViewReadyForDisplayContext = (void *)&AVPlayerViewRe
 
     CGSize videoSize = item.presentationSize;
     NSRect bounds = self.bounds;
-    if (videoSize.width <= 0.0 || videoSize.height <= 0.0 ||
-        bounds.size.width <= 0.0 || bounds.size.height <= 0.0) {
+    if (!isfinite(videoSize.width) || !isfinite(videoSize.height) ||
+        !(videoSize.width > 0.0) || !(videoSize.height > 0.0) ||
+        !isfinite(bounds.size.width) || !isfinite(bounds.size.height) ||
+        !(bounds.size.width > 0.0) || !(bounds.size.height > 0.0)) {
         return NSZeroRect;
     }
 
@@ -232,6 +254,12 @@ static void * const AVPlayerViewReadyForDisplayContext = (void *)&AVPlayerViewRe
 - (void)setFrameSize:(NSSize)newSize
 {
     [super setFrameSize:newSize];
+    [self _updateSublayerFrames];
+}
+
+- (void)setBounds:(NSRect)bounds
+{
+    [super setBounds:bounds];
     [self _updateSublayerFrames];
 }
 

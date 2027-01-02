@@ -59,11 +59,16 @@ static BOOL rectNear(NSRect a, CGFloat x, CGFloat y, CGFloat w, CGFloat h)
 }
 
 static void * const kReadyContext = (void *)&kReadyContext;
+static void * const kPlayerContext = (void *)&kPlayerContext;
+static void * const kGravityContext = (void *)&kGravityContext;
 
 @interface ReadyObserver : NSObject {
 @public
 	int readyChanges;
+	int playerChanges;
+	int gravityChanges;
 	BOOL sawReadyYes;
+	BOOL sawReadyOldNoNewYes;
 }
 @end
 
@@ -76,8 +81,22 @@ static void * const kReadyContext = (void *)&kReadyContext;
 {
 	if (context == kReadyContext) {
 		readyChanges++;
+		NSNumber *oldVal = [change objectForKey:NSKeyValueChangeOldKey];
+		NSNumber *newVal = [change objectForKey:NSKeyValueChangeNewKey];
+		if ([oldVal isKindOfClass:[NSNumber class]] && [newVal isKindOfClass:[NSNumber class]]) {
+			if (![oldVal boolValue] && [newVal boolValue])
+				sawReadyOldNoNewYes = YES;
+		}
 		if ([object isKindOfClass:[AVPlayerView class]] && [(AVPlayerView *)object isReadyForDisplay])
 			sawReadyYes = YES;
+		return;
+	}
+	if (context == kPlayerContext) {
+		playerChanges++;
+		return;
+	}
+	if (context == kGravityContext) {
+		gravityChanges++;
 		return;
 	}
 	[super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
@@ -122,6 +141,10 @@ static void testDefaultsAndOverlay(void)
 	BOOL sublayerMatchesResized = fabs(sub.frame.size.width - 200.0) < 0.5 && fabs(sub.frame.size.height - 100.0) < 0.5;
 	CHECK(sublayerMatchesResized, "AVPlayerLayer frame tracks resize (got %gx%g)", sub.frame.size.width, sub.frame.size.height);
 
+	[view setBoundsSize:NSMakeSize(300, 150)];
+	BOOL sublayerMatchesBounds = fabs(sub.frame.size.width - 300.0) < 0.5 && fabs(sub.frame.size.height - 150.0) < 0.5;
+	CHECK(sublayerMatchesBounds, "AVPlayerLayer frame tracks setBoundsSize: (got %gx%g)", sub.frame.size.width, sub.frame.size.height);
+
 	[view release];
 }
 
@@ -129,18 +152,23 @@ static void testPlaybackBoundsAndKeys(NSString *fixturePath)
 {
 	AVPlayerView *view = [[AVPlayerView alloc] initWithFrame:NSMakeRect(0, 0, 200, 100)];
 	ReadyObserver *observer = [[ReadyObserver alloc] init];
-	[view addObserver:observer forKeyPath:@"readyForDisplay" options:0 context:kReadyContext];
+	NSKeyValueObservingOptions oldNew = NSKeyValueObservingOptionOld | NSKeyValueObservingOptionNew;
+	[view addObserver:observer forKeyPath:@"readyForDisplay" options:oldNew context:kReadyContext];
+	[view addObserver:observer forKeyPath:@"player" options:oldNew context:kPlayerContext];
+	[view addObserver:observer forKeyPath:@"videoGravity" options:oldNew context:kGravityContext];
 
 	NSURL *url = [NSURL fileURLWithPath:fixturePath];
 	AVPlayer *player = [AVPlayer playerWithURL:url];
 	view.player = player;
 	CHECK(view.player == player, "player property reflects attached AVPlayer");
+	CHECK(observer->playerChanges == 1, "setting player fires KVO once (got %d)", observer->playerChanges);
 
 	BOOL becameReady = spin(5.0, ^BOOL {
 		return observer->sawReadyYes && [view isReadyForDisplay];
 	});
 	CHECK(becameReady, "readyForDisplay KVO fired and isReadyForDisplay became YES");
-	CHECK(observer->readyChanges > 0, "readyForDisplay observer received KVO notification");
+	CHECK(observer->readyChanges == 1, "readyForDisplay KVO fired once (got %d)", observer->readyChanges);
+	CHECK(observer->sawReadyOldNoNewYes, "readyForDisplay KVO delivered old=NO, new=YES");
 
 	CALayer *backing = [view layer];
 	CALayer *playerSublayer = nil;
@@ -160,7 +188,9 @@ static void testPlaybackBoundsAndKeys(NSString *fixturePath)
 	});
 	CHECK(gotSize, "currentItem reports positive presentationSize");
 
+	observer->gravityChanges = 0;
 	view.videoGravity = AVLayerVideoGravityResize;
+	CHECK(observer->gravityChanges == 1, "setting videoGravity fires KVO once (got %d)", observer->gravityChanges);
 	NSRect rResize = view.videoBounds;
 	CHECK(rectNear(rResize, 0.0, 0.0, 200.0, 100.0),
 	      "Resize videoBounds expected (0,0,200,100), got (%g,%g,%g,%g)",
@@ -177,6 +207,10 @@ static void testPlaybackBoundsAndKeys(NSString *fixturePath)
 	CHECK(rectNear(rFill, 0.0, -25.0, 200.0, 150.0),
 	      "ResizeAspectFill videoBounds expected (0,-25,200,150), got (%g,%g,%g,%g)",
 	      rFill.origin.x, rFill.origin.y, rFill.size.width, rFill.size.height);
+
+	// Setting videoGravity to nil resets to ResizeAspect.
+	view.videoGravity = nil;
+	CHECK([view.videoGravity isEqualToString:AVLayerVideoGravityResizeAspect], "nil videoGravity defaults to ResizeAspect");
 
 	// Space keyDown: toggles play/pause.
 	CHECK(player.rate == 0.0f, "player starts paused before Space keyDown:");
@@ -196,6 +230,16 @@ static void testPlaybackBoundsAndKeys(NSString *fixturePath)
 	[view keyDown:space];
 	CHECK(player.rate == 0.0f, "second Space keyDown: pauses playback (rate=%g)", player.rate);
 
+	// Detaching player clears player and resets videoBounds to NSZeroRect.
+	observer->playerChanges = 0;
+	view.player = nil;
+	CHECK(view.player == nil, "player can be detached with nil");
+	CHECK(observer->playerChanges == 1, "setting player to nil fires KVO once (got %d)", observer->playerChanges);
+	BOOL zeroAfterDetach = NSEqualRects(view.videoBounds, NSZeroRect);
+	CHECK(zeroAfterDetach, "videoBounds is NSZeroRect after player = nil");
+
+	[view removeObserver:observer forKeyPath:@"videoGravity" context:kGravityContext];
+	[view removeObserver:observer forKeyPath:@"player" context:kPlayerContext];
 	[view removeObserver:observer forKeyPath:@"readyForDisplay" context:kReadyContext];
 	[observer release];
 	[view release];
