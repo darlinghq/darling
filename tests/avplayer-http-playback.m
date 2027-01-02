@@ -200,18 +200,23 @@ static void *handleConn(void *arg)
             for (int i = 0; i < 256; i++)
                 writeAll(fd, extra, sizeof(extra));
         }
-    } else if (strcmp(path, "/flood.mp4") == 0) {
-        // The file, and then a box of zeros that nobody has to read.
+    } else if (strcmp(path, "/flood.wav") == 0) {
+        // Silence of a few minutes: 16 bits, two channels, 48 kHz.
+        static const uint8_t format[] = { 'f', 'm', 't', ' ', 16, 0, 0, 0, 1, 0, 2, 0, 0x80, 0xbb, 0, 0, 0, 0xee, 2, 0, 4, 0, 16, 0, 'd', 'a', 't', 'a' };
+        uint32_t riffSize = FLOOD_BYTES + 36, dataSize = FLOOD_BYTES;
+        uint8_t block[65536] = { 'R', 'I', 'F', 'F' };
+        memcpy(block + 4, &riffSize, 4);
+        memcpy(block + 8, "WAVE", 4);
+        memcpy(block + 12, format, sizeof(format));
+        memcpy(block + 40, &dataSize, 4);
         int hlen = snprintf(hdr, sizeof(hdr),
-            "HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n",
-            srv->fixtureSize + FLOOD_BYTES);
+            "HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nContent-Length: %d\r\nConnection: close\r\n\r\n", FLOOD_BYTES + 44);
         writeAll(fd, hdr, (size_t)hlen);
-        writeAll(fd, srv->fixture, srv->fixtureSize);
-        uint8_t block[65536] = { FLOOD_BYTES >> 24, (FLOOD_BYTES >> 16) & 255, (FLOOD_BYTES >> 8) & 255, FLOOD_BYTES & 255, 'f', 'r', 'e', 'e' };
+        writeAll(fd, block, 44);
+        memset(block, 0, 44);
         for (long sent = 0; sent < FLOOD_BYTES && !srv->stop; sent += sizeof(block)) {
             if (send(fd, block, sizeof(block), 0) <= 0)
                 break;
-            memset(block, 0, 8);
             __sync_fetch_and_add(&srv->flooded, (long)sizeof(block));
         }
     } else if (strcmp(path, "/list.m3u8") == 0) {
@@ -439,7 +444,7 @@ static void testWrongRanges(TestServer *srv)
 // What is not read stays at the server.
 static void testFlood(TestServer *srv)
 {
-    AVPlayer *player = [AVPlayer playerWithURL:serverURL(srv, "/flood.mp4")];
+    AVPlayer *player = [AVPlayer playerWithURL:serverURL(srv, "/flood.wav")];
     CHECK(spin(5.0, ^BOOL { return [player status] == AVPlayerStatusReadyToPlay; }), "flooded player becomes ready");
     spin(2.0, nil);
     long flooded = __sync_fetch_and_add(&srv->flooded, 0);
