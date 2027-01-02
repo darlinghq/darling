@@ -61,6 +61,7 @@ DH_HIDDEN OSStatus DHStatus(int32_t rc);                      // an error of an 
 //  7. atomPid stays set when the connect fails, so a child forked later has no sound even if it could connect itself.
 //  8. If a stream's thread cannot be made, its channel is closed with m_mu held, and inline if that thread fails too: a hung provider blocks every call.
 //  9. Offscreen, a later stream has no offset to the older virtual clock: after the first stops, the time stands until the second has caught up.
+// 10. DHDetach does not catch exceptions on the detached thread (unlike DHRunDeferred): if an allocation throws inside the job of streamEnded or an announcement on that thread, it calls std::terminate.
 class AudioHardwareImplDHSystem : public AudioHardwareImpl
 {
 public:
