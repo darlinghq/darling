@@ -402,6 +402,38 @@ static void test_term(struct cfm_m68k *m)
 	cfm_fragment_free(&frag);
 }
 
+/* A routine that halts the CPU (a double bus fault with the MMU of a 68030 on) ends the call with a message, and the engine does not run it again:
+   a run has no budget here, so a halted CPU that gave no event would never return (the alarm ends the test then). The MMU stays on in the engine
+   after that, so this is the last case of a model. Only a 68030 is set up here: a 68020 has no PMOVE and a 68040 another MMU. The test runs at base 0,
+   on Linux, as the others of this file do (the guest addresses are host addresses). */
+static void test_halt(struct cfm_m68k *m)
+{
+	uint8_t file[FX68_MAX];
+	struct cfm_fragment frag;
+	struct cfm_error err;
+	struct cfm_m68k_error e;
+	size_t len = fx68_build(file, sizeof file, FX68_APP);
+	uint32_t data, d0;
+	enum cfm_m68k_status st;
+	char msg[256];
+
+	if (len == 0 || cfm_prepare(file, len, &host, &frag, &err) != CFM_OK) {
+		printf("FAIL: the fragment of the halt case does not prepare\n");
+		failures++;
+		return;
+	}
+	data = frag.entries.main.address - FX68_V(FX68_MAIN);
+	alarm(10);
+	st = call(m, data + FX68_V(FX68_HALT), NULL, 0, &d0, &e);
+	alarm(0);
+	cfm_m68k_error_message(&e, msg, sizeof msg);
+	CHECK("a halted CPU ends the call", st == CFM_M68K_ERR_CPU_HALTED);
+	CHECK("the message says the CPU is halted by a double bus fault", strstr(msg, "halted its CPU with a double bus fault") != NULL);
+	if (st != CFM_M68K_ERR_CPU_HALTED || strstr(msg, "halted its CPU with a double bus fault") == NULL)
+		printf("  the call said: %s\n", msg);
+	cfm_fragment_free(&frag);
+}
+
 static int run_model(uint32_t model, uint32_t hole)
 {
 	struct cfm_m68k m;
@@ -413,6 +445,8 @@ static int run_model(uint32_t model, uint32_t hole)
 	test_calls(&m, hole);
 	test_host_calls(&m, hole);
 	test_term(&m);
+	if (model == M68K_MODEL_68030)
+		test_halt(&m);
 	cfm_m68k_close(&m);
 	return 1;
 }
