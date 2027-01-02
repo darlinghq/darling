@@ -7,6 +7,7 @@
 #ifndef IIGS_SESSION_H
 #define IIGS_SESSION_H
 
+#include "iigs_clock.h"
 #include "iigs_end.h"
 #include "iigs_hardware.h"
 #include "iigs_host_audio.h"
@@ -30,6 +31,8 @@ struct iigs_session {
 	struct iigs_memory memory;
 	struct iigs_cpu cpu;
 	struct iigs_hardware hardware;
+	struct iigs_clock clock;
+	struct { unsigned depth; double since; } calls; /* of the program that are not over, and when the first of them began */
 	struct iigs_dispatch dispatch;
 	struct iigs_qd qd;
 	struct iigs_managers managers;
@@ -75,6 +78,8 @@ bool iigs_screen_open(struct iigs_session *session);
 /* Shows changed palettes and line control bytes; pixels show themselves. */
 void iigs_screen_refresh(struct iigs_session *session);
 
+/* iigs_run.c, for the tool sets: the tick count of the machine */
+uint64_t iigs_run_ticks(void *context);
 /* iigs_run.c, for the registers: the program reads the keyboard register, or has looked for a disk for a long time. */
 void iigs_run_want_key(void *context);
 void iigs_run_disk(void *context, uint32_t address, bool write);

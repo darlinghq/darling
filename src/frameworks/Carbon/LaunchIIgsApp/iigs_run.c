@@ -46,6 +46,28 @@ static bool return_from_interrupt(struct iigs_cpu *cpu)
 	return true;
 }
 
+/* Whether the last call only asked for the time */
+static bool asked_time(const struct iigs_dispatch_result *result)
+{
+	enum { TICK_COUNT = 0x1006, GET_TICK = 0x2503 };
+	return result->family == IIGS_CALL_TOOL && (result->number == TICK_COUNT || result->number == GET_TICK);
+}
+
+/* A call that has lasted half a second waits for the user, and the blanks go on meanwhile. Not so for a call that only asks for the time: the
+ * host has held it up, and its program may wait for a certain tick. */
+static void follow_long_call(struct iigs_session *session)
+{
+	if (session->calls.depth && seconds() - session->calls.since >= 0.5 && !(session->calls.depth == 1 && asked_time(&session->dispatch.result)))
+		iigs_clock_follow(&session->clock, TickCount());
+}
+
+uint64_t iigs_run_ticks(void *context)
+{
+	struct iigs_session *session = context;
+	follow_long_call(session);
+	return session->clock.ticks;
+}
+
 /* A call takes the time of the machine that it took here, or else a program that does nothing but calls would hold up what is done
  * between the slices. */
 static void spend(struct iigs_session *session, double since, uint64_t cycles)
@@ -75,7 +97,11 @@ static bool trap(void *context, struct iigs_cpu *cpu)
 	uint8_t state = iigs_hardware_state(&session->hardware);
 	if (state & AUXILIARY)
 		iigs_hardware_set_state(&session->hardware, state & (uint8_t)~AUXILIARY);
+	if (!session->calls.depth++)
+		session->calls.since = since;
 	bool goes_on = iigs_dispatch_trap(context, cpu);
+	follow_long_call(session);
+	--session->calls.depth;
 	if (state & AUXILIARY)
 		iigs_hardware_set_state(&session->hardware, iigs_hardware_state(&session->hardware) | (state & AUXILIARY));
 	if (dispatch->result.call)
@@ -261,12 +287,18 @@ int iigs_session_run(struct iigs_session *session, char *next, size_t size)
 	set_vectors(&session->memory);
 	cpu->trap = trap;
 	for (;;) {
+		/* The blanks come twice as often until the tick count has made up for those that were too late. */
+		unsigned frames = FRAMES;
+		if (waits)
+			iigs_clock_follow(&session->clock, TickCount());
+		else if (iigs_clock_blank(&session->clock, TickCount()))
+			frames *= 2;
 		look_at_input(session);
 		if (!waits && !blank(session))
 			return crashed(session, "A routine that it runs with every blank of the screen, or for its music, failed.", NULL);
 		if (waits)
 			iigs_output_poll(session->output);
-		switch (waits ? IIGS_STOP_TRAP : iigs_scan_run(&session->dispatch, cpu, &session->hardware, iigs_hardware_speed(&session->hardware) / FRAMES)) {
+		switch (waits ? IIGS_STOP_TRAP : iigs_scan_run(&session->dispatch, cpu, &session->hardware, iigs_hardware_speed(&session->hardware) / frames)) {
 		case IIGS_STOP_BUDGET: break;
 		case IIGS_STOP_TRAP:
 			if (stopped(session, next, size))
@@ -281,7 +313,7 @@ int iigs_session_run(struct iigs_session *session, char *next, size_t size)
 		if (iigs_end_told(&session->end))
 			return 1;
 		iigs_screen_refresh(session);
-		time += 1.0 / FRAMES;
+		time += 1.0 / frames;
 		/* A call that waited for the user, or a slow machine: the time is not made up for. */
 		if (time < seconds() - 0.1)
 			time = seconds();

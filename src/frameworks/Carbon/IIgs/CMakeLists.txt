@@ -68,6 +68,10 @@ foreach(check hardware doc text_screen)
 	add_test(NAME iigs_${check} COMMAND test_iigs_${check})
 endforeach()
 
+add_executable(test_iigs_clock ${IIGS_TESTS}/check_clock.c iigs_clock.c)
+target_link_libraries(test_iigs_clock PRIVATE iigs_cpu)
+add_test(NAME iigs_clock COMMAND test_iigs_clock)
+
 add_executable(test_iigs_stick ${IIGS_TESTS}/check_stick.c iigs_stick.c)
 target_link_libraries(test_iigs_stick PRIVATE iigs_hardware iigs_cpu)
 add_test(NAME iigs_stick COMMAND test_iigs_stick)
