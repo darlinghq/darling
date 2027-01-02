@@ -1596,7 +1596,6 @@ darling_listed_test(cocotron_quartzcore_layer_decode_macos_archives src/external
 darling_listed_test(cocotron_quartzcore_layer_host_frames src/external/cocotron/tests/quartzcore-layer-host-frames.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit OpenGL QuartzCore)
 darling_listed_test(cocotron_coregraphics_inherited_window_server src/external/cocotron/tests/coregraphics-inherited-window-server.c DISPLAY ARCHS x86_64 i386 LIBRARIES ApplicationServices)
 darling_listed_test(cocotron_quartzcore_remote_context_without_run_loop src/external/cocotron/tests/quartzcore-remote-context-without-run-loop.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit QuartzCore)
-darling_listed_test(cocotron_quartzcore_surface_scheduled_metal_write src/external/cocotron/tests/quartzcore-surface-scheduled-metal-write.m DISPLAY ARCHS x86_64 LIBRARIES AppKit CoreGraphics IOSurface Metal QuartzCore)
 darling_listed_test(cocotron_coretext_font_descriptor_closest_face src/external/cocotron/tests/coretext-font-descriptor-closest-face.c ARCHS x86_64 i386 LIBRARIES CoreText CoreFoundation)
 darling_listed_test(cocotron_appkit_transparent_window_layer_view_removed src/external/cocotron/tests/appkit-transparent-window-layer-view-removed.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit QuartzCore)
 darling_listed_test(cocotron_appkit_menu_submenu_replaced src/external/cocotron/tests/appkit-menu-submenu-replaced.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
