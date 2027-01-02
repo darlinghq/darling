@@ -3528,6 +3528,32 @@ if (TARGET Lookup AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+if (TARGET LocalAuthentication)
+	darling_guest_test(localauthentication_context LIBRARIES LocalAuthentication Security)
+endif()
+
+# LocalAuthentication with stand-ins for the host's fprintd and polkit, in prefixes of its own. The cases that wait
+# minutes for a limit run once.
+if (TARGET LocalAuthentication AND TARGET darling-authentication-agent)
+	set(quick "")
+	foreach (arch IN ITEMS x86_64 i386)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target localauthentication_host_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/localauthentication_host.m)
+		target_link_libraries(${target} system objc Foundation LocalAuthentication)
+		if (NOT TARGET localauthentication_window)
+			add_darling_executable(localauthentication_window ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/localauthentication_window.m)
+			target_link_libraries(localauthentication_window system objc Foundation ApplicationServices)
+		endif()
+		add_test(NAME ${target} COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/localauthentication-host.py ${quick}
+			$<TARGET_FILE:${target}> $<TARGET_FILE:localauthentication_window>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 900 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+		set(quick --quick)
+	endforeach()
+endif()
+
 # LocalAuthenticationUI minimal stub (LP64-only)
 if (TARGET LocalAuthenticationUI AND DARLING_ARCHS_64BIT)
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)

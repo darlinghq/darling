@@ -17,8 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// Public constants. Values are those of macOS 26.7.3. LAContext does not
-// report errors or reuse an authentication yet.
+// Public constants. Values are those of macOS 26.7.3.
 // Test: tests/src/localauthentication_constants.m
 
 #import <LocalAuthentication/LocalAuthentication.h>

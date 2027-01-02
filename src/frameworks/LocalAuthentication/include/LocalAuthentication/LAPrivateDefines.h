@@ -14,7 +14,6 @@ CF_EXTERN_C_BEGIN
 /* These aren't actual values, just made-up ones */
 
 #define kLAErrorParameter -2134234
-#define kLAErrorNotInteractive -598423
 #define kTKErrorCodeBadParameter -659833
 #define kLAPolicyContinuityUnlock 255
 #define kLAOptionUserId 255
