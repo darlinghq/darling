@@ -966,6 +966,7 @@ endforeach()
 foreach (entry IN ITEMS
 		"cfnetwork_header_fields|cfnetwork/tests/nsurlrequest-http-header-fields.m|CFNetwork"
 		"configd_keylist_network_set|configd/darling/tests/sc-keylist-and-network-set.c|CoreFoundation,SystemConfiguration"
+		"configd_store_copy_multiple_api|configd/darling/tests/sc-store-copy-multiple-api.c|CoreFoundation,SystemConfiguration"
 		"foundation_nserror_properties|foundation/test/nserror-properties/NSErrorProperties.m|"
 		"posix_spawn_exception_ports|xnu/darling/tests/posix-spawn-exception-ports.c|"
 		"ifreq_path_properties|xnu/darling/tests/ifreq-path-properties.c|"
@@ -988,6 +989,36 @@ foreach (entry IN ITEMS
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77)
 	endforeach()
 endforeach()
+
+# The dynamic store service of configd, called with the MIG stubs that the framework generates
+foreach (name IN ITEMS copy-multiple notify)
+	string(REPLACE "-" "_" target_name "configd_store_${name}")
+	foreach (arch IN ITEMS x86_64 i386)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target ${target_name}_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES
+			"${CMAKE_SOURCE_DIR}/src/external/configd/darling/tests/sc-store-${name}.c")
+		target_include_directories(${target} PRIVATE
+			"${CMAKE_BINARY_DIR}/src/external/configd/SystemConfiguration.fproj"
+			"${CMAKE_SOURCE_DIR}/src/external/configd/SystemConfiguration.fproj")
+		target_link_libraries(${target} system CoreFoundation SystemConfiguration)
+		add_dependencies(${target} SystemConfiguration)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endforeach()
+
+# installer and pkgutil with packages that the scripts make in the guest
+if (TARGET darling-installer AND TARGET bash)
+	foreach (name IN ITEMS nopayload-package scripted-package pkgutil-verbose)
+		string(REPLACE "-" "_" target "installer_${name}")
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:bash>
+			"/Volumes/SystemRoot${CMAKE_SOURCE_DIR}/src/external/installer/tests/${name}.sh")
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
 
 # madvise() of libsystem_kernel, and of mldr for ARM64 programs
 darling_guest_test(madvise_contents ARCHS x86_64 i386 arm64)
@@ -10286,9 +10317,9 @@ darling_listed_test(cocotron_appkit_tablet_cgevents src/external/cocotron/tests/
 darling_listed_test(cocotron_appkit_text_finder_client src/external/cocotron/tests/appkit-text-finder-client.m DISPLAY ARC ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_text_finder_panel src/external/cocotron/tests/appkit-text-finder-panel.m DISPLAY ARC ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_text_finder src/external/cocotron/tests/appkit-text-finder.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
-darling_listed_test(cocotron_appkit_tracking_area_in_visible_rect src/external/cocotron/tests/appkit-tracking-area-in-visible-rect.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
-darling_listed_test(cocotron_appkit_tracking_area_mouse_moved_inside src/external/cocotron/tests/appkit-tracking-area-mouse-moved-inside.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
-darling_listed_test(cocotron_appkit_tracking_area_without_accepts_mouse_moved src/external/cocotron/tests/appkit-tracking-area-without-accepts-mouse-moved.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
+darling_listed_test(cocotron_appkit_tracking_area_in_visible_rect src/external/cocotron/tests/appkit-tracking-area-in-visible-rect.m WARPS ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
+darling_listed_test(cocotron_appkit_tracking_area_mouse_moved_inside src/external/cocotron/tests/appkit-tracking-area-mouse-moved-inside.m WARPS ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
+darling_listed_test(cocotron_appkit_tracking_area_without_accepts_mouse_moved src/external/cocotron/tests/appkit-tracking-area-without-accepts-mouse-moved.m WARPS ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_viewcontroller_update_view_constraints src/external/cocotron/tests/appkit-viewcontroller-update-view-constraints.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_windows_need_update src/external/cocotron/tests/appkit-windows-need-update.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit Cocoa CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_x11_cursor_hidden_until_moves src/external/cocotron/tests/appkit-x11-cursor-hidden-until-moves.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit ApplicationServices CoreGraphics CoreText QuartzCore)
