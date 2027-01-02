@@ -146,6 +146,17 @@ function(mig defFileName)
 			target_compile_options(${bareName}_xtrace_mig PRIVATE
 				"-I" "${CMAKE_SOURCE_DIR}/src/xtrace/include"
 				"-Wno-extern-initializer")
+			# the decoder for traced PowerPC processes, which libxtrace's PowerPC slice loads
+			# (not those whose headers need clang: blocks, os_log; mig_trace.cpp skips the same ones)
+			if (DARLING_PPC AND NOT MIG_ARCH STREQUAL "ppc" AND NOT bareName MATCHES "^(firehose|firehose_reply|tokend)$")
+				darling_ppc_library(${bareName}_xtrace_mig
+					SOURCES ${CMAKE_CURRENT_BINARY_DIR}/${relativeName}${MIG_ARCH_SUFFIX}${MIG_XTRACE_SUFFIX}
+					INCLUDE_DIRECTORIES "${CMAKE_SOURCE_DIR}/src/xtrace/include"
+					OUTPUT_NAME lib${bareName}_xtrace_mig.dylib
+					INSTALL_NAME /usr/lib/darling/xtrace-mig/lib${bareName}_xtrace_mig.dylib
+					LIBRARIES system)
+				darling_ppc_merge(${bareName}_xtrace_mig ${bareName}_xtrace_mig)
+			endif ()
 			install(TARGETS ${bareName}_xtrace_mig DESTINATION "libexec/darling/usr/lib/darling/xtrace-mig/")
 		endif (NOT TARGET ${bareName}_xtrace_mig AND NOT MIG_NO_XTRACE)
 	endforeach()

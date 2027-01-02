@@ -1,3 +1,5 @@
+#if defined(__x86_64__) || defined(__i386__)
+
 #if defined(__x86_64__)
 
 .macro trampoline_enter
@@ -49,6 +51,9 @@ ret
 pushl %ebp
 movl %esp, %ebp
 
+# the second result register: pipe() and calls with a 64-bit result use it
+pushl %edx
+
 # align the stack
 andl $$~15, %esp
 
@@ -85,6 +90,7 @@ pushl %eax
 .macro trampoline_leave
 # restore eax (i.e. the call number or return value)
 popl %eax
+movl -4(%ebp), %edx
 leave
 ret
 .endmacro
@@ -114,3 +120,72 @@ _darling_bsd_syscall_exit_trampoline:
 	trampoline_enter
 	call _darling_bsd_syscall_exit_print
 	trampoline_leave
+
+#endif
+
+#if defined(__ppc__)
+
+// libsystem_kernel's PPC dispatchers (xnu, ppc_dispatch.h) reach these through the four instructions setup_hook()
+// writes, with the dispatcher's frame at r1: 8(r1) is free for the return address, and its parameter area at 24(r1)
+// stands for r3-r10, followed by the stack arguments it has copied. Storing r3-r10 there gives the callbacks the
+// arguments as one array of words.
+
+// The entry trampoline passes (call number, arguments), and keeps r0 (the number) and r3-r10 for the dispatcher
+#define ENTRY_TRAMPOLINE(name, print) \
+	.private_extern name @\
+name: @\
+	mflr r12 @\
+	stw r12, 8(r1) @\
+	stw r3, 24(r1) @\
+	stw r4, 28(r1) @\
+	stw r5, 32(r1) @\
+	stw r6, 36(r1) @\
+	stw r7, 40(r1) @\
+	stw r8, 44(r1) @\
+	stw r9, 48(r1) @\
+	stw r10, 52(r1) @\
+	stwu r1, -64(r1) @\
+	stw r0, 56(r1) @\
+	mr r3, r0 @\
+	addi r4, r1, 64 + 24 @\
+	bl print @\
+	lwz r0, 56(r1) @\
+	addi r1, r1, 64 @\
+	lwz r3, 24(r1) @\
+	lwz r4, 28(r1) @\
+	lwz r5, 32(r1) @\
+	lwz r6, 36(r1) @\
+	lwz r7, 40(r1) @\
+	lwz r8, 44(r1) @\
+	lwz r9, 48(r1) @\
+	lwz r10, 52(r1) @\
+	lwz r12, 8(r1) @\
+	mtlr r12 @\
+	blr
+
+// The exit trampoline passes both result registers, and keeps them for the caller
+#define EXIT_TRAMPOLINE(name, print) \
+	.private_extern name @\
+name: @\
+	mflr r12 @\
+	stw r12, 8(r1) @\
+	stwu r1, -64(r1) @\
+	stw r3, 56(r1) @\
+	stw r4, 60(r1) @\
+	bl print @\
+	lwz r3, 56(r1) @\
+	lwz r4, 60(r1) @\
+	addi r1, r1, 64 @\
+	lwz r12, 8(r1) @\
+	mtlr r12 @\
+	blr
+
+	.text
+	.align 2
+
+ENTRY_TRAMPOLINE(_darling_mach_syscall_entry_trampoline, _darling_mach_syscall_entry_print)
+EXIT_TRAMPOLINE(_darling_mach_syscall_exit_trampoline, _darling_mach_syscall_exit_print)
+ENTRY_TRAMPOLINE(_darling_bsd_syscall_entry_trampoline, _darling_bsd_syscall_entry_print)
+EXIT_TRAMPOLINE(_darling_bsd_syscall_exit_trampoline, _darling_bsd_syscall_exit_print)
+
+#endif

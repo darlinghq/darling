@@ -21,7 +21,7 @@ set(xtrace_sources
 	string.cpp
 )
 
-# The hooks are implemented for the Intel architectures only, so the library has those slices.
+# The hooks are implemented for the Intel architectures, and for PPC (below).
 darling_archs(xtrace_archs FAMILY x86)
 if (xtrace_archs)
 	set(DYLIB_INSTALL_NAME "/usr/lib/darling/libxtrace.dylib")
@@ -39,3 +39,37 @@ if (xtrace_archs)
 	    WORLD_READ WORLD_EXECUTE
 	)
 endif (xtrace_archs)
+
+# The PPC slice, for the programs that run on the PowerPC interpreter: the classic Mac OS launcher (LaunchCFMApp) among them.
+if (DARLING_PPC)
+	# GCC compiles this slice, and needs the gaps of the tables filled (expand-designators.py)
+	set(xtrace_ppc_sources ${xtrace_sources})
+	foreach (table bsd_trace mach_trace)
+		set(expanded "${CMAKE_CURRENT_BINARY_DIR}/ppc-src/${table}.cpp")
+		add_custom_command(OUTPUT "${expanded}"
+			COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/ppc-src"
+			COMMAND python3 "${CMAKE_CURRENT_SOURCE_DIR}/expand-designators.py"
+				"${CMAKE_CURRENT_SOURCE_DIR}/${table}.cpp" "${expanded}"
+			DEPENDS expand-designators.py ${table}.cpp
+			VERBATIM)
+		list(REMOVE_ITEM xtrace_ppc_sources ${table}.cpp)
+		list(APPEND xtrace_ppc_sources "${expanded}")
+	endforeach ()
+
+	darling_ppc_library(xtrace
+		SOURCES ${xtrace_ppc_sources}
+		# quoted includes only (the generated sources are elsewhere): <string.h> must stay the system's
+		COMPILE_OPTIONS -iquote "${CMAKE_CURRENT_SOURCE_DIR}" -fvisibility=hidden -fno-exceptions -fno-rtti -std=gnu++11
+		OUTPUT_NAME libxtrace.dylib
+		INSTALL_NAME /usr/lib/darling/libxtrace.dylib
+		LIBRARIES system
+		STATIC_LIBGCC)
+
+	if (xtrace_archs)
+		darling_ppc_merge(xtracelib xtrace)
+	else ()
+		# no Intel slices to add it to
+		install(PROGRAMS "$<TARGET_PROPERTY:xtrace_ppc,PPC_FILE>" DESTINATION libexec/darling/usr/lib/darling)
+		install(PROGRAMS xtrace DESTINATION libexec/darling/usr/bin)
+	endif ()
+endif ()

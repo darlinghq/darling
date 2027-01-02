@@ -258,6 +258,19 @@ if (DARLING_PPC AND TARGET CoreServices_ppc)
 	set_tests_properties(resource_manager_mem_error_ppc PROPERTIES TIMEOUT 240)
 endif()
 
+# xtrace: the system calls of a program of each architecture
+darling_guest_test(xtrace_calls ARCHS x86_64 i386)
+if (DARLING_PPC AND TARGET xtrace_ppc)
+	darling_ppc_executable(xtrace_calls
+		SOURCES xtrace_calls.c
+		START_FILE crt1.10.5
+		LIBRARIES system)
+	add_custom_target(xtrace_calls_ppc_build ALL)
+	add_dependencies(xtrace_calls_ppc_build xtrace_calls_ppc)
+	add_test(NAME xtrace_calls_ppc COMMAND ${DARLING_TEST_RUNNER} "$<TARGET_PROPERTY:xtrace_calls_ppc,PPC_FILE>")
+	set_tests_properties(xtrace_calls_ppc PROPERTIES TIMEOUT 240)
+endif()
+
 # HIServices: the element at a point of the screen, in the application that has the frontmost window there
 darling_guest_test(accessibility_system_wide_position DISPLAY LIBRARIES AppKit ApplicationServices)
 # Autosaving and closing keep a file that another program changed.

@@ -56,6 +56,16 @@ void xtrace_setup_mig_tracing(void)
 			subsystems[i] = NULL;
 			continue;
 		}
+#ifdef __ppc__
+		// these have no PPC slice (their headers need clang, see cmake/mig.cmake)
+		if (!strcmp(dirent->d_name, "libfirehose_xtrace_mig.dylib") || !strcmp(dirent->d_name, "libfirehose_reply_xtrace_mig.dylib")
+			|| !strcmp(dirent->d_name, "libtokend_xtrace_mig.dylib"))
+		{
+			// its calls are traced without decoded arguments
+			subsystems[i] = NULL;
+			continue;
+		}
+#endif
 		size_t path_size = strlen(XTRACE_MIG_DIR_PATH) + 1 + strlen(dirent->d_name) + 1;
 		char path[path_size];
 		strcpy(path, XTRACE_MIG_DIR_PATH "/");
