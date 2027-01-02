@@ -1135,6 +1135,7 @@ darling_listed_test(utimes-usec-normalize tests/src/utimes-usec-normalize.c ARCH
 darling_listed_test(uttype_conformance_and_tags tests/src/uttype_conformance_and_tags.m ARCHS x86_64 i386 LIBRARIES CoreServices)
 darling_listed_test(uttype_current_device tests/src/uttype_current_device.m ARCHS x86_64 i386)
 darling_listed_test(uttype_filename_extensions tests/src/uttype_filename_extensions.m ARCHS x86_64 i386 LIBRARIES CoreServices)
+darling_listed_test(uuidgen tests/src/uuidgen.c ARCHS x86_64 i386)
 darling_listed_test(vfork_exec tests/src/vfork_exec.c ARCHS x86_64 i386)
 darling_listed_test(videotoolbox_apply_restrictions tests/src/videotoolbox_apply_restrictions.c ARCHS x86_64 i386)
 darling_listed_test(videotoolbox_cgimage tests/src/videotoolbox_cgimage.c ARCHS x86_64 i386 LIBRARIES VideoToolbox CoreVideo CoreGraphics CoreFoundation)

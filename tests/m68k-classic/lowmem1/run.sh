@@ -3,7 +3,7 @@
 # Copyright (C) 2026 Lubos Dolezel
 #
 # The low-memory test: a pure 68k application (lowmem1) is launched by the classic launcher in the guest of an installed Darling that
-# has ppc in DARLING_EMU_GUESTS. It reads the low-memory globals that have initial values (DoubleTime, CaretTime, ScreenRow, MonkeyLives,
+# has ppc in DARLING_EMU_GUESTS. It reads the low-memory globals that have initial values (DoubleTime, CaretTime, the timing variables, ScreenRow, MonkeyLives,
 # MouseMask, MouseOffset, PaintWhite, AppParmHandle) and the QuickDraw globals at its A5 after InitGraf, and writes a result record that
 # this script checks. A display is needed (InitGraf sets up the screen).
 #
