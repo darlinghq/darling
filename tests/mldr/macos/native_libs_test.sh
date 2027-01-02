@@ -27,7 +27,7 @@ JPEG='void *malloc(unsigned long); void *jpeg_read(void) { return malloc(4); }'
 TIFF='void *jpeg_read(void); void *tiff_read(void) { return jpeg_read(); }'
 HB='void *malloc(unsigned long); void *hb_shape(void) { return malloc(4); }'
 FW='int png_read(void); extern int late(void) __attribute__((weak_import)); int fw(void) { return &late ? late() : png_read(); }'
-object() { printf '%s\n' "$2" > "$1/hb.c"; clang -arch "$A" -mmacosx-version-min=11.0 -ffreestanding -fno-stack-protector -c "$1/hb.c" -o "$1/harfbuzz.o"; }
+object() { printf '%s\n' "$2" > "$1/hb.c"; clang -arch "$A" -mmacosx-version-min=11.0 -ffreestanding -fno-stack-protector -fvisibility=hidden -c "$1/hb.c" -o "$1/harfbuzz.o"; }
 fw() { NAME_OF="${FW_NAME:-/System/Library/Frameworks/Fw.framework/Versions/A/Fw}" VERSION="${FW_VERSION:-2.1}" lib "$1" Fw - "$FW" "$1/libpng.dylib" -Wl,-U,_late; }
 good() { # good DIR: the whole set
 	mkdir -p "$1"
@@ -59,21 +59,22 @@ p_missing() { mv "$M/libgif.dylib" "$M/away"; }
 p_jpeg() { lib "$M" jpeg libjpeg-turbo 'int other(void) { return 1; }'; }
 p_runtime() { object "$M" "$HB void *_Znwm(unsigned long); void *more(void) { return _Znwm(4); }"; }
 p_noshape() { object "$M" 'int other(void) { return 1; }'; }
+p_hb_global() { printf '%s\n' "$HB" > "$M/hb.c"; clang -arch "$A" -mmacosx-version-min=11.0 -ffreestanding -fno-stack-protector -c "$M/hb.c" -o "$M/harfbuzz.o"; }
 p_fwname() { FW_NAME=/System/Library/PrivateFrameworks/Fw.framework/Versions/A/Fw fw "$M"; }
 p_fwversion() { FW_VERSION=1 fw "$M"; }
 p_fwlate() { sed -i '' '/^ldflags/d' "$M/fw.cfg"; }
 p_fwpng() { lib "$M" png libpng 'int inflate(void *); int other(void) { return inflate(0); }' "$Z"; }
 
 mkdir "$D/nosdk"
-for A in arm64 x86_64; do
-	case "$A" in arm64) OTHER=x86_64 ;; x86_64) OTHER=arm64 ;; esac
+for pair in arm64:x86_64 x86_64:arm64; do
+	A="${pair%%:*}"; OTHER="${pair#*:}"
 	S="$D/$A-system"; Z="$S/libz.tbd"; G="$D/$A-good"; total=0; mkdir "$S" "$D/$A-newer"
 	tbd "$S/libSystem.tbd" /usr/lib/libSystem.B.dylib "_malloc, dyld_stub_binder"; tbd "$Z" /usr/lib/libz.1.dylib _inflate
 	tbd "$D/$A-newer/libSystem.tbd" /usr/lib/libSystem.B.dylib "_malloc, _brand_new, dyld_stub_binder"; tbd "$D/$A-newer/host.tbd" /usr/lib/libhost.dylib _host_only
 	good "$G"; check "$G" > "$D/good.log" 2>&1 || { cat "$D/good.log"; fail "$A: the good set"; }
 	echo "ok: $A: a good set of five libraries, the object and a framework passes"
 	planted "libgif.dylib: is for $OTHER, not $A" p_arch
-	planted "libgif.dylib: is for" p_fat
+	planted "libgif.dylib: is for " p_fat
 	planted "libgif.dylib: install name /opt/lib/libgif.dylib" p_name
 	planted "libgif.dylib: compatibility version 0.0.0" p_compat
 	planted "libpng.dylib: version 1.6.47, not $(pin libpng)" p_version
@@ -81,17 +82,18 @@ for A in arm64 x86_64; do
 	planted "libgif.dylib: loads /usr/lib/libhost.dylib" p_extra
 	planted "libgif.dylib: _nobody is bound to no library" p_flat
 	planted "libgif.dylib: has chained fixups" p_chained
-	planted "libgif.dylib: $D/$A-10/libgif.dylib is missing" p_missing
+	planted "libgif.dylib is missing" p_missing
 	planted "libtiff.dylib: libjpeg does not export _jpeg_read" p_jpeg
 	planted "harfbuzz.o: libSystem does not export __Znwm" p_runtime
 	planted "harfbuzz.o: has no hb_shape" p_noshape
+	planted "harfbuzz.o: exports _hb_shape instead of staying hidden" p_hb_global
 	planted "Fw: install name /System/Library/PrivateFrameworks" p_fwname
 	planted "Fw: version 1.0.0, not 2.1.0" p_fwversion
 	planted "Fw: _late is bound to no library" p_fwlate
 	planted "Fw: libpng does not export _png_read" p_fwpng
 	echo "$A: $total of $total planted defects found"
 	s="LIBSYSTEM_$A" z="LIBZ_$A"
-	if [ -n "${NL_LIBS:-}" ] && [ -n "${!s:-}" ]; then
+	if [ -n "${NL_LIBS:-}" ] && [ -n "${!s:-}" ] && [ -n "${!z:-}" ]; then
 		python3 -I "$NL/check.py" "$A" "$NL_LIBS/$A/lib" --libsystem "${!s}" --libz "${!z}" || fail "$A: the real libraries"
 	else echo "NOT RUN: the real $A libraries (NL_LIBS, $s, $z)"; fi
 done
@@ -110,11 +112,35 @@ grep -q "has no $OTHER code" "$D/rt.log" || { cat "$D/rt.log"; fail "root_tbd.py
 mv "$R/usr/lib/system/libinner.dylib" "$D/away"
 python3 -I "$RT" "$R" "$A" "$D/rt3" > "$D/rt.log" 2>&1 && fail "root_tbd.py took a root that lacks a re-exported library"
 grep -q 'libinner.dylib is not there' "$D/rt.log" || { cat "$D/rt.log"; fail "root_tbd.py: no clear message for a missing library"; }
-echo "ok: root_tbd.py lists what libSystem re-exports, and refuses a root with a missing library or another architecture"
+# Symlink escaping the root (relative and absolute), and @rpath re-exports must be refused
+mkdir -p "$D/escape/usr/lib"
+echo 'int host(void) { return 3; }' > "$D/host.c"
+sub -install_name /usr/lib/libSystem.B.dylib "$D/host.c" -o "$D/outside.dylib"
+ln -s "$D/outside.dylib" "$D/escape/usr/lib/libSystem.B.dylib"
+python3 -I "$RT" "$D/escape" "$A" "$D/rt4a" > "$D/rt.log" 2>&1 && fail "root_tbd.py followed an absolute symlink onto host"
+grep -q 'libSystem.B.dylib is not there' "$D/rt.log" || { cat "$D/rt.log"; fail "root_tbd.py: absolute symlink did not stay inside root"; }
+ln -sf "../../../outside.dylib" "$D/escape/usr/lib/libSystem.B.dylib"
+python3 -I "$RT" "$D/escape" "$A" "$D/rt4b" > "$D/rt.log" 2>&1 && fail "root_tbd.py followed a relative symlink outside root"
+grep -q 'symlink escapes root' "$D/rt.log" || { cat "$D/rt.log"; fail "root_tbd.py: no clear message for escaping relative symlink"; }
+mkdir -p "$D/relroot/usr/lib"
+echo 'int rel(void) { return 4; }' > "$D/rel.c"
+sub -install_name @rpath/librel.dylib "$D/rel.c" -o "$D/librel.dylib"
+sub -install_name /usr/lib/libSystem.B.dylib "$D/outer.c" -Wl,-reexport_library,"$D/librel.dylib" -o "$D/relroot/usr/lib/libSystem.B.dylib"
+python3 -I "$RT" "$D/relroot" "$A" "$D/rt5" > "$D/rt.log" 2>&1 && fail "root_tbd.py accepted an @rpath re-export"
+grep -q 'unsupported re-export path @rpath/librel.dylib' "$D/rt.log" || { cat "$D/rt.log"; fail "root_tbd.py: no clear message for @rpath"; }
+echo "ok: root_tbd.py lists what libSystem re-exports, and refuses missing libraries, wrong arch, escaping symlinks, and @rpath re-exports"
 
 LIBSYSTEM="$S" LIBZ="$Z" LIBC_INCLUDE=/ "$NL/build.sh" ppc "$D/out" > "$D/ppc.log" 2>&1 && fail "build.sh took ppc"
 grep -q 'no recipe for ppc' "$D/ppc.log" || { cat "$D/ppc.log"; fail "build.sh ppc: no clear message"; }
 LIBSYSTEM="$D" LIBZ="$Z" LIBC_INCLUDE=/ "$NL/build.sh" arm64 "$D/out" > "$D/nosys.log" 2>&1 && fail "build.sh built without a libSystem.tbd"
 grep -q 'has no libSystem.tbd' "$D/nosys.log" || { cat "$D/nosys.log"; fail "build.sh: no clear message for a missing libSystem.tbd"; }
-echo "ok: build.sh refuses an architecture that it has no recipe for, and a missing libSystem.tbd, before it downloads anything"
+LIBSYSTEM="$S" LIBZ="$Z" LIBC_INCLUDE=/ "$NL/build.sh" arm64 "$D/out" ../../bad > "$D/trav.log" 2>&1 && fail "build.sh took traversal library name"
+grep -q 'unknown library ../../bad' "$D/trav.log" || { cat "$D/trav.log"; fail "build.sh traversal: no clear message"; }
+LIBSYSTEM="$S" LIBZ="$Z" LIBC_INCLUDE=/ "$NL/build.sh" arm64 "$D/out" tiff > "$D/tiff.log" 2>&1 && fail "build.sh built tiff without jpeg"
+grep -q 'tiff needs jpeg' "$D/tiff.log" || { cat "$D/tiff.log"; fail "build.sh tiff: no clear message"; }
+LIBSYSTEM="$S" LIBZ="$Z" LIBC_INCLUDE="$D/missing-inc" "$NL/build.sh" arm64 "$D/out" gif > "$D/inc.log" 2>&1 && fail "build.sh accepted missing LIBC_INCLUDE"
+grep -q 'no directory' "$D/inc.log" || { cat "$D/inc.log"; fail "build.sh LIBC_INCLUDE: no clear message"; }
+LIBSYSTEM="$S" LIBZ="$Z" LIBC_INCLUDE=/ CXX_INCLUDE="$D/missing-cxx" "$NL/build.sh" arm64 "$D/out" harfbuzz > "$D/cxx.log" 2>&1 && fail "build.sh accepted missing CXX_INCLUDE"
+grep -q 'no directory' "$D/cxx.log" || { cat "$D/cxx.log"; fail "build.sh CXX_INCLUDE: no clear message"; }
+echo "ok: build.sh refuses bad arch, missing libSystem.tbd, unknown/traversal lib, tiff without jpeg, and missing include dirs before downloading anything"
 echo "native_libs_test OK"

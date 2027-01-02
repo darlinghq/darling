@@ -385,16 +385,20 @@ def one_target(sec):
     return t[0]
 
 
-if __name__ == "__main__":  # capture.py LIBDIR CFG WORKDIR DARLING_CMAKE [PINS_HIT_FILE]: print the target's sources, relative to LIBDIR
-    from util import read_cfg
-    d = os.path.realpath(sys.argv[1])
+if __name__ == "__main__":  # capture.py [--arch ARCH] LIBDIR CFG WORKDIR DARLING_CMAKE [PINS_HIT_FILE]: print the target's sources, relative to LIBDIR
+    from util import read_cfg, set_guest
+    args = sys.argv[1:]
     try:
-        sec = {k: [x.replace("@ARCH@", GUEST["arch"]) for x in v] for k, v in read_cfg(sys.argv[2])["library"].items()}
-        for p in capture(d, sec, sys.argv[3], lambda t: t.replace("@LIBDIR@", d), os.path.basename(sys.argv[2]),
-                         os.path.realpath(sys.argv[4])):
+        if len(args) >= 2 and args[0] == "--arch":
+            set_guest(args[1])
+            args = args[2:]
+        d = os.path.realpath(args[0])
+        sec = {k: [x.replace("@ARCH@", GUEST["arch"]) for x in v] for k, v in read_cfg(args[1])["library"].items()}
+        for p in capture(d, sec, args[2], lambda t: t.replace("@LIBDIR@", d), os.path.basename(args[1]),
+                         os.path.realpath(args[3])):
             print(os.path.relpath(p, d))
-        if len(sys.argv) > 5:  # the pins this capture hit, one `FILE VARIABLE` per line
-            with open(sys.argv[5], "w") as f:
+        if len(args) > 4:  # the pins this capture hit, one `FILE VARIABLE` per line
+            with open(args[4], "w") as f:
                 f.write("".join("%s %s\n" % k for k in sorted(PINS_HIT)))
     except Fail as e:
         sys.exit("FAIL: %s" % e)

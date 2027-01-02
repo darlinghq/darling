@@ -54,9 +54,13 @@ fwbuild.py --arch arm64 --libsystem "$LIBSYSTEM" --darling-cmake cmake --libc-in
 - `fontconfig` and `elfcalls` are inputs: no library for them is built here. `host_prefix/` has a fontconfig stand-in without fonts.
 - Give `check.py` the results with `--framework CFG BINARY`.
 
-Onyx2D needs changes that are drafts in darlinghq/darling-cocotron: #3184 (Mach-O libjpeg and libtiff; without it a JPEG or TIFF picture goes
-through the calling convention and the allocator of an ELF library), #3177 and #3179 (GIF), #3178 and #3180 (BMP), and #3185 (the system font stands
-in for a missing one; with a fontconfig that finds nothing there is no text without it). It builds without them, but does not draw correctly.
+Onyx2D needs changes from darlinghq/darling-cocotron: draft #3184 (Mach-O libjpeg and libtiff; without it a JPEG or TIFF picture goes
+through the calling convention and the allocator of an ELF library), draft #3185 (the system font stands in for a missing one; with a fontconfig
+that finds nothing there is no text without it), and the merged GIF/BMP fixes (#3177, #3178, #3179, #3180). It builds without #3184/#3185,
+but does not draw correctly.
+
+Prerequisites: `clang`, `clang++`, `cmake` (for libjpeg-turbo), `codesign`, `lipo`, `nm`, `otool`, `python3`, and `curl` (for `fetch.sh`).
+`colorsync.cfg` builds the ColorSync framework only and skips generating `.icc` profiles.
 
 Not built here: the window backends of CoreGraphics, and ppc and i386 libraries.
 

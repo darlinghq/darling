@@ -72,7 +72,7 @@ Tests: `fwbuild_real.sh` (the committed ordered lists for CF, Foundation, AppKit
 `[library]` keys: `name`, `kind` (dylib, framework, tool), `arch` (guest for dylib and framework, host for tool), `version`, `target` (the
 CMake target whose SOURCES are built, for example `CoreFoundation_arm64`), `set`, `off`, `allow`, `install_name`, `current_version`,
 `compat_version`, `define`, `include`, `sysinclude` (before the C headers, for libc++), `cflags`, `cxxflags`, `objcflags`
-(Objective-C sources only, for what a CMakeLists.txt sets on its `.m` files), `ldflags`, `exports`,
+(Objective-C and Objective-C++ sources only, for what a CMakeLists.txt sets on its `.m` and `.mm` files), `ldflags`, `exports`,
 `deps`, `reexport`, `plist KEY=VALUE`, `resource SRC > DEST` (DEST stays inside Resources and cannot replace the generated Info.plist),
 `exclude PATH : reason`, `add PATH : reason`, `file PATH : lang=... flags=...` (the path must be a built source), `upward NAME...`.
 `set`, `off` and `allow` need a reason. `[bundle NAME]`: `source`, `dest`, `executable`, `plist`, `ldflags`; built as a SHARED dylib (as

@@ -10,15 +10,29 @@ and versions of the cfg, and the undefined names bound to one of these libraries
 import argparse
 import os
 import re
+import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "fwbuild"))
-from util import Fail, one, read_cfg, run, set_guest, tbd_symbols, words  # noqa: E402
+from util import Fail, one, read_cfg, run, set_guest, words  # noqa: E402
 
 LIBS = {"png": "libpng", "jpeg": "libjpeg-turbo", "tiff": "tiff", "gif": "giflib", "FreeType": "freetype"}  # library: its package in pins.tsv
 NATIVE = "/usr/lib/native/lib%s.dylib"
 SYSTEM = {"/usr/lib/libSystem.B.dylib": "libSystem", "/usr/lib/libz.1.dylib": "libz"}
+
+
+def tbd_exports_for(path, arch):
+    target = "%s-macos" % arch
+    text = open(path, encoding="utf-8").read()
+    syms, matched = set(), False
+    for m in re.finditer(r"targets:\s*\[([^\]]*)\]\s*\n\s*symbols:\s*\[(.*?)\]", text, re.S):
+        if target in {t.strip() for t in m.group(1).split(",")}:
+            matched = True
+            syms |= {x.strip() for x in m.group(2).split(",") if x.strip()}
+    if not matched:
+        raise Fail("%s has no %s symbols" % (path, target))
+    return syms
 
 
 class Check:
@@ -30,11 +44,14 @@ class Check:
         print("WRONG: %s: %s" % (what, why))
 
     def nm(self, path, *flags):
-        return run(["nm", "-arch", self.arch, *flags, path], "nm").splitlines()
+        r = subprocess.run(["nm", "-arch", self.arch, *flags, path], stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+        if r.returncode:
+            raise Fail("nm failed on %s:\n%s" % (path, r.stderr.rstrip() or r.stdout.rstrip()))
+        return r.stdout.splitlines()
 
     def exports(self, path):
         if path.endswith(".tbd"):
-            return tbd_symbols(path)
+            return tbd_exports_for(path, self.arch)
         return {l.split()[-1] for l in self.nm(path, "-gUj") if l.strip() and not l.rstrip().endswith(":")}
 
     def is_arch(self, what, path):
@@ -50,6 +67,9 @@ class Check:
         """Names and versions; the load commands of the other libraries."""
         text = run(["otool", "-L", path], "otool")
         loads = re.findall(r"^\t(\S+) \(compatibility version ([\d.]+), current version ([\d.]+)", text, re.M)
+        if not loads:
+            self.wrong(what, "no install name in otool -L")
+            return []
         name, c, v = loads[0]
         if name != install:
             self.wrong(what, "install name %s, not %s" % (name, install))
@@ -95,8 +115,9 @@ def main():
     set_guest(a.arch)
     c = Check(a.arch)
     with open(os.path.join(HERE, "pins.tsv"), encoding="utf-8") as f:
-        pins = dict(l.split("\t")[:2] for l in f)
-    c.have["libSystem"] = tbd_symbols(os.path.join(a.libsystem, "libSystem.tbd"))
+        next(f, None)
+        pins = dict(l.rstrip("\n").split("\t")[:2] for l in f if l.strip())
+    c.have["libSystem"] = tbd_exports_for(os.path.join(a.libsystem, "libSystem.tbd"), a.arch)
     c.have["libz"] = c.exports(a.libz)
     paths = {n: os.path.join(a.libdir, "lib%s.dylib" % n) for n in LIBS}
     paths = {n: p for n, p in paths.items() if c.is_arch("lib%s.dylib" % n, p)}
@@ -123,6 +144,9 @@ def main():
             c.wrong("harfbuzz.o", "libSystem does not export %s" % name)
         if "_hb_shape" not in {l.split()[-1] for l in c.nm(hb, "-Uj") if l.strip()}:
             c.wrong("harfbuzz.o", "has no hb_shape")
+        exported = sorted({l.split()[-1] for l in c.nm(hb, "-gUj") if l.strip() and not l.rstrip().endswith(":")})
+        if exported:
+            c.wrong("harfbuzz.o", "exports %s instead of staying hidden" % exported[0])
         print("harfbuzz.o: %d undefined names" % len(need))
     for name, path, sec in fws:
         c.dylib(name, path, one(sec, "install_name"), dotted(one(sec, "compat_version", "1")), dotted(one(sec, "current_version", "1")))

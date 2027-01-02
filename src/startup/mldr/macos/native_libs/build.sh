@@ -14,25 +14,40 @@ set -euo pipefail
 export ZERO_AR_DATE=1 # no times in the output: the same input gives the same bytes
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ARCH="${1:?usage: build.sh ARCH OUT [LIB...]}"
-mkdir -p "${2:?usage: build.sh ARCH OUT [LIB...]}"
-TOP="$(cd "$2" && pwd -P)"; shift 2
+OUT_ARG="${2:?usage: build.sh ARCH OUT [LIB...]}"
+shift 2
 case "$ARCH" in arm64 | x86_64) ;; *) echo "FAIL: no recipe for $ARCH: arm64 and x86_64 only" >&2; exit 2 ;; esac
 [ -f "${LIBSYSTEM:?}/libSystem.tbd" ] || { echo "FAIL: $LIBSYSTEM has no libSystem.tbd" >&2; exit 2; }
 [ -f "${LIBZ:?}" ] || { echo "FAIL: $LIBZ is missing" >&2; exit 2; }
 [ $# -gt 0 ] || set -- png jpeg tiff gif FreeType harfbuzz
+seen_jpeg=0; need_cxx=0
+for n; do
+	case "$n" in
+	png | gif | FreeType) ;;
+	jpeg) seen_jpeg=1 ;;
+	tiff) [ "$seen_jpeg" = 1 ] || [ -f "$OUT_ARG/$ARCH/lib/libjpeg.dylib" ] || { echo "FAIL: tiff needs jpeg, build that first" >&2; exit 2; } ;;
+	harfbuzz) need_cxx=1 ;;
+	*) echo "FAIL: unknown library $n" >&2; exit 2 ;;
+	esac
+done
 
+dirs() { # dirs LIST: -isystem for each directory of a list with colons (no globbing)
+	local d IFS=:
+	set -f
+	for d in $1; do [ -d "$d" ] || { set +f; echo "FAIL: no directory $d" >&2; return 1; }; printf '%s\n' "-isystem" "$d"; done
+	set +f
+}
+lines() { CDIRS=(); while IFS= read -r d; do CDIRS+=("$d"); done <<< "$1"; }
+d="$(dirs "${LIBC_INCLUDE:?}")"; lines "$d"
+if [ "$need_cxx" = 1 ]; then CXX_D="$(dirs "${CXX_INCLUDE:?}")"; fi
+
+mkdir -p "$OUT_ARG"
+TOP="$(cd "$OUT_ARG" && pwd -P)"
 PINS="$HERE/pins.tsv" "$HERE/../host_prefix/fetch.sh" "${DL:-$TOP/dl}" "$TOP/src"
 SRC="$TOP/src"; OUT="$TOP/$ARCH"; L="$OUT/lib"; I="$OUT/include"
 mkdir -p "$L" "$I" "$OUT/obj/nosdk"
 version() { awk -F'\t' -v n="$1" '$1 == n { print $2 }' "$HERE/pins.tsv"; }
 genhdr() { python3 -I "$HERE/../host_prefix/genhdr.py" "$@"; }
-
-dirs() { # dirs LIST: -isystem for each directory of a list with colons
-	local d IFS=:
-	for d in $1; do [ -d "$d" ] || { echo "FAIL: no directory $d" >&2; return 1; }; printf '%s\n' "-isystem" "$d"; done
-}
-lines() { CDIRS=(); while IFS= read -r d; do CDIRS+=("$d"); done <<< "$1"; }
-d="$(dirs "${LIBC_INCLUDE:?}")"; lines "$d"
 MIN=(-arch "$ARCH" -mmacosx-version-min=11.0)
 # -isysroot: an empty directory, so that neither clang nor ld falls back to the host's SDK
 CC=("${MIN[@]}" -O2 -w -nostdinc -isysroot "$OUT/obj/nosdk" -D_FORTIFY_SOURCE=0 -D_DARWIN_C_SOURCE)
@@ -47,8 +62,8 @@ link() { # link PIN ARGS...: lib$n.dylib, with the install name and the compatib
 	local v f="$L/lib$n.dylib"
 	v="$(version "$1")"; shift
 	clang "${MIN[@]}" -dynamiclib -nostdlib -isysroot "$OUT/obj/nosdk" -Wl,-no_fixup_chains -Wl,-not_for_dyld_shared_cache -Wl,-dead_strip_dylibs \
-		-install_name "/usr/lib/native/lib$n.dylib" -compatibility_version 1.0.0 -current_version "$v" -L"$LIBSYSTEM" -lSystem "$@" -o "$f.new"
-	codesign -s - -f -i "lib$n" "$f.new" 2> /dev/null
+		-install_name "/usr/lib/native/lib$n.dylib" -compatibility_version 1.0.0 -current_version "$v" -L"$LIBSYSTEM" -lSystem "$@" -o "$f.new" || { rm -f "$f.new"; return 1; }
+	codesign -s - -f -i "lib$n" "$f.new" || { rm -f "$f.new"; return 1; }
 	mv "$f.new" "$f"
 }
 
@@ -66,10 +81,15 @@ for n; do
 	jpeg) # the package's CMake files, as a cross build (a system name is given, and probes only compile): CMake starts nothing that it built.
 		# libjpeg 8 interface, as Ubuntu builds it, so that frameworks compiled there fit. C code only: no nasm needed.
 		S="$SRC/libjpeg-turbo"; J="$OUT/obj/jpeg/build"
+		cflags=""
+		for w in "${CC[@]}" "${SYS[@]}"; do
+			case "$w" in *'$'* | *'`'* | *'\'* | *'"'*) echo "FAIL: unsupported shell metacharacter in jpeg C flags: $w" >&2; exit 2 ;; esac
+			cflags+="\"$w\" "
+		done
 		cmake -S "$S" -B "$J" -DCMAKE_SYSTEM_NAME=Darwin -DCMAKE_SYSTEM_PROCESSOR="$ARCH" -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
 			-DCMAKE_C_COMPILER=clang -DCMAKE_OSX_ARCHITECTURES="$ARCH" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 -DCMAKE_OSX_SYSROOT="$OUT/obj/nosdk" \
 			-DCMAKE_BUILD_TYPE=None -DENABLE_SHARED=0 -DENABLE_STATIC=1 -DWITH_JPEG8=1 -DWITH_SIMD=0 -DWITH_TURBOJPEG=0 -DWITH_TOOLS=0 -DWITH_TESTS=0 \
-			"-DCMAKE_C_FLAGS=$(printf '"%s" ' "${CC[@]}" "${SYS[@]}")" > "$J.log" 2>&1 || { tail -20 "$J.log" >&2; exit 1; }
+			"-DCMAKE_C_FLAGS=$cflags" > "$J.log" 2>&1 || { tail -20 "$J.log" >&2; exit 1; }
 		cmake --build "$J" --target jpeg-static -j "${JOBS:-3}" >> "$J.log" 2>&1 || { tail -20 "$J.log" >&2; exit 1; }
 		cp "$S/src/jpeglib.h" "$S/src/jmorecfg.h" "$S/src/jerror.h" "$J/jconfig.h" "$I/"
 		link libjpeg-turbo -Wl,-force_load,"$J/libjpeg.a"
@@ -83,7 +103,7 @@ for n; do
 			"${C[@]}" {JPEG,LOGLUV,LZW,NEXT,OJPEG,PACKBITS,PIXARLOG,THUNDER,ZIP,SUBIFD,MDI}_SUPPORT=1 {JBIG,LERC,LIBDEFLATE}_SUPPORT=0 \
 			STRIPCHOP_DEFAULT=1 DEFAULT_EXTRASAMPLE_AS_ALPHA=1
 		# genhdr.py has no rule for #cmakedefine01, which is "#define NAME 0" or "1"
-		sed 's/^#cmakedefine01 \([A-Z_]*\)$/#define \1 @\1@/' "$S/tif_config.h.cmake.in" > "$OUT/obj/tiff/tif_config.h.in"
+		sed -E 's/^#cmakedefine01[[:space:]]+([A-Za-z_][A-Za-z0-9_]*).*$/#define \1 @\1@/' "$S/tif_config.h.cmake.in" > "$OUT/obj/tiff/tif_config.h.in"
 		genhdr "$OUT/obj/tiff/tif_config.h.in" "$OUT/obj/tiff/tif_config.h" "${C[@]}" {CHUNKY_STRIP_READ,CXX,LERC,LZMA,WEBP,ZSTD}_SUPPORT=0 DEFER_STRILE_LOAD=0 \
 			HAVE_{ASSERT_H,FCNTL_H,FSEEKO,STRINGS_H,SYS_TYPES_H,UNISTD_H,JPEGTURBO_DUAL_MODE_8_12}=1 \
 			HAVE_{DECL_OPTARG,GETOPT,GLUT_GLUT_H,GL_GLUT_H,GL_GLU_H,GL_GL_H,IO_H,JBG_NEWLEN,MMAP,OPENGL_GLU_H,OPENGL_GL_H,SETMODE}=0 \
@@ -115,9 +135,10 @@ for n; do
 		# Darling's external/harfbuzz/darling/CMakeLists.txt
 		S="$SRC/harfbuzz/src"
 		rm -rf "$I/harfbuzz"; mkdir -p "$I/harfbuzz"; cp "$S"/hb*.h "$I/harfbuzz/"
-		d="$(dirs "${CXX_INCLUDE:?}")"; lines "$d"
+		lines "$CXX_D"
 		clang++ "${CC[@]}" -std=gnu++14 -nostdinc++ -fno-exceptions -fno-rtti -fno-threadsafe-statics -fvisibility=hidden -fvisibility-inlines-hidden \
-			-DHAVE_PTHREAD=1 -DHB_NO_GETENV -DHB_NO_SETLOCALE "${CDIRS[@]}" "${SYS[@]}" -I"$S" -c "$S/harfbuzz.cc" -o "$L/harfbuzz.o"
+			-DHAVE_PTHREAD=1 -DHB_NO_GETENV -DHB_NO_SETLOCALE "${CDIRS[@]}" "${SYS[@]}" -I"$S" -c "$S/harfbuzz.cc" -o "$L/harfbuzz.o.new" || { rm -f "$L/harfbuzz.o.new"; exit 1; }
+		mv "$L/harfbuzz.o.new" "$L/harfbuzz.o"
 		echo "harfbuzz.o $ARCH $(shasum -a 256 "$L/harfbuzz.o" | cut -c1-12)"
 		continue
 		;;
