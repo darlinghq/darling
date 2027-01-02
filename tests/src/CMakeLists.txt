@@ -4212,6 +4212,85 @@ if (TARGET ScreenReaderFramework AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# The names of TipsCore that the Tips app imports
+if ((TARGET swiftTipsCore OR TARGET TipsCore) AND DARLING_ARCHS_64BIT)
+	# The target of the framework has the other name when it has a Swift half.
+	if (TARGET swiftTipsCore)
+		set(tips_target swiftTipsCore)
+	else()
+		set(tips_target TipsCore)
+	endif()
+	darling_guest_test(tipscore ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES ${tips_target})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		target_include_directories(tipscore_${arch} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/TipsCore/include")
+	endforeach()
+endif()
+
+if (TARGET swiftTipsCore)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(tipscore_swift_test PROGRAM
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/tipscore_swift.swift"
+		MODULES TipsCore Foundation Darwin
+		FLAGS -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap
+			-Xcc -fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/TipsCore/include/module.modulemap
+			-Xcc -I${CMAKE_SOURCE_DIR}/src/private-frameworks/TipsCore/include)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target tipscore_swift_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${tipscore_swift_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(${target} swiftTipsCore swiftFoundation swiftDarwin)
+		target_link_libraries(${target} swiftTipsCore Foundation objc swiftFoundation swiftDarwin
+			"${swift_dir}/libswiftCore.dylib")
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
+
+# The names of TipsUI that the Tips app imports, and its models without content. No window is made.
+if (TARGET TipsUI AND TARGET swiftDarwin AND DARLING_ARCHS_64BIT)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	get_directory_property(swiftui_flags DIRECTORY "${swift_dir}" DEFINITION osui_swiftui_test_flags)
+	set(modules Foundation Darwin AppIntents Combine SwiftUI)
+	add_darling_swift_object(tipsui_swift_test PROGRAM
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/tipsui_swift.swift"
+		MODULES ${modules} TipsCore
+		SUBDIR_MODULES PegasusAPI/PegasusAPI TipsUI/TipsUI
+		FLAGS -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols
+			-Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap
+			-Xcc -fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/TipsCore/include/module.modulemap
+			-Xcc -I${CMAKE_SOURCE_DIR}/src/private-frameworks/TipsCore/include
+			${swiftui_flags})
+	set(previous)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target tipsui_swift_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${tipsui_swift_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		if (previous)
+			add_dependencies(${target} ${previous}) # they share the Swift object
+		endif()
+		set(previous ${target})
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(${target} TipsUI swiftTipsCore PegasusAPI)
+		target_link_libraries(${target} TipsUI swiftTipsCore PegasusAPI Foundation objc
+			"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib")
+		foreach (module IN LISTS modules)
+			target_link_libraries(${target} "$<TARGET_FILE:swift${module}>")
+			add_dependencies(${target} swift${module})
+		endforeach()
+		if (TARGET OpenSwiftUILogging)
+			target_link_libraries(${target} "$<TARGET_FILE:OpenSwiftUILogging>")
+		endif()
+		target_link_options(${target} PRIVATE "$<TARGET_PROPERTY:swiftSwiftUI,INTERFACE_LINK_OPTIONS>")
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
+
 # The classes and constants of small private frameworks
 if (TARGET FMCoreLite AND TARGET FMF AND TARGET FindMyDevice AND TARGET BluetoothManager AND TARGET BluetoothServices AND TARGET BackgroundTaskManagement AND TARGET CloudDocs AND TARGET CloudSharing AND TARGET FamilyCircleUI AND TARGET CoreBluetoothUI AND TARGET CoreMediaStream
 		AND DARLING_ARCHS_64BIT)
@@ -4468,6 +4547,35 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET ToolKit AND TARGET VoiceShortcutClient AND 
 		add_dependencies(${target} ToolKit VoiceShortcutClient swiftos swiftDarwin)
 		target_link_libraries(${target} ToolKit VoiceShortcutClient objc system
 			"${swift_dir}/libswiftCore.dylib" "$<TARGET_FILE:swiftos>" "$<TARGET_FILE:swiftDarwin>")
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
+
+# The names that Tips imports from PegasusAPI
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET PegasusAPI AND TARGET swiftDarwin AND DARLING_ARCHS_64BIT)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(pegasusapi_names_test PROGRAM
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/pegasusapi_names.swift"
+		MODULES Darwin
+		SUBDIR_MODULES PegasusAPI/PegasusAPI
+		FLAGS -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols
+			-Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+	set(previous)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target pegasusapi_names_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${pegasusapi_names_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		if (previous)
+			add_dependencies(${target} ${previous}) # they share the Swift object
+		endif()
+		set(previous ${target})
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(${target} PegasusAPI swiftDarwin)
+		target_link_libraries(${target} PegasusAPI objc system
+			"${swift_dir}/libswiftCore.dylib" "$<TARGET_FILE:swiftDarwin>")
 		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 	endforeach()
