@@ -128,6 +128,10 @@ static void services(void)
 	CHECK("PPCBrowser", as_short(call("PPCBrowser", 0, 0, 0)) == -128);
 	memset(memory, 0, GUEST_SIZE);
 	completions = 0;
+	memset(memory, 0, 32);
+	CHECK("IPCListPortsSync", as_short(call("IPCListPortsSync", AT(0), 1, 0)) == -900 && memory[16] == 0xFC && completions == 0);
+	CHECK("PPCReadAsync", as_short(call("PPCReadAsync", AT(0), 0, 0)) == -900 && completions == 0);
+	memset(memory, 0, 32);
 	CHECK("PPCOpen sync", as_short(call("PPCOpen", AT(0), 0, 0)) == -900 && memory[16] == 0xFC && memory[17] == 0x7C && completions == 0);
 }
 

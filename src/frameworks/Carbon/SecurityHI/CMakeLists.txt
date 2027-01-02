@@ -25,11 +25,12 @@ add_framework(SecurityHI
 		include/SecurityHI/URLAccess.h
 
 	DEPENDENCIES
+		CarbonCore
 		OSServices
 		CoreFoundation
 		system
 )
 
 if (DARLING_PPC)
-	darling_ppc_framework(SecurityHI PARENT Carbon SOURCES src/SecurityHI.c src/KeychainHI.c src/URLAccess.c LIBRARIES CoreFoundation OSServices)
+	darling_ppc_framework(SecurityHI PARENT Carbon SOURCES src/SecurityHI.c src/KeychainHI.c src/URLAccess.c LIBRARIES CoreFoundation CarbonCore OSServices)
 endif ()
