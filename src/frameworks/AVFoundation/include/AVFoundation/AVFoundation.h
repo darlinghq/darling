@@ -567,9 +567,9 @@
 #import <AVFoundation/AVAudioSettings.h>
 #import <AVFoundation/AVAudioProcessingSettings.h>
 #import <AVFoundation/AVAnimation.h>
+#import <AVFoundation/AVUtilities.h>
 #import <AVFoundation/AVVideoSettings.h>
 
-void* AVMakeRectWithAspectRatioInsideRect(void);
 void* AVMediaSubtypesForAC3(void);
 void* AVMediaSubtypesForEnhancedAC3(void);
 void* AVMediaTypesForCaptionEditing(void);

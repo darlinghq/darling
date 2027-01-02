@@ -22,10 +22,12 @@
 #import <AVFoundation/AVComposition.h>
 #import "AVPlaybackEngine.h"
 #import <AVFoundation/AVError.h>
+#import <AVFoundation/AVTime.h>
 #import <AVFoundation/AVURLAsset.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <darling-stub-forwarding.h>
 #include <dispatch/dispatch.h>
+#include <stdlib.h>
 
 static const NSInteger AVPlaybackErrorUnknown = -11800;
 static const NSInteger AVPlaybackErrorFileFormatNotRecognized = -11828;
@@ -129,6 +131,87 @@ CGImageRef AVPlaybackCreateImageFromPixelBuffer(CVPixelBufferRef pixelBuffer)
 
 @end
 
+#pragma mark - Boundary time observers
+
+@interface AVPlayerBoundaryObserver : NSObject {
+@public
+    pthread_mutex_t lock;
+    AVPlayerInternal *owner; // not retained; cleared by -detach
+    void (^block)(void);
+    dispatch_source_t timer;
+    CMTime *targets;
+    NSUInteger targetCount;
+    CMTime lastTime;
+}
+- (void)detach;
+- (void)resetLastTime:(CMTime)time;
+@end
+
+@implementation AVPlayerBoundaryObserver
+
+- (void)detach
+{
+    pthread_mutex_lock(&lock);
+    owner = nil;
+    dispatch_source_t t = timer;
+    timer = NULL;
+    pthread_mutex_unlock(&lock);
+    if (t) {
+        dispatch_source_set_event_handler(t, NULL);
+        dispatch_source_cancel(t);
+        dispatch_release(t);
+    }
+}
+
+- (void)resetLastTime:(CMTime)time
+{
+    pthread_mutex_lock(&lock);
+    lastTime = time;
+    pthread_mutex_unlock(&lock);
+}
+
+- (void)fire
+{
+    pthread_mutex_lock(&lock);
+    BOOL crossed = NO;
+    if (owner && targetCount > 0) {
+        CMTime now = [owner currentTime];
+        BOOL playing = [owner rate] > 0;
+        if (playing && CMTIME_IS_NUMERIC(now) && CMTIME_IS_NUMERIC(lastTime)) {
+            if (CMTimeCompare(now, lastTime) > 0) {
+                for (NSUInteger i = 0; i < targetCount; i++) {
+                    if (CMTimeCompare(lastTime, targets[i]) < 0 && CMTimeCompare(now, targets[i]) >= 0) {
+                        crossed = YES;
+                        break;
+                    }
+                }
+            }
+            lastTime = now;
+        }
+    }
+    void (^callback)(void) = (crossed && block) ? [block retain] : nil;
+    pthread_mutex_unlock(&lock);
+    if (callback) {
+        callback();
+        [callback release];
+    }
+}
+
+- (void)dealloc
+{
+    if (timer) {
+        dispatch_source_set_event_handler(timer, NULL);
+        dispatch_source_cancel(timer);
+        dispatch_release(timer);
+    }
+    free(targets);
+    [block release];
+    pthread_mutex_destroy(&lock);
+    [super dealloc];
+}
+
+@end
+
 #pragma mark - Player state
 
 @interface AVPlayerInternal ()
@@ -139,6 +222,7 @@ CGImageRef AVPlaybackCreateImageFromPixelBuffer(CVPixelBufferRef pixelBuffer)
 - (void)_deliverLatestFrame;
 - (void)_onMain:(void (^)(AVPlayer *player))block;
 - (void)_stopEngine;
+- (void)_resetBoundaryObserversToTime:(CMTime)time;
 @end
 
 static void engineFrame(void *context, CVPixelBufferRef pixelBuffer)
@@ -265,7 +349,7 @@ static void engineStarted(void *context)
     NSArray *current = [observers copy];
     [observers removeAllObjects];
     pthread_mutex_unlock(&lock);
-    for (AVPlayerPeriodicObserver *observer in current)
+    for (id observer in current)
         [observer detach];
     [current release];
 
@@ -290,6 +374,10 @@ static void engineStarted(void *context)
     [error release];
     error = nil;
     status = AVPlayerStatusUnknown;
+    pthread_mutex_lock(&lock);
+    requestedRate = 0.0f;
+    pthread_mutex_unlock(&lock);
+    [self _resetBoundaryObserversToTime:kCMTimeZero];
     if (!item)
         return;
 
@@ -378,6 +466,10 @@ static void engineStarted(void *context)
 
 - (void)setRate:(float)rate
 {
+    pthread_mutex_lock(&lock);
+    requestedRate = rate;
+    rateGeneration++;
+    pthread_mutex_unlock(&lock);
     if (engine)
         AVPEEngineSetRate(engine, rate);
 }
@@ -407,7 +499,9 @@ static void engineStarted(void *context)
     pthread_mutex_unlock(&lock);
 
     double seconds = CMTimeGetSeconds(time);
+    [self _resetBoundaryObserversToTime:kCMTimeInvalid];
     AVPEEngineSeek(engine, (int64_t)(seconds * 1000000.0 + (seconds < 0 ? -0.5 : 0.5)), token);
+    [self _resetBoundaryObserversToTime:[self currentTime]];
 }
 
 - (void)registerLayer:(AVPlayerLayer *)layer
@@ -475,9 +569,62 @@ static void engineStarted(void *context)
     return [observer autorelease];
 }
 
-- (void)removePeriodicObserver:(id)observer
+- (void)_resetBoundaryObserversToTime:(CMTime)time
 {
-    if (![observer isKindOfClass:[AVPlayerPeriodicObserver class]])
+    pthread_mutex_lock(&lock);
+    NSArray *current = [observers copy];
+    pthread_mutex_unlock(&lock);
+    for (id observer in current) {
+        if ([observer isKindOfClass:[AVPlayerBoundaryObserver class]])
+            [(AVPlayerBoundaryObserver *)observer resetLastTime:time];
+    }
+    [current release];
+}
+
+- (id)addBoundaryObserverForTimes:(NSArray<NSValue *> *)times queue:(dispatch_queue_t)queue block:(void (^)(void))block
+{
+    AVPlayerBoundaryObserver *observer = [[AVPlayerBoundaryObserver alloc] init];
+    pthread_mutex_init(&observer->lock, NULL);
+    observer->lastTime = [self currentTime];
+    if (!block || [times count] == 0)
+        return [observer autorelease];
+
+    CMTime *valid = malloc(sizeof(CMTime) * [times count]);
+    NSUInteger count = 0;
+    if (valid) {
+        for (id obj in times) {
+            if (![obj isKindOfClass:[NSValue class]])
+                continue;
+            CMTime t = [(NSValue *)obj CMTimeValue];
+            if (CMTIME_IS_NUMERIC(t))
+                valid[count++] = t;
+        }
+    }
+    if (count == 0) {
+        free(valid);
+        return [observer autorelease];
+    }
+
+    observer->owner = self;
+    observer->block = [block copy];
+    observer->targets = valid;
+    observer->targetCount = count;
+    uint64_t period = 10 * NSEC_PER_MSEC;
+    observer->timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, queue ?: dispatch_get_main_queue());
+    dispatch_source_set_timer(observer->timer, dispatch_time(DISPATCH_TIME_NOW, period), period, period / 10);
+    dispatch_source_set_event_handler(observer->timer, ^{ [observer fire]; });
+
+    pthread_mutex_lock(&lock);
+    [observers addObject:observer];
+    pthread_mutex_unlock(&lock);
+    dispatch_resume(observer->timer);
+    return [observer autorelease];
+}
+
+- (void)removeTimeObserver:(id)observer
+{
+    if (![observer isKindOfClass:[AVPlayerPeriodicObserver class]]
+        && ![observer isKindOfClass:[AVPlayerBoundaryObserver class]])
         return;
     [observer retain];
     pthread_mutex_lock(&lock);
@@ -544,16 +691,29 @@ static void engineStarted(void *context)
 
 - (void)_engineEnded
 {
+    pthread_mutex_lock(&lock);
+    float preEndRate = requestedRate;
+    requestedRate = 0.0f;
+    uint32_t gen = rateGeneration;
+    AVPlayerItem *ended = [item retain];
+    pthread_mutex_unlock(&lock);
+    if (!ended)
+        return;
     [self _onMain:^(AVPlayer *owner) {
+        if (item != ended)
+            return;
         [owner willChangeValueForKey:@"rate"];
         [owner willChangeValueForKey:@"timeControlStatus"];
         [owner didChangeValueForKey:@"timeControlStatus"];
         [owner didChangeValueForKey:@"rate"];
-        AVPlayerItem *current = item;
-        if (current) {
-            [[NSNotificationCenter defaultCenter] postNotificationName:AVPlayerItemDidPlayToEndTimeNotification object:current];
-        }
+        [[NSNotificationCenter defaultCenter] postNotificationName:AVPlayerItemDidPlayToEndTimeNotification object:ended];
+        pthread_mutex_lock(&lock);
+        BOOL rateChanged = (rateGeneration != gen);
+        pthread_mutex_unlock(&lock);
+        if (item == ended)
+            [owner _didPlayToEndWithRate:rateChanged ? 0.0f : preEndRate];
     }];
+    [ended release];
 }
 
 - (void)_engineSeekDone:(uint64_t)token finished:(BOOL)finished
@@ -562,6 +722,9 @@ static void engineStarted(void *context)
     void (^handler)(BOOL) = [seekHandlers[@(token)] retain];
     [seekHandlers removeObjectForKey:@(token)];
     pthread_mutex_unlock(&lock);
+
+    if (finished)
+        [self _resetBoundaryObserversToTime:[self currentTime]];
 
     if (token != 0 && finished) {
         [self _onMain:^(AVPlayer *owner) {

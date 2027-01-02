@@ -110,6 +110,7 @@ CGImageRef AVPlaybackCreateImageFromPixelBuffer(CVPixelBufferRef pixelBuffer);
 
 @interface AVPlayer (AVPlaybackPrivate)
 - (AVPlayerInternal *)_internal;
+- (void)_didPlayToEndWithRate:(float)rate;
 @end
 
 @interface AVPlayerLayer (AVPlaybackPrivate)
@@ -137,7 +138,8 @@ CGImageRef AVPlaybackCreateImageFromPixelBuffer(CVPixelBufferRef pixelBuffer);
 - (CGImageRef)copyLatestImage;
 - (CVPixelBufferRef)copyLatestPixelBuffer:(uint64_t *)serial;
 - (id)addPeriodicObserverWithInterval:(CMTime)interval queue:(dispatch_queue_t)queue block:(void (^)(CMTime))block;
-- (void)removePeriodicObserver:(id)observer;
+- (id)addBoundaryObserverForTimes:(NSArray<NSValue *> *)times queue:(dispatch_queue_t)queue block:(void (^)(void))block;
+- (void)removeTimeObserver:(id)observer;
 @end
 
 #endif

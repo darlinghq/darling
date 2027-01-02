@@ -19,6 +19,7 @@
 */
 
 #import "AVPlaybackPrivate.h"
+#import <AVFoundation/AVTime.h>
 #import <AVFoundation/AVURLAsset.h>
 #import <darling-stub-forwarding.h>
 
@@ -67,9 +68,20 @@
 {
     [self willChangeValueForKey:@"status"];
     [self willChangeValueForKey:@"error"];
+    [self willChangeValueForKey:@"playbackLikelyToKeepUp"];
+    [self willChangeValueForKey:@"playbackBufferFull"];
+    [self willChangeValueForKey:@"playbackBufferEmpty"];
+    [self willChangeValueForKey:@"loadedTimeRanges"];
+    [self willChangeValueForKey:@"seekableTimeRanges"];
     _playerItem->status = status;
-    [_playerItem->error release];
+    NSError *oldError = _playerItem->error;
     _playerItem->error = [error retain];
+    [oldError release];
+    [self didChangeValueForKey:@"seekableTimeRanges"];
+    [self didChangeValueForKey:@"loadedTimeRanges"];
+    [self didChangeValueForKey:@"playbackBufferEmpty"];
+    [self didChangeValueForKey:@"playbackBufferFull"];
+    [self didChangeValueForKey:@"playbackLikelyToKeepUp"];
     [self didChangeValueForKey:@"error"];
     [self didChangeValueForKey:@"status"];
 }
@@ -79,6 +91,22 @@
 - (AVAsset *)asset { return _playerItem->asset; }
 - (CMTime)duration { return [_playerItem->asset duration]; }
 - (CGSize)presentationSize { return [_playerItem->asset naturalSize]; }
+- (BOOL)isPlaybackLikelyToKeepUp { return _playerItem->status == AVPlayerItemStatusReadyToPlay; }
+- (BOOL)isPlaybackBufferFull { return _playerItem->status == AVPlayerItemStatusReadyToPlay; }
+- (BOOL)isPlaybackBufferEmpty { return _playerItem->status != AVPlayerItemStatusReadyToPlay; }
+
+- (NSArray<NSValue *> *)_availableTimeRanges
+{
+    if (_playerItem->status != AVPlayerItemStatusReadyToPlay)
+        return [NSArray array];
+    CMTime dur = [self duration];
+    if (!CMTIME_IS_NUMERIC(dur) || CMTimeCompare(dur, kCMTimeZero) <= 0)
+        return [NSArray array];
+    return [NSArray arrayWithObject:[NSValue valueWithCMTimeRange:CMTimeRangeMake(kCMTimeZero, dur)]];
+}
+
+- (NSArray<NSValue *> *)loadedTimeRanges { return [self _availableTimeRanges]; }
+- (NSArray<NSValue *> *)seekableTimeRanges { return [self _availableTimeRanges]; }
 // The tracks follow the tracks of the asset, one for each. They are made on first use, once the asset has
 // tracks, and then stay the same objects, so that a change of -[AVPlayerItemTrack setEnabled:] persists.
 - (NSArray<AVPlayerItemTrack *> *)tracks
