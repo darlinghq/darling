@@ -743,6 +743,8 @@ darling_guest_test(carbon_window_focus DISPLAY LIBRARIES Carbon)
 darling_guest_test(carbon_menu_empty_bar_click DISPLAY LIBRARIES Carbon)
 # Windows that touch the screen or lie past it
 darling_guest_test(carbon_window_screen_edge DISPLAY LIBRARIES Carbon)
+# File dialogs leave no panels behind in a program that gets its events from the Carbon Event Manager
+darling_guest_test(carbon_file_dialog_memory DISPLAY ARCHS i386 LIBRARIES Carbon objc)
 # The menu bar hidden and shown again leaves the active window and the keys; Carbon windows are 32-bit only
 darling_guest_test(carbon_menu_bar_focus DISPLAY ARCHS i386 LIBRARIES Carbon)
 list(APPEND carbon_window_tests carbon_menu_bar_focus)
