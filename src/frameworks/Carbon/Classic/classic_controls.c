@@ -93,9 +93,9 @@ static uint8_t cdef_load(int16_t id)
 		return 0;
 	/* a program that keeps its resources packed has the routine in the Resource Manager's check-load vector unpack the code (classic_glue.h) */
 	if (!classic_checked_code(cdef_env, CDEF_TYPE, id, &code, &checked_handle)) {
-		/* the code stays where it is while controls use it (a locked block is neither moved nor purged). With 24-bit addressing it is the
+		/* the code stays where it is while controls use it (a locked block is neither moved nor purged). With 24-bit addressing, or over a base, it is the
 		   copy in the application zone that the 68k code can reach (classic_reshandle.h). */
-		if (cdef_env->addr_mask) {
+		if (classic_code_from_zone(cdef_env)) {
 			if ((h = classic24_GetResource((int32_t)CDEF_TYPE, id)) == NULL)
 				return 0;
 			classic24_HLock(h);

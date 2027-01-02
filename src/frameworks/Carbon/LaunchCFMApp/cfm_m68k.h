@@ -18,7 +18,9 @@ enum cfm_m68k_status {
 	CFM_M68K_ERR_MODEL,   /* CFM-68K needs a 68020 or later (p. 3-10): the model is a 68000 or a 68010 */
 	CFM_M68K_ERR_MEMORY,  /* the host could not map the engine's region */
 	CFM_M68K_ERR_PROTECT, /* the host could not protect the guard page, the stubs or the vector table */
-	CFM_M68K_ERR_CREATE,  /* the engine would not be created; it says why on stderr */
+	CFM_M68K_ERR_CREATE,  /* the engine would not be created; the engine may say why on stderr. Also what a host with a guest base (guest_base != 0) gets when
+	                          its reserve is under 4 GiB or the caller's stubs end past 4 GiB: that check comes before the ones of CFM_M68K_ERR_ADDRESS, and
+	                          in that case nothing is printed, the status is all there is */
 	CFM_M68K_ERR_ARGS,    /* more than CFM_M68K_MAX_ARGS arguments */
 	CFM_M68K_ERR_FAULT,   /* the routine, or the read of its vector, accessed memory that is not mapped or accessible */
 	CFM_M68K_ERR_EXCEPTION,  /* the routine raised a 68k exception (a divide by zero, an A-line trap, ...): value is the vector */
@@ -28,6 +30,11 @@ enum cfm_m68k_status {
 	CFM_M68K_ERR_EVENT,   /* an event that a run with no budget cannot give */
 	CFM_M68K_ERR_DISPATCH, /* an imported native stub failed to dispatch or returned an error (m68k-classic C4) */
 	CFM_M68K_ERR_DEPTH,   /* CFM_M68K_MAX_DEPTH runs are under way already */
+	CFM_M68K_ERR_CPU_HALTED, /* the routine halted the CPU with a double bus fault: nothing runs after that */
+	CFM_M68K_ERR_ADDRESS, /* an address the open cannot use (the caller's low memory or stubs, or the host's map): address and value are it, detail says why.
+	                          Every host gets it for low memory (range, below 0x10000, alignment), for stubs (below 0x10000, alignment) and for a map of the host's
+	                          that is not a page or ends at 4 GiB. Only two refusals differ: a host with a guest base gets CFM_M68K_ERR_CREATE for a reserve
+	                          under 4 GiB and for stubs that end past 4 GiB; a host with none (the bridged one) gets this code for stubs that end past 4 GiB too */
 };
 
 #define CFM_M68K_MAX_ARGS 16u
@@ -111,7 +118,8 @@ struct cfm_m68k_stub_entry;
 #define CFM_M68K_FIRST_NATIVE 256u
 
 /* The registers of a 68k thread, in host byte order: what a serve hook (below) reads and changes, and what cfm_m68k_exec starts
-   from and returns. The floating-point registers are not carried (they keep what the engine holds). */
+   from and returns. The floating-point registers are not carried: a run starts with them zero, keeps its own while a hook serves it, and
+   what it leaves in them is lost when it returns. */
 struct cfm_m68k_cpu {
 	uint32_t d[8], a[8], pc;
 	uint16_t sr;
@@ -122,8 +130,9 @@ struct cfm_m68k;
 /* What serves the 68k code's calls of the host: an exception (stub below CFM_M68K_FIRST_NATIVE, the vector number) or a native routine
    (the stub itself) ran, and cpu holds the registers at that moment (pc is the one after the ILLEGAL of the stub: for an exception
    it is the address of the vector's stub, the frame of the exception being on the stack). The hook may change cpu and returns
-   CFM_M68K_SERVE_RESUME to go on from it, or CFM_M68K_SERVE_STOP, with *why a one-line message, to end the run. It may call
-   cfm_m68k_exec: a nested run on the stack below the one in use. */
+   CFM_M68K_SERVE_RESUME to go on from it, or CFM_M68K_SERVE_STOP, with *why a one-line message, to end the run. A hook that
+   takes sr from supervisor to user mode leaves the supervisor's stack pointer in a[7], as an RTE would: the program's own A7
+   comes from its USP, which a hook does not see. It may call cfm_m68k_exec: a nested run on the stack below the one in use. */
 enum { CFM_M68K_SERVE_RESUME = 0, CFM_M68K_SERVE_STOP = 1 };
 struct cfm_m68k_hooks {
 	void *ctx;
@@ -137,9 +146,14 @@ struct cfm_m68k {
 	m68k_ctx *ctx;
 	const struct cfm_host *host;
 	uint32_t model;
-	uint8_t *region;
+	uint8_t *region;         /* the region as the engine uses it: aligned to CFM_M68K_REGION_ALIGN, region_length long */
+	uint8_t *region_map;     /* what host->map gave, and region_map_length its length: what host->unmap gets back (the region lies inside) */
+	uint32_t region_map_length;
 	uint32_t region_address, region_length, stubs, nstubs, vectors, entry, regs, stack_top;
 	struct cfm_m68k_hooks hooks;
+	int halted;               /* a run ended with POLL: the CPU is halted by a double bus fault, and the MMU it left is the context's, so no run
+	                             is started or goes on after it */
+	uint32_t halted_pc;       /* the pc of that halt, for the message of every later refusal */
 	unsigned depth;           /* the runs in progress: 0 outside cfm_m68k_exec and cfm_m68k_call */
 	uint32_t serving_sp[CFM_M68K_MAX_DEPTH];  /* A7 of each run, as of its last stop for a stub */
 	struct cfm_m68k_stub_entry *import_stubs;  /* stubs of CFM-68K imports, from CFM_M68K_FIRST_NATIVE: refused on an engine with a serve hook */
@@ -158,7 +172,7 @@ struct cfm_m68k {
    caller's is filled with ILLEGAL here and must stay mapped and unwritten by the guest. */
 struct cfm_m68k_config {
 	uint32_t model, stack_size, lowmem, stubs, nstubs;
-	uint8_t *stubs_host;  /* the host address of the page at stubs; NULL where a guest address is a host address */
+	uint8_t *stubs_host;  /* the host address of the page at stubs; NULL for the one that host gives it (cfm_host.guest_base) */
 };
 enum cfm_m68k_status cfm_m68k_open_config(struct cfm_m68k *m, const struct cfm_host *host, const struct cfm_m68k_config *config,
 	struct cfm_m68k_error *err);
@@ -210,7 +224,12 @@ enum cfm_m68k_stub_status cfm_m68k_alloc_stub(struct cfm_m68k *m, const char *li
 enum cfm_m68k_stub_status cfm_m68k_host_stub(void *ctx, const char *library, const char *symbol,
 	uint32_t target, const struct cfm_bridge_routine *routine, uint32_t *stub_out);
 
-/* Safely reads/writes [addr, addr + len) in guest address space, returning CFM_M68K_ERR_FAULT on bad addresses. */
+/* Safely reads/writes [addr, addr + len) in guest address space, returning CFM_M68K_ERR_FAULT on bad addresses.
+   What it reaches: the engine's own stack (below the top of its stack) and, for any other address outside the region, the guest's memory as a
+   HOST POINTER: it probes the page and copies through the address itself, so it is right only where a guest address is a host address (a
+   PowerPC guest, the engine in the process). Where guest memory is a window (a host test), such a range is not reached: the caller uses the
+   host pointer that its own map gave. The register page and the read-only tables of the region are not reached at all (ERR_FAULT); use
+   the host pointer of the region, m->region + (address - m->region_address). */
 enum cfm_m68k_status cfm_m68k_read_guest(struct cfm_m68k *m, uint32_t addr, void *dst, uint32_t len,
 	struct cfm_m68k_error *err);
 enum cfm_m68k_status cfm_m68k_write_guest(struct cfm_m68k *m, uint32_t addr, const void *src, uint32_t len,

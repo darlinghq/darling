@@ -103,7 +103,7 @@ uint32_t m68k_parse_trace_env()
 	return flags;
 }
 
-m68k_trace_state::m68k_trace_state()
+m68k_trace_state::m68k_trace_state(uintptr_t base_) : base(base_)
 {
 	clock_gettime(CLOCK_MONOTONIC, &last_dump);
 	names.reserve(32768);
@@ -131,7 +131,7 @@ void m68k_trace_state::SetLowmemMap(uint32_t bitmap_addr, uint32_t bitmap_bytes)
 		std::fprintf(stderr, "libdarling-m68k: invalid trace lowmem bitmap 0x%x (%u bytes)\n", bitmap_addr, bitmap_bytes);
 		return;
 	}
-	const auto* src = reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(bitmap_addr));
+	const auto* src = reinterpret_cast<const uint8_t*>(base + bitmap_addr);
 	std::memcpy(lowmem_known, src, sizeof(lowmem_known));
 }
 
@@ -139,7 +139,7 @@ uint32_t m68k_trace_state::InternGuestName(uint32_t name_addr)
 {
 	if (name_addr < M68K_LOWMEM_SIZE)
 		return 0;
-	const auto* s = reinterpret_cast<const char*>(static_cast<uintptr_t>(name_addr));
+	const auto* s = reinterpret_cast<const char*>(base + name_addr);
 	size_t len = 0;
 	while (len < kMaxTrapName && static_cast<uint64_t>(name_addr) + len < kFourGiB && s[len] != '\0')
 		len++;
@@ -173,10 +173,10 @@ void m68k_trace_state::SetTraps(uint32_t entries_addr, uint32_t count)
 	if (count == 0)
 		return;
 
-	const auto* base = reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(entries_addr));
+	const auto* table = reinterpret_cast<const uint8_t*>(base + entries_addr);
 	for (uint32_t i = 0; i < count; i++)
 	{
-		const uint8_t* p = base + static_cast<size_t>(i) * M68K_TRACE_TRAP_SIZE;
+		const uint8_t* p = table + static_cast<size_t>(i) * M68K_TRACE_TRAP_SIZE;
 		const uint16_t word = Load16(p);
 		const uint8_t status = p[2];
 		const uint8_t flags = p[3];

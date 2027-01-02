@@ -151,6 +151,7 @@ static struct alias { void *storage, *window; uint16_t kind; uint32_t def_proc, 
 static unsigned alias_capacity;
 static const struct classic_alias_ops *alias_ops;
 unsigned classic_alias_count;
+uint8_t *classic_alias_base;
 /* A trap runs the Toolbox with the engine's lock released (classic_run.c), so another thread (a completion callback that runs traps) can
    use the table while one adds to it and moves it: every access takes this lock. Nothing under it calls back into the table, except
    through alias_ops, which are Darling's SetWindowKind and SetWRefCon. */
@@ -170,10 +171,10 @@ static void *storage_of(const void *window)
 static void map_next_window(struct alias *a)
 {
 	uint8_t *next_at = (uint8_t *)a->storage + RECORD_NEXT_WINDOW;
-	void *storage = storage_of((void *)(uintptr_t)classic_get32(next_at));
+	void *storage = storage_of(classic_alias_host(classic_get32(next_at)));
 
 	if (storage)
-		classic_put32(next_at, (uint32_t)(uintptr_t)storage);
+		classic_put32(next_at, classic_alias_guest(storage));
 }
 
 static void copy_record(struct alias *a)

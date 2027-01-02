@@ -70,8 +70,8 @@ static void *pool_new_ptr(void *ctx, int32_t size, int clear)
 
 	(void)clear;
 	pool_next += ((uint32_t)size + 3u) & ~3u;
-	memset((void *)(uintptr_t)(POOL((struct sc *)ctx) + at), 0, (size_t)size);
-	return (void *)(uintptr_t)(POOL((struct sc *)ctx) + at);
+	memset(eng_host(ctx, POOL((struct sc *)ctx) + at), 0, (size_t)size);
+	return eng_host(ctx, POOL((struct sc *)ctx) + at);
 }
 
 static void teardown(struct sc *s)
@@ -101,7 +101,8 @@ static int setup(struct sc *s)
 	s->l.seg.nsegs = 1;
 	s->l.model = CLASSIC_MODEL_68030;
 	s->l.img = s->e.img;
-	s->l.env = (struct classic_glue_env){ .base = NULL, .lowmem = s->e.img.lowmem.address };
+	s->l.create_engine = eng_engine;
+	s->l.env = (struct classic_glue_env){ .base = eng_base(&s->e), .lowmem = s->e.img.lowmem.address };
 	s->l.seam = (struct classic_carbon){ .ctx = s, .new_ptr = pool_new_ptr };
 	pool_next = 0;
 	if (classic_lm_bind(&s->l.lm, s->e.img.lowmem.host, &err) != CLASSIC_OK)
